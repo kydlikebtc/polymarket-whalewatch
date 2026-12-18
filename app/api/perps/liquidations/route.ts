@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // 永续爆仓页（/perps/liquidations，Z6）的页面接口。公开、零上游：Z5 的三张表（lib/perps/liqBoard.ts）。
 // ?instrument=<slug>&side=long|short&min=50000|100000|250000|1000000&window=24|168&page=N 只管大额成交那一张表，
 // 认不出的值当成不过滤（min 回到 $50,000）。每种组合缓存 60 秒，最多留 200 份；ETag 不看 updatedAt。
-// 永续数据这一期只在页面上：这条接口不进契约文档、OpenAPI 和 MCP（Z10 另加数据接口）。
+// 这条接口是页面用的，不进契约文档、OpenAPI 和 MCP；对外的是 Z10 的 /api/data/perps/liquidations（§28）。
 const CACHE_TTL_MS = 60_000;
 const cache = createPromiseCache<PackedJson>(CACHE_TTL_MS, 200);
 

@@ -199,3 +199,104 @@ export function historyWindow(
       : Math.floor(through / step) * step;
   return { from: to - days * 86_400, to };
 }
+
+// ---------------------------------------------------------------- 奖励与永续爆仓（Z10，§28）
+
+/** 奖励列表一次最多、默认给几行（每天 ≥ $1 的市场 7 千多个）。 */
+export const DATA_REWARDS_MAX_LIMIT = 1000;
+export const DATA_REWARDS_DEFAULT_LIMIT = 100;
+/** 「每天奖励至少」最多能写多少美元（再大没有意义：最高的一个市场每天几千美元）。 */
+export const DATA_REWARDS_MAX_RATE = 1_000_000;
+/** 奖励历史只有日线；rewards_day 留 400 天（lib/rewards.ts 的 REWARDS_DAY_KEEP_DAYS，测试钉着）。 */
+export const DATA_REWARDS_INTERVALS: readonly DataInterval[] = ["1d"];
+export const DATA_REWARDS_KEEP_DAYS = 400;
+
+/** 永续爆仓汇总的粒度；perps_trade_hour 留 400 天、爆仓明细留 90 天（lib/perps/store.ts，测试钉着）。 */
+export const DATA_PERPS_INTERVALS: readonly DataInterval[] = ["1d", "1h"];
+export const DATA_PERPS_HOUR_KEEP_DAYS = 400;
+export const DATA_PERPS_LIQ_KEEP_DAYS = 90;
+/** 爆仓明细一次最多、默认给几行。 */
+export const DATA_PERPS_LIQ_MAX_LIMIT = 1000;
+export const DATA_PERPS_LIQ_DEFAULT_LIMIT = 100;
+/** 「名义额至少」最多能写多少美元。 */
+export const DATA_PERPS_MAX_MIN_USD = 1e9;
+/** 品种的写法：小写的交易对（btc-usd），和 /perps 页的地址一样。 */
+export const DATA_PERPS_INSTRUMENT_RE = /^[a-z0-9._-]{1,40}$/;
+export const DATA_PERPS_LIQ_SIDES = ["long", "short"] as const;
+export type DataPerpsLiqSide = (typeof DATA_PERPS_LIQ_SIDES)[number];
+
+/** 不小于 0 的金额参数：不给是 dflt；不是 0..max 的数回 400。 */
+export function parseAmount(
+  raw: string | null,
+  name: string,
+  dflt: number,
+  max: number,
+): Parsed<number> {
+  if (raw == null || raw === "") return { ok: true, value: dflt };
+  if (!/^\d+(\.\d+)?$/.test(raw.trim())) {
+    return bad(`${name} must be a number 0–${max}`);
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n > max)
+    return bad(`${name} must be a number 0–${max}`);
+  return { ok: true, value: n };
+}
+
+/** 永续品种：不给是 null；不分大小写；格式不对回 400（不认识的品种由路由回 404）。 */
+export function parsePerpsInstrument(
+  raw: string | null,
+): Parsed<string | null> {
+  if (raw == null || raw === "") return { ok: true, value: null };
+  const v = raw.trim().toLowerCase();
+  if (!DATA_PERPS_INSTRUMENT_RE.test(v)) {
+    return bad("instrument must look like btc-usd");
+  }
+  return { ok: true, value: v };
+}
+
+/** 被强平的一方：不给是 null（两边都要）。 */
+export function parseLiqSide(
+  raw: string | null,
+): Parsed<DataPerpsLiqSide | null> {
+  if (raw == null || raw === "") return { ok: true, value: null };
+  return (DATA_PERPS_LIQ_SIDES as readonly string[]).includes(raw)
+    ? { ok: true, value: raw as DataPerpsLiqSide }
+    : bad("side must be long or short");
+}
+
+/** 翻页游标：上一页最后一行的 `<毫秒>:<trade_id>`（响应里的 next）。不给是 null。 */
+export function parseLiqBefore(
+  raw: string | null,
+): Parsed<{ tsMs: number; tradeId: number } | null> {
+  if (raw == null || raw === "") return { ok: true, value: null };
+  const m = /^(\d{1,16}):(\d{1,16})$/.exec(raw);
+  if (!m) return bad("before must be the next value of the previous page");
+  const tsMs = Number(m[1]);
+  const tradeId = Number(m[2]);
+  if (!Number.isSafeInteger(tsMs) || !Number.isSafeInteger(tradeId)) {
+    return bad("before must be the next value of the previous page");
+  }
+  return { ok: true, value: { tsMs, tradeId } };
+}
+
+/**
+ * 爆仓明细往回几天：不给是 7；不是正整数回 400；超过这一档的上限截到上限（免费 7 天，付费和 dev 90 天：明细只留
+ * 90 天）。
+ */
+export function parseLiqDays(
+  raw: string | null,
+  plan: DataPlan,
+): Parsed<{ days: number; maxDays: number }> {
+  const maxDays = Math.min(
+    DATA_DEPTH[plan].maxDays ?? DATA_PERPS_LIQ_KEEP_DAYS,
+    DATA_PERPS_LIQ_KEEP_DAYS,
+  );
+  let days = DATA_DEFAULT_DAYS;
+  if (raw != null && raw !== "") {
+    if (!/^\d+$/.test(raw) || Number(raw) < 1) {
+      return bad("days must be a positive integer");
+    }
+    days = Number(raw);
+  }
+  return { ok: true, value: { days: Math.min(days, maxDays), maxDays } };
+}

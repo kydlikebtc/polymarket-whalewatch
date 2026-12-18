@@ -26,7 +26,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.4.0" });
+const server = new McpServer({ name: "whalewatch", version: "0.4.1" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -170,6 +170,123 @@ server.registerTool(
   },
   ({ id, days, category }) =>
     callApi(`/api/data/index/${id}`, { days, category }, Boolean(env.apiKey)),
+);
+
+server.registerTool(
+  "get_rewards",
+  {
+    title: "Liquidity rewards",
+    description:
+      "Markets paying Polymarket liquidity rewards right now (at least $1 a day), highest daily rate first: the daily rate (USD), the max spread (cents) and min size an order needs to score, the upstream competitiveness figure, price and 24 h volume. Give `conditionId` to read that market's daily history instead: the last reading of each finished UTC day, a day with no reading is null, not zero. The list is the same for every caller; history goes back 7 days without a key, 90 days with a paid member's key, 400 days with a developer key (the key is sent when set). Zero upstream calls; not a signal.",
+    inputSchema: {
+      conditionId: CONDITION_ID.optional().describe(
+        "Read this market's daily reward history instead of the list",
+      ),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .optional()
+        .describe("List: how many rows (default 100)"),
+      minRatePerDay: z
+        .number()
+        .min(0)
+        .max(1_000_000)
+        .optional()
+        .describe("List: only markets paying at least this many USD a day"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(3650)
+        .optional()
+        .describe(
+          "History: days back (default 7; capped to the caller's plan)",
+        ),
+    },
+  },
+  ({ conditionId, limit, minRatePerDay, days }) =>
+    conditionId
+      ? callApi(
+          `/api/data/rewards/${conditionId}/history`,
+          { days },
+          Boolean(env.apiKey),
+        )
+      : callApi(
+          "/api/data/rewards",
+          { limit, minRatePerDay },
+          Boolean(env.apiKey),
+        ),
+);
+
+server.registerTool(
+  "get_perps_liquidations",
+  {
+    title: "Perpetuals liquidations",
+    description:
+      'Liquidations on Polymarket\'s perpetuals, from this site\'s own reading of every fill. `view: "fills"` (default) lists the fills the venue flagged as liquidations, newest first: instrument, which side was liquidated (long when the fill is below the mark price), price, notional; page back with `before` set to the previous page\'s `next`. `view: "history"` gives hourly or daily totals: taker buys and sells, trade count, long and short liquidations, and `hours` (hours actually read; 0 means nulls, not zeros). Every liquidation figure is a lower bound: the venue only flags fills its insurance fund took over. Fills go back 7 days without a key and 90 days with a paid or developer key; history is daily-only for 7 days without a key, hourly or daily for 90 days with a paid key and 400 days with a developer key. Zero upstream calls; not a signal.',
+    inputSchema: {
+      view: z
+        .enum(["fills", "history"])
+        .optional()
+        .describe("fills (default) or history"),
+      instrument: z
+        .string()
+        .regex(/^[A-Za-z0-9._-]{1,40}$/)
+        .optional()
+        .describe(
+          "Instrument as in the /perps page address, e.g. btc-usd (default: all instruments; history: the site total)",
+        ),
+      side: z
+        .enum(["long", "short"])
+        .optional()
+        .describe("Fills: only liquidations of this side"),
+      minUsd: z
+        .number()
+        .min(0)
+        .max(1_000_000_000)
+        .optional()
+        .describe("Fills: notional of at least this many USD"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(3650)
+        .optional()
+        .describe("Days back (default 7; capped to the caller's plan)"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .optional()
+        .describe("Fills: rows per page (default 100)"),
+      before: z
+        .string()
+        .regex(/^\d{1,16}:\d{1,16}$/)
+        .optional()
+        .describe("Fills: the previous page's `next`"),
+      interval: z
+        .enum(["1d", "1h"])
+        .optional()
+        .describe(
+          "History: 1d (default) or 1h (needs a paid or developer key)",
+        ),
+    },
+  },
+  ({ view, instrument, side, minUsd, days, limit, before, interval }) =>
+    view === "history"
+      ? callApi(
+          "/api/data/perps/liquidations/history",
+          { interval, days, instrument },
+          Boolean(env.apiKey),
+        )
+      : callApi(
+          "/api/data/perps/liquidations",
+          { instrument, side, minUsd, days, limit, before },
+          Boolean(env.apiKey),
+        ),
 );
 
 server.registerTool(

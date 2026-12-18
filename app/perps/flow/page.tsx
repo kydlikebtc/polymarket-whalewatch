@@ -200,7 +200,7 @@ export default function PerpsFlowPage() {
               </li>
               <li>
                 {t(
-                  "只陈述动作，不推断意图。不进战绩，永续数据也不进数据接口和 CSV 导出。",
+                  "只陈述动作，不推断意图。不进战绩，这一页的数也不进数据接口和 CSV 导出。",
                 )}
               </li>
             </ul>

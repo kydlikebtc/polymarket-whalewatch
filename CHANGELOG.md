@@ -38,6 +38,35 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Rewards and perps liquidations in the data API (Z10)
+
+Four read-only data endpoints over tables the Z3 and Z5 loops already fill, under the same rules as the other
+`/api/data/*` endpoints (API reference §28): key optional, depth by the key owner's plan, 401 on a bad key instead of a
+silent downgrade, 400 on any bad parameter, 60-second cache with ETag, and one shared per-minute budget. Zero upstream,
+not a signal.
+
+- `GET /api/data/rewards` (`lib/dataRewards.ts`): the markets paying liquidity rewards now, highest daily rate first, with
+  the scoring max spread and min size, upstream competitiveness, price and 24 h volume, plus the count and daily total of
+  every rewarded market. The same for every plan; the /rewards page's $1,000 estimate is not included.
+- `GET /api/data/rewards/{cid}/history`: the last reading of each finished UTC day from `rewards_day`; a day with no
+  reading is null, not zero, and there are no points before the market's first recorded day. Daily only: 7 days without a
+  key, 90 with a paid key, 400 with a developer key (the table keeps 400 days, pinned by a test).
+- `GET /api/data/perps/liquidations` (`lib/perps/dataLiq.ts`): fills upstream flagged as liquidations, newest first,
+  filtered by instrument, liquidated side and size, paged back with `before` set to the previous page's `next`
+  (`<ms>:<trade id>`). 7 days without a key, 90 with a paid or developer key (the table keeps 90 days). An unknown
+  instrument answers 404.
+- `GET /api/data/perps/liquidations/history`: hourly or daily taker buys, sells, trade count and long/short liquidations
+  from `perps_trade_hour`, per instrument or site-wide, only for finished hours read in full: the window ends at the last
+  whole hour before the instruments were read through (site-wide, the earliest read time of the instruments that are not
+  lagging, the same rule as the /perps/liquidations bars). Each point says how many hours were read; an instrument counts
+  every hour from its first fill as read (no row means no trades, 0), the site total only the hours with a row (null
+  otherwise). Hourly needs a paid or developer key.
+
+Every liquidation figure is a lower bound: upstream only flags the fills its insurance fund took over. OpenAPI gains four
+operations and four response types; the MCP server goes to 0.4.1 with `get_rewards` (a `conditionId` switches to the
+history) and `get_perps_liquidations` (`view: "history"` switches to the totals). The perps pages, the guide and the docs
+stopped saying perps data stays out of the data API: their own figures still do, the liquidations are in.
+
 ### 2026-12-18 — My alert record on /me (Z9)
 
 The /me 监控规则 tab gains “My alert record (last 30 days)” under the rule list (`app/me/RuleRecordPanel.tsx`), read

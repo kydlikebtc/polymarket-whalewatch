@@ -1133,8 +1133,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Changes and the open-interest change compare this site's own minute readings, so an instrument recorded for less than 24 hours shows “—”. 24-hour volume not read for 15 minutes is also “—”, never an old figure.",
   "清算地图：每个大户仓位的估算清算价按标记价上下 15%、每 0.5% 一档堆起来，多头绿、空头红；旁边一张表列离清算价 5% 以内最大的 20 个仓位。估算公式：维持保证金率 = 0.5 ÷ 最高杠杆（按仓位所在分档，读不到按 20 倍）；多头 = 开仓价 × (1 − 1/杠杆 + 维持保证金率)，空头 = 开仓价 × (1 + 1/杠杆 − 维持保证金率)。读不到杠杆的仓位不计入，页上写有几个。这是估算；只包含每个品种的前 1,000 仓；全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
     "Liquidation map: each whale position's estimated liquidation price is stacked into 0.5% bins within 15% either side of the mark price, longs green and shorts red; beside it, a table of the 20 largest positions within 5% of liquidation. The estimate: maintenance margin = 0.5 ÷ maximum leverage (from the risk tier the position falls in, 20× when unknown); long = entry × (1 − 1/leverage + maintenance margin), short = entry × (1 + 1/leverage − maintenance margin). Positions with no leverage reading are left out, and the page says how many. This is an estimate; it covers only the top 1,000 positions of each instrument; for cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
-  "数全部来自 Polymarket 永续合约公开的行情接口。全部是研究读数，不是信号：这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "Everything comes from Polymarket's public perpetuals market data. All of it is research reading, not a signal: this page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
+  "数全部来自 Polymarket 永续合约公开的行情接口。全部是研究读数，不是信号：这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出（永续数据里只有爆仓进了数据接口）。":
+    "Everything comes from Polymarket's public perpetuals market data. All of it is research reading, not a signal: this page sends no alerts and feeds no record, and its figures are not in the data API or CSV exports (of the perpetuals data, only liquidations are in the data API).",
   // -------- 资金费率看板(/perps/funding,2026-12-17,Y7)。页面上的字在 perps 分片。
   "哪些永续品种的资金费率最极端，以及最近 7 天每小时怎么变的；还可以设费率提醒。":
     "Which perpetuals have the most extreme funding rates and how they moved hour by hour over the last 7 days; you can also set a funding alert.",
@@ -1317,6 +1317,6 @@ export const DICT_GUIDE: Record<string, string> = {
     "Since 11-13 liquidations are closed in slices of at most $100K, so one large liquidation is a string of smaller fills and the count looks high.",
   "成交每 2 分钟读一轮：24 小时成交额前 8 的品种每轮读，其余每 10 分钟；读得慢只会晚，不会少。没走完的、有没读到的小时的那一段画浅，「—」是没有读数，不是 0。":
     "Trades are read every 2 minutes: the 8 instruments with the most 24-hour volume every round, the others every 10 minutes; slow reading only makes figures late, never short. Bars still running or with unread hours are drawn lighter, and “—” means no reading, not 0.",
-  "只陈述上游标出的成交，不推断谁被强平。全部是研究读数：不进战绩，不进数据接口和 CSV。":
-    "It states the fills upstream flags and does not guess who was liquidated. All research readings: not in the record, the data API or CSV.",
+  "只陈述上游标出的成交，不推断谁被强平。全部是研究读数：不进战绩和 CSV；爆仓明细和每小时汇总在数据接口里有（接入文档 §28）。":
+    "It states the fills upstream flags and does not guess who was liquidated. All research readings: not in the record or CSV; the liquidation fills and hourly totals are in the data API (API reference §28).",
 };

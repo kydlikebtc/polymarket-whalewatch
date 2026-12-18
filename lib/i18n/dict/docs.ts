@@ -1330,8 +1330,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Click an instrument for its page, pick 7 days, 30 days or all above the chart, and hover to read each hour.",
   "资金费率正的是多头付给空头；年化是每期费率乘一年的期数，不算复利，带 * 的是按每小时一期算的。":
     "A positive funding rate means longs pay shorts; annualized is the rate per period times periods per year, not compounded, and * means hourly was assumed.",
-  "「—」是没有读数，不是 0：本站开始记录不满 24 小时的品种没有 24 小时涨跌。永续数据只在页面上，不进数据接口和 CSV。":
-    "“—” means no reading, not 0: an instrument recorded for less than 24 hours has no 24h change. Perpetuals data stays on the page, not in the data API or CSV.",
+  "「—」是没有读数，不是 0：本站开始记录不满 24 小时的品种没有 24 小时涨跌。这一页的数只在页面上，不进数据接口和 CSV（永续数据里只有爆仓进了数据接口）。":
+    "“—” means no reading, not 0: an instrument recorded for less than 24 hours has no 24h change. These figures stay on the page, not in the data API or CSV (of the perpetuals data, only liquidations are in the data API).",
   "Polymarket 的永续合约现在什么价？资金费率多少，大户偏多还是偏空？":
     "What are Polymarket's perpetuals trading at? What is funding, and are the whales long or short?",
   // -------- 资金费率看板(/perps/funding,2026-12-17,Y7)。页面上的字在 perps 分片。
@@ -1499,4 +1499,9 @@ export const DICT_DOCS: Record<string, string> = {
     "One large liquidation is split into a string of fills of at most $100K each; for instruments tagged “Reading late”, recent figures may not be fully read yet.",
   "想收通知就去个人页打开「永续爆仓提醒」：一串爆仓合计到你设的金额就提醒，提醒里写成交时刻。":
     "To get notified, switch on the perps liquidation alert on your account page: you are alerted when a run of liquidations adds up to your amount, with the trade times in the alert.",
+  // -------- Z10：数据接口里的奖励和永续爆仓（2026-12-18）。
+  "要用程序取数：数据接口 /api/data/rewards 给此刻的列表，/api/data/rewards/<市场 id>/history 给一个市场每天的奖励；key 可带可不带，见接入文档 §28。估算不在里面。":
+    "To fetch this from a program: the data API's /api/data/rewards gives the current list and /api/data/rewards/<market id>/history one market's daily rewards; a key is optional, see API reference §28. The estimate is not included.",
+  "要用程序取数：数据接口 /api/data/perps/liquidations 给爆仓明细，/api/data/perps/liquidations/history 给每小时或每天的汇总；key 可带可不带，见接入文档 §28。":
+    "To fetch this from a program: the data API's /api/data/perps/liquidations gives the liquidation fills and /api/data/perps/liquidations/history hourly or daily totals; a key is optional, see API reference §28.",
 };

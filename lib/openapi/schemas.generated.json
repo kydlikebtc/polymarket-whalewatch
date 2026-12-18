@@ -1,5 +1,5 @@
 {
-  "contractDate": "2026-12-17",
+  "contractDate": "2026-12-18",
   "schemas": {
     "AccumBuy": {
       "type": "object",
@@ -3127,6 +3127,352 @@
       ],
       "description": "GET /api/data/markets 的响应体(§23):行情快照最新一轮的总表。"
     },
+    "DataPerpsInstrument": {
+      "type": "object",
+      "properties": {
+        "instrumentId": {
+          "type": "number"
+        },
+        "slug": {
+          "type": "string",
+          "description": "小写的交易对（btc-usd），参数 instrument 用的就是它。"
+        },
+        "display": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrumentId",
+        "slug",
+        "display"
+      ]
+    },
+    "DataPerpsLiqHistoryResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string",
+          "x-extensible-enum": [
+            "1d",
+            "1h",
+            "5m"
+          ]
+        },
+        "days": {
+          "type": "number",
+          "description": "实际给的天数:要的超过这一档的上限就截到上限。"
+        },
+        "maxDays": {
+          "type": "number",
+          "description": "这一档、这种粒度最多能要几天(也受本站每种粒度留多久限制)。"
+        },
+        "instrument": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DataPerpsInstrument"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "回显：给了品种是它，全站合计是 null。"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DataWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "过完、读全了的时段；本站还没读到过成交时是 null。"
+        },
+        "readThrough": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "读到了哪一刻（窗口终点由它往前取整）。"
+        },
+        "recordedSince": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "本站第一次读到成交的那个小时（给了品种是这个品种的）；在那之前没有点。"
+        },
+        "lowerBound": {
+          "type": "boolean",
+          "const": true
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataPerpsLiqPoint"
+          }
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "interval",
+        "days",
+        "maxDays",
+        "instrument",
+        "window",
+        "readThrough",
+        "recordedSince",
+        "lowerBound",
+        "points"
+      ],
+      "description": "GET /api/data/perps/liquidations/history 的响应体(§28):每小时或每天的永续成交与爆仓汇总。"
+    },
+    "DataPerpsLiqPoint": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number",
+          "description": "这一根的起点（unix 秒；日线是 UTC 0 点）。"
+        },
+        "hours": {
+          "type": "number",
+          "description": "这一根里读到了几个小时；0 时下面几项都是 null（没读到），不是 0。"
+        },
+        "buyUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "主动买入额、主动卖出额（美元）和成交笔数（不含结算平仓）。"
+        },
+        "sellUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "trades": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "liqLongUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "多头、空头被强平的名义额（美元，下限）和爆仓笔数。"
+        },
+        "liqShortUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "liqCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ts",
+        "hours",
+        "buyUsd",
+        "sellUsd",
+        "trades",
+        "liqLongUsd",
+        "liqShortUsd",
+        "liqCount"
+      ]
+    },
+    "DataPerpsLiqRow": {
+      "type": "object",
+      "properties": {
+        "tradeId": {
+          "type": "number",
+          "description": "上游的成交编号（≤ 9e15，在 JS 安全整数以内）。"
+        },
+        "instrument": {
+          "type": "string"
+        },
+        "display": {
+          "type": "string"
+        },
+        "ts": {
+          "type": "number",
+          "description": "成交时刻：unix 秒和毫秒。"
+        },
+        "tsMs": {
+          "type": "number"
+        },
+        "liquidated": {
+          "type": "string",
+          "x-extensible-enum": [
+            "long",
+            "short"
+          ],
+          "description": "被强平的一方（按成交价和标记价推出来：价低于标记价是多头）。"
+        },
+        "takerSide": {
+          "type": "string",
+          "x-extensible-enum": [
+            "buy",
+            "sell"
+          ],
+          "description": "主动方：buy / sell。"
+        },
+        "price": {
+          "type": "number"
+        },
+        "quantity": {
+          "type": "number",
+          "description": "合约数。"
+        },
+        "notional": {
+          "type": "number",
+          "description": "价 × 数量（美元）。"
+        },
+        "mark": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "上游给的标记价和接管方式（backstop）；没给是 null。"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "tradeId",
+        "instrument",
+        "display",
+        "ts",
+        "tsMs",
+        "liquidated",
+        "takerSide",
+        "price",
+        "quantity",
+        "notional",
+        "mark",
+        "method"
+      ]
+    },
+    "DataPerpsLiquidationsResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "instrument": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显：品种（slug）、被强平的一方、名义额至少多少美元；没筛是 null。"
+        },
+        "side": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "long",
+            "short"
+          ]
+        },
+        "minUsd": {
+          "type": "number"
+        },
+        "window": {
+          "$ref": "#/components/schemas/DataWindow",
+          "description": "时间窗：from 是往回 days 天的那一刻，to 是现在。"
+        },
+        "lowerBound": {
+          "type": "boolean",
+          "const": true,
+          "description": "每个爆仓数都是下限（上游只标保险基金接管的成交）。"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataPerpsLiqRow"
+          },
+          "description": "新的在前；最多 limit 行。"
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "还有更早的：下一页把它原样放进 before；没有了是 null。"
+        },
+        "days": {
+          "type": "number",
+          "description": "回显:实际往回几天(超过这一档的上限截到上限)和这一档最多几天。"
+        },
+        "maxDays": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number",
+          "description": "回显:最多给几行。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "instrument",
+        "side",
+        "minUsd",
+        "window",
+        "lowerBound",
+        "rows",
+        "next",
+        "days",
+        "maxDays",
+        "limit"
+      ],
+      "description": "GET /api/data/perps/liquidations 的响应体(§28):上游标为爆仓的永续成交。"
+    },
     "DataPoolWhale": {
       "type": "object",
       "properties": {
@@ -3300,6 +3646,363 @@
         "change4h"
       ],
       "description": "5 分钟、30 分钟、4 小时的涨跌各是和哪一轮快照比的;那一轮没拍到是 null。"
+    },
+    "DataRewardHistoryResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string",
+          "x-extensible-enum": [
+            "1d",
+            "1h",
+            "5m"
+          ]
+        },
+        "days": {
+          "type": "number",
+          "description": "实际给的天数:要的超过这一档的上限就截到上限。"
+        },
+        "maxDays": {
+          "type": "number",
+          "description": "这一档、这种粒度最多能要几天(也受本站每种粒度留多久限制)。"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "current": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            },
+            "groupItemTitle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "marketSlug": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "eventSlug": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rank": {
+              "type": "number"
+            },
+            "ratePerDay": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "question",
+            "groupItemTitle",
+            "marketSlug",
+            "eventSlug",
+            "rank",
+            "ratePerDay"
+          ],
+          "description": "它此刻在奖励列表里的样子；此刻没有奖励（结束了、掉到每天 $1 以下，或者从来没有过）是 null。"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DataWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "日子的范围：只给过完的 UTC 日；这个市场本站从来没有记到过奖励时是 null。"
+        },
+        "recordedSince": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "本站第一次记到这个市场的奖励那天；在那之前没有点。从来没有过是 null。"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataRewardPoint"
+          },
+          "description": "一天一项，从早到晚。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "interval",
+        "days",
+        "maxDays",
+        "conditionId",
+        "current",
+        "window",
+        "recordedSince",
+        "points"
+      ],
+      "description": "GET /api/data/rewards/{cid}/history 的响应体(§28):一个市场每天的流动性奖励。"
+    },
+    "DataRewardPoint": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number",
+          "description": "那一天 0 点（unix 秒，UTC）。"
+        },
+        "day": {
+          "type": "string",
+          "description": "YYYY-MM-DD（UTC）。"
+        },
+        "ratePerDay": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "那天最后一次读到的每天奖励（美元）、最大价差（美分）、最小份数；那天没有读数是 null，不是 0。"
+        },
+        "maxSpreadCents": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minSize": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ts",
+        "day",
+        "ratePerDay",
+        "maxSpreadCents",
+        "minSize"
+      ]
+    },
+    "DataRewardRow": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "rank": {
+          "type": "number",
+          "description": "这一轮按每天奖励从高到低的名次（1 起）。"
+        },
+        "question": {
+          "type": "string"
+        },
+        "groupItemTitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "marketSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "一级品类；不知道是 null。"
+        },
+        "ratePerDay": {
+          "type": "number",
+          "description": "每天的奖励（美元）。"
+        },
+        "maxSpreadCents": {
+          "type": "number",
+          "description": "计分的最大价差（美分）和最小份数。"
+        },
+        "minSize": {
+          "type": "number"
+        },
+        "competitiveness": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "上游的 market_competitiveness（口径没公开，只作参考）；没给是 null。"
+        },
+        "spread": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "当前买一卖一价差（0–1 的价）。"
+        },
+        "volume24h": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "第一个结果的价（0–1）和两个结果的名字。"
+        },
+        "outcome0": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome1": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "marketEnd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "市场的截止时刻（unix 秒）；不知道是 null。"
+        },
+        "firstSeen": {
+          "type": "number",
+          "description": "本站第一次在奖励列表里见到它、最近一次见到它的时刻。"
+        },
+        "seenAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "conditionId",
+        "rank",
+        "question",
+        "groupItemTitle",
+        "marketSlug",
+        "eventSlug",
+        "category",
+        "ratePerDay",
+        "maxSpreadCents",
+        "minSize",
+        "competitiveness",
+        "spread",
+        "volume24h",
+        "price",
+        "outcome0",
+        "outcome1",
+        "marketEnd",
+        "firstSeen",
+        "seenAt"
+      ]
+    },
+    "DataRewardsResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "readAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "奖励列表最近一次读到的时刻；null = 还没读到过。"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "最近一次读到比 100 分钟还旧。"
+        },
+        "markets": {
+          "type": "number",
+          "description": "全部有奖励（每天 ≥ $1）的市场数和每天合计（美元）。"
+        },
+        "totalRatePerDay": {
+          "type": "number"
+        },
+        "minRatePerDay": {
+          "type": "number",
+          "description": "回显：每天奖励至少多少美元；以及够这个数的市场有几个（rows 最多 limit 行）。"
+        },
+        "matched": {
+          "type": "number"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataRewardRow"
+          }
+        },
+        "limit": {
+          "type": "number",
+          "description": "回显:最多给几行。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "readAt",
+        "stale",
+        "markets",
+        "totalRatePerDay",
+        "minRatePerDay",
+        "matched",
+        "rows",
+        "limit"
+      ],
+      "description": "GET /api/data/rewards 的响应体(§28):此刻有流动性奖励(每天 ≥ $1)的市场。"
     },
     "DataSiteFlow": {
       "type": "object",

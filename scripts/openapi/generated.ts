@@ -13,6 +13,8 @@ export const DESCRIBED = [
   "lib/contractViews.ts",
   "lib/dataApi.ts",
   "lib/indexBoard.ts",
+  "lib/dataRewards.ts",
+  "lib/perps/dataLiq.ts",
   "lib/marketPretrade.ts",
   "lib/orders/object.ts",
   "lib/walletIntel.ts",

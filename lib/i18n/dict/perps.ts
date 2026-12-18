@@ -54,8 +54,8 @@ export const DICT_PERPS: Record<string, string> = {
     "The 1h and 24h changes and the open-interest change compare this site's own minute readings, so they are “—” for an instrument recorded for less than 24 hours.",
   "品类用上游给的（加密、美股、商品、指数），未上市公司单列 Pre-IPO；上游没给品类的归「其他」。已下架的品种不列。":
     "Categories are upstream's (crypto, US equities, commodities, index), with private companies split out as Pre-IPO; an instrument without one goes under Other. Delisted instruments are not listed.",
-  "这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "This page sends no alerts and feeds no record; perpetuals data is not in the data API or CSV exports.",
+  "这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出（永续数据里只有爆仓进了数据接口）。":
+    "This page sends no alerts and feeds no record, and its figures are not in the data API or CSV exports (of the perpetuals data, only liquidations are in the data API).",
   "Polymarket 永续合约的全部品种：价格、涨跌、未平仓、资金费率和大户多空，点品种名看历史曲线和大户仓位。":
     "Every Polymarket perpetual: price, change, open interest, funding and whales long vs short. Click an instrument for its history and largest positions.",
   "还没有永续行情。引擎的永续采集循环启动后大约 1 分钟出第一轮，之后每分钟一轮。":
@@ -185,8 +185,8 @@ export const DICT_PERPS: Record<string, string> = {
     "Opens and closes come from comparing two consecutive rounds: absent before and present now is an open, 10% more or less on the same side is an add or a trim, present before and absent now is a close, and a change of side is a flip.",
   "防误报：某个品种在这一轮或上一轮没读全，这个品种这一轮不出任何事件；上游的仓位多于 1,000 时，一个仓位挤进或掉出前 1,000 会看起来像开仓或平仓，所以那时开仓、平仓只认名义价值 ≥ $50,000 且 ≥ 第 1,000 名两倍的仓位。":
     "Against false alarms: an instrument not read in full in this round or the last gets no events this round; when upstream has more than 1,000 positions, moving in or out of the top 1,000 would look like an open or a close, so then only positions of $50,000 or more and at least twice the 1,000th count as opens and closes.",
-  "只陈述动作，不推断意图。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "It states moves and does not guess intent. This page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
+  "只陈述动作，不推断意图。这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出。":
+    "It states moves and does not guess intent. This page sends no alerts and feeds no record, and its figures are not in the data API or CSV exports.",
   "全站永续合约最大的仓位：谁、在哪个品种、多还是空、多少杠杆、浮盈多少，和最近 24 小时的开仓、加仓、减仓、平仓、反手。":
     "The largest perpetual positions on Polymarket: who, on which instrument, long or short, at what leverage and with what P&L, plus the last 24 hours of opens, adds, trims, closes and flips.",
   "还没有大户仓位。引擎的永续采集循环每 5 分钟读一轮，第一轮读完以后这里就有。":
@@ -221,8 +221,8 @@ export const DICT_PERPS: Record<string, string> = {
     "An instrument not read in full in this round or the last gets no events this round; while a list is cut off, only positions of $50,000 or more and at least twice the 1,000th count as opens and closes.",
   "平仓靠不靠得住，本站在核对：每小时抽最多 20 个平仓，10 分钟后重读那个账户，看同一品种是不是还持有。推送要等核对过关才建议打开。":
     "This site checks whether closes hold up: up to 20 closes an hour are sampled and the account is read again 10 minutes later to see whether it still holds the instrument. Alerts are only recommended once that check passes.",
-  "只陈述动作，不推断意图。不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "It states moves and does not guess intent. Nothing here feeds the record, and perpetuals data is not in the data API or CSV exports.",
+  "只陈述动作，不推断意图。不进战绩，这一页的数也不进数据接口和 CSV 导出。":
+    "It states moves and does not guess intent. Nothing here feeds the record, and its figures are not in the data API or CSV exports.",
   "永续合约大户每一次开仓、加仓、减仓、平仓、反手，按时间排；可以只看一个品种、一个方向、一种动作、一个地址。":
     "Every open, add, trim, close and flip by large perpetuals accounts, in time order; narrow it to one instrument, one side, one move or one account.",
   "最近 24 小时": "Last 24 hours",
@@ -313,8 +313,8 @@ export const DICT_PERPS: Record<string, string> = {
     "Ranks come from the official Polymarket perpetuals leaderboard, the top {n} for each window and sort, cached for 10 minutes. P&L, return, volume and account value are upstream's figures; the site does not recompute them.",
   "「7 天前」只在周榜按盈亏排时有：本站每天存一次周盈亏榜前 500 名，拿 7 天前那天的名次比。":
     "“7 days ago” shows only on the weekly board ranked by P&L: the site stores the weekly P&L board's top 500 once a day and compares with the rank 7 days ago.",
-  "同一个地址在预测盘钱包表里也有时给一个链接；地址一样不等于是同一个人。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "When the same address is also in the prediction-market wallet table it gets a link; the same address is not proof of the same person. This page sends no alerts and is not in the track record, and perpetuals data stays out of the data API and CSV export.",
+  "同一个地址在预测盘钱包表里也有时给一个链接；地址一样不等于是同一个人。这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出。":
+    "When the same address is also in the prediction-market wallet table it gets a link; the same address is not proof of the same person. This page sends no alerts and is not in the track record, and its figures stay out of the data API and CSV export.",
   "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名；另有单笔盈利榜（一次平仓赚得最多的前 100 笔）。点地址看这个账户的永续持仓。":
     "The official Polymarket perpetuals leaderboard: day, week, month or all time, ranked by P&L, return, volume or account value, top {n} each, plus a biggest-wins board (the 100 single closes that made the most). Click an address for that account's perpetuals positions.",
   "这次没读到上游的排行榜，表里是 {ago} 读到的。":
@@ -452,8 +452,8 @@ export const DICT_PERPS: Record<string, string> = {
     "The liquidated side is read from the fill price against the mark: below the mark is a long, above is a short. Since 11-13 liquidations are closed in slices of at most $100K, so one large liquidation shows up as a string of smaller fills.",
   "成交每 2 分钟读一轮：24 小时成交额前 8 的品种每轮读，其余每 10 分钟。读得慢只会晚，不会少。":
     "Trades are read every 2 minutes: the 8 instruments with the most 24-hour volume every round, the others every 10 minutes. Slow reading only makes figures late, never short.",
-  "只陈述上游标出的成交，不推断谁被强平。永续数据不进战绩、数据接口和 CSV 导出。":
-    "It states the fills upstream flags and does not guess who was liquidated. Perpetuals data is not in the record, the data API or CSV exports.",
+  "只陈述上游标出的成交，不推断谁被强平。不进战绩和 CSV 导出；爆仓明细和每小时汇总在数据接口里有（接入文档 §28）。":
+    "It states the fills upstream flags and does not guess who was liquidated. Not in the record or CSV exports; the liquidation fills and hourly totals are in the data API (API reference §28).",
   "Polymarket 永续成交流水里上游标了爆仓的成交：全站多空爆仓、各品种近 24 小时的排行、最新爆仓，和 ≥ $50,000 的大额成交。":
     "Fills Polymarket flags as liquidations on its perpetuals trade tape: longs and shorts liquidated site-wide, each instrument over the last 24 hours, the latest liquidations, and fills of $50,000 and up.",
   "还没有记录：成交与爆仓每 2 分钟读一轮，引擎开着的话几分钟后出第一批。":
