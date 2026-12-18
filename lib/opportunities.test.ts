@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { FLOW_BUCKET } from "./flowBuckets";
+import { storeLadderRows } from "./ladderSweep";
 import { readOpportunities, towardSides } from "./opportunities";
 import { setSettleRiskPublic } from "./settleRisk";
 
@@ -224,6 +225,54 @@ describe("预设 4:可跟的提醒最多", () => {
       title: "Market 1?",
       lastAt: NOW - 100,
     });
+  });
+});
+
+describe("阶梯倒挂那一栏(T35)", () => {
+  it("市场是某条阶梯倒挂的一腿时带上扣费后的差额和事件,别的行不带这个字段", () => {
+    const verdict = (n: number, i: number) =>
+      db
+        .prepare(
+          `INSERT INTO follow_verdicts (subject, version, kind, condition_id, asset, verdict, reasons,
+             vwap, created_at) VALUES (?, 1, 'large', ?, 'tok', 'follow', '[]', 0.5, ?)`,
+        )
+        .run(`l${n}-${i}`, cid(n), NOW - 100);
+    verdict(1, 1);
+    verdict(9, 1);
+    const rung = (n: number, x: number, bid: number, ask: number) => ({
+      conditionId: cid(n),
+      groupItemTitle: `↑ ${x}`,
+      outcomePrices: JSON.stringify([String(bid), String(1 - bid)]),
+      bestBid: bid,
+      bestAsk: ask,
+      active: true,
+      closed: false,
+      feesEnabled: false,
+    });
+    storeLadderRows(
+      db,
+      ["hit"],
+      [
+        {
+          slug: "hit",
+          title: "Hit?",
+          negRisk: false,
+          markets: [
+            rung(1, 90, 0.5, 0.52),
+            rung(2, 95, 0.55, 0.57),
+            rung(3, 99, 0.1, 0.12),
+          ],
+        },
+      ],
+      NOW - 60,
+    );
+    const b = readOpportunities(db, NOW);
+    const one = b.follow.find((r) => r.conditionId === cid(1));
+    expect(one?.ladder?.eventSlug).toBe("hit");
+    expect(one?.ladder?.edge).toBeCloseTo(0.03, 9);
+    expect(b.follow.find((r) => r.conditionId === cid(9))).not.toHaveProperty(
+      "ladder",
+    );
   });
 });
 

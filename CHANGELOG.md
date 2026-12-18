@@ -38,6 +38,24 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Ladder pages and the ladder inversion alert (阶梯盘页面, Y12)
+
+T34's ladder readings become visible. Event pages that are ladders get an "隐含分布" block per family: range ladders as
+price bars per bin, threshold ladders as each rung's price now vs 24 h ago (Dumbbell, 0–100¢), with the implied median
+and the median 24 h ago tagged on their rung and up to five book inversions listed; when T33 pairs a perpetual with the
+event and its mark price is on the same scale as the rungs, the nearest rung is tagged "永续现价". /yield gets a fourth
+table, 「阶梯倒挂」: one row per threshold ladder with an inversion (widest pair after both taker fees, number of pairs,
+24 h volume, end), with an empty state that says an empty table is normal. /opportunities gets a "阶梯倒挂" column on all
+four presets (a market's widest inversion as either leg, linking to the event page). All of it reads `ladder_latest`
+rows from the last 30 minutes; new page API `/api/ladders?event=`.
+The alert: a paid member can switch on 「阶梯倒挂提醒」 under 监控规则 (threshold in cents per share after fees, default
+1¢; channels inbox / Telegram / Discord); checked after every 10-minute yield pass, one message per user per pass, the
+same ladder at most once every 3 hours. Site switch `ladder_alerts` defaults off (GATES row, manual; /manage card under
+信号健康度); queued alerts are not delivered while it is off. The spec put this kind into `lib/marketAlertRules.ts`, whose
+rules live in `watch_rules`; an unknown kind there would make old code fail to read the whole rule table on rollback,
+so the rule lives in its own table `ladder_alert_rules` (one per user, deleted with the account), as T15/T28/T30 did.
+New APIs `/api/me/ladder-alerts`, `/api/admin/ladder-alerts`.
+
 ### 2026-12-18 — Ladder readings (阶梯盘读数, Y12)
 
 The 10-minute yield loop now also reads "ladder" events — one question asked at several thresholds or ranges ("BTC above

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SettlingPhase } from "../../lib/calendarRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
+import type { LadderInversionRow } from "../../lib/ladderBoard";
 import { isoTime } from "../../lib/tableCsv";
 import {
   HOLDING_REWARD_RATE,
@@ -685,6 +686,161 @@ export default function YieldPage() {
     [t, nowSec, locale],
   );
 
+  // 阶梯倒挂（Y12 / T35）：一条阈值阶梯一行，写扣费后差额最大的那一对。排序只在这一页记着，不进地址栏。
+  const [ladderSort, setLadderSort] = useState<SortState>({
+    key: "edge",
+    dir: "desc",
+  });
+  const ladderRows = useMemo(
+    () =>
+      board?.ladders
+        ? board.ladders.rows.filter((r) =>
+            inSumScope({ category: r.category } as SumRow, scope),
+          )
+        : [],
+    [board, scope],
+  );
+  const ladderColumns = useMemo<DataColumn<LadderInversionRow>[]>(
+    () => [
+      {
+        key: "title",
+        label: t("事件"),
+        locked: true,
+        card: "head",
+        wrap: true,
+        minWidth: 240,
+        firstDir: "asc",
+        sortValue: (r) => r.title ?? r.eventSlug,
+        csv: [
+          { label: t("事件"), value: (r) => r.title ?? r.eventSlug },
+          { label: t("事件 slug"), value: (r) => r.eventSlug },
+          { label: t("品类"), value: (r) => r.category },
+          { label: t("方向"), value: (r) => r.kind },
+          { label: t("格数"), value: (r) => r.rungs },
+        ],
+        render: (r) => (
+          <div className="mk-cell__body">
+            <a
+              href={`/event/${encodeURIComponent(r.eventSlug)}`}
+              target="_blank"
+              rel="noreferrer"
+              title={t("新标签打开事件页")}
+            >
+              {r.title ?? r.eventSlug}
+            </a>
+            <div className="mk-cell__sub">
+              <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
+              <span>{r.kind === "up" ? t("向上的门槛") : t("向下的门槛")}</span>{" "}
+              <span>{t("{n} 格", { n: count(r.rungs) })}</span>
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "pair",
+        label: t("买哪格、卖哪格"),
+        tip: t(
+          "按逻辑更该贵的那格（买它的卖一），和更该便宜的那格（卖它的买一）。",
+        ),
+        wrap: true,
+        minWidth: 200,
+        csv: [
+          { label: t("买"), value: (r) => r.best.buyLabel },
+          { label: t("卖一"), value: (r) => r.best.ask },
+          { label: t("卖"), value: (r) => r.best.sellLabel },
+          { label: t("买一"), value: (r) => r.best.bid },
+        ],
+        render: (r) => (
+          <span className="cell-stack cell-stack--start">
+            <span>
+              {t("买「{label}」{px}", {
+                label: r.best.buyLabel,
+                px: priceCents(r.best.ask),
+              })}
+            </span>
+            <span className="cell-sub">
+              {t("卖「{label}」{px}", {
+                label: r.best.sellLabel,
+                px: priceCents(r.best.bid),
+              })}
+            </span>
+          </span>
+        ),
+      },
+      {
+        key: "edge",
+        label: t("扣费后每股"),
+        tip: t(
+          "买一 − 卖一 − 两边的吃单手续费，每股多少。只看最优价，挂了多少这里不管。",
+        ),
+        align: "right",
+        sortValue: (r) => r.best.edge,
+        csv: [
+          { label: t("扣费后每股"), value: (r) => r.best.edge },
+          { label: t("手续费"), value: (r) => r.best.fees },
+        ],
+        render: (r) => (
+          <span className="cell-stack">
+            <span>+{priceCents(r.best.edge)}</span>
+            <span className="cell-sub">
+              {t("手续费 {fee}", { fee: priceCents(r.best.fees) })}
+            </span>
+          </span>
+        ),
+      },
+      {
+        key: "pairs",
+        label: t("倒挂对数"),
+        align: "right",
+        sortValue: (r) => r.pairs,
+        render: (r) => count(r.pairs),
+      },
+      {
+        key: "vol24",
+        label: t("24h 成交"),
+        align: "right",
+        minor: true,
+        sortValue: (r) => r.vol24,
+        render: (r) => (r.vol24 == null ? <Dash /> : usdShort(r.vol24)),
+      },
+      {
+        key: "end",
+        label: t("截止"),
+        align: "right",
+        minor: true,
+        sortValue: (r) => r.endTs,
+        csv: [
+          {
+            label: t("截止"),
+            value: (r) => (r.endTs ? isoTime(r.endTs) : null),
+          },
+        ],
+        render: (r) =>
+          r.endTs == null ? (
+            <Dash />
+          ) : (
+            (untilText(r.endTs, nowSec, t)?.text ?? <Dash />)
+          ),
+      },
+    ],
+    [t, nowSec],
+  );
+  const ladderEmpty =
+    board?.ladders == null || board.ladders.readAt == null ? (
+      <div>
+        {t(
+          "阶梯盘还没读过一轮：引擎启动后十来分钟出第一轮，之后每 10 分钟一轮，随加总偏离一起读。",
+        )}
+      </div>
+    ) : (
+      <div>
+        {t(
+          "最近 30 分钟读到 {n} 条门槛阶梯，扣过手续费后一对倒挂都没有。这是常态：倒挂一出现，做市的很快就会抹平。",
+          { n: count(board.ladders.thresholdLadders) },
+        )}
+      </div>
+    );
+
   const sumColumns = useMemo<DataColumn<SumRow>[]>(
     () => [
       {
@@ -1320,6 +1476,55 @@ export default function YieldPage() {
                   </>
                 }
                 footer={<div className="note-strip">{passLine("sums")}</div>}
+              />
+            </section>
+
+            <section className="yd-section">
+              <DataTable<LadderInversionRow>
+                id="yield-ladders"
+                ariaLabel={t("阶梯倒挂")}
+                columns={ladderColumns}
+                rows={ladderRows}
+                rowKey={(r) => `${r.eventSlug}|${r.kind}`}
+                sort={ladderSort}
+                onSort={setLadderSort}
+                empty={ladderEmpty}
+                cap={50}
+                capNarrow={20}
+                toolbar={
+                  <>
+                    <h2 className="ov-panel__title">{t("阶梯倒挂")}</h2>
+                    <CaveatChip label={t("口径")}>
+                      <p>
+                        {t(
+                          "阶梯盘：同一个问题问了几个门槛（「会不会涨到 X」「会不会跌到 X」）。向上的门槛越高越难到，价格应该越低；向下的反过来。按逻辑更该贵的那格，卖一反而低于更该便宜的那格的买一，买前一格、卖后一格，扣掉两边的吃单手续费每股还剩钱，才算倒挂。",
+                        )}
+                      </p>
+                      <p>
+                        {t(
+                          "门槛从 Polymarket 的档位名里读（「↑ 100,000」「↓ 60,000」）；读不出、重复的格不算。读的是这一页负风险加总那一步已经读到的事件，加上行情快照里成交最大的 60 个非负风险、至少两个市场的事件，每 10 分钟一轮，只用 30 分钟以内的读数。区间盘没有倒挂这一说，它的偏离在上面的加总偏离表里。",
+                        )}
+                      </p>
+                      <p>
+                        {t(
+                          "只看最优价，那一档挂了多少这里不管。两格的条件要真是包含关系（到了高的门槛一定也到了低的）两腿才没有风险；本站按档位名判断，结算条件以 Polymarket 市场规则为准。不是建议。",
+                        )}
+                      </p>
+                    </CaveatChip>
+                  </>
+                }
+                footer={
+                  board.ladders && board.ladders.feeUnknown > 0 ? (
+                    <div className="note-strip">
+                      <div>
+                        {t(
+                          "另有 {n} 对价格倒着，但有一边的手续费读不懂，没算进来。",
+                          { n: count(board.ladders.feeUnknown) },
+                        )}
+                      </div>
+                    </div>
+                  ) : undefined
+                }
               />
             </section>
 

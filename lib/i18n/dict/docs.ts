@@ -1410,4 +1410,9 @@ export const DICT_DOCS: Record<string, string> = {
     "Event and instrument pages link to each other: prediction-market event pages on the same asset show \"Perpetuals on the same asset\", and perp instrument pages show \"Related prediction-market events\".",
   "清算地图：这是估算。只包含每个品种的前 1,000 仓。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
     "Liquidation map: this is an estimate. It covers only the top 1,000 positions of each instrument. For cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
+  // 阶梯盘（Y12，T35）
+  "「阶梯倒挂」表空着是常态：倒挂一出现，做市的很快就会抹平。事件页的「隐含分布」画的是同一份阶梯读数。":
+    "An empty “Ladder inversions” table is normal: market makers close an inversion quickly. The “Implied distribution” on an event page draws the same ladder readings.",
+  "「阶梯倒挂」：同一个问题问了几个门槛的事件里，盘口价格倒着、扣过手续费还剩钱的那几对。":
+    "“Ladder inversions”: in events that ask one question at several levels, the pairs whose book prices are the wrong way round with money left after fees.",
 };

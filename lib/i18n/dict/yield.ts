@@ -230,4 +230,66 @@ export const DICT_YIELD: Record<string, string> = {
     "The {rate} a year (since {since}) is Polymarket's published rate and can change; the endgame table's “Holding rewards” column is the same rate taken on the entry price.",
   "<1 天": "<1 d",
   ">10 年": ">10 yr",
+  // 阶梯盘（Y12，T35）：事件页的隐含分布、/yield 的阶梯倒挂表、机会榜那一栏。
+  "隐含分布（区间盘）": "Implied distribution (ranges)",
+  "隐含分布（向上的门槛）": "Implied distribution (thresholds going up)",
+  "隐含分布（向下的门槛）": "Implied distribution (thresholds going down)",
+  "24 小时前的中位数": "Median 24h ago",
+  永续现价: "Perp price",
+  "隐含中位数 {m}，24 小时前 {m24}": "Implied median {m}, 24h ago {m24}",
+  "；各格加总和 100% 差 {pp} 个百分点": "; the bins sum to 100% {pp} pp",
+  各区间的价格: "Price of each range",
+  "各门槛的价格，现在和 24 小时前": "Price at each threshold, now and 24h ago",
+  "现在 {now}，24 小时前 {before}；买一 {bid}，卖一 {ask}":
+    "Now {now}, 24h ago {before}; best bid {bid}, best ask {ask}",
+  "盘口倒挂 {n} 对（扣过两边吃单手续费）":
+    "Book inversions: {n} (after taker fees on both legs)",
+  "买「{buy}」卖一 {ask}，卖「{sell}」买一 {bid}：每股 +{edge}（手续费 {fees}）":
+    "Buy “{buy}” at the ask {ask}, sell “{sell}” at the bid {bid}: +{edge} a share (fees {fees})",
+  "区间盘：几个区间互斥，价格就是市场给每个区间的概率。中位数是从低往高累加到 50% 的那一格。":
+    "Ranges: the bins exclude each other, so each price is the market's probability for that bin. The median is the bin where the running total from the bottom reaches 50%.",
+  "阈值盘：每格问「会不会到这个门槛」，门槛越远价格应该越低。中位数是价格穿过 50% 的门槛（相邻两格之间按直线插）。蓝点是 24 小时前，橙点是现在。":
+    "Thresholds: each rung asks “will it reach this level”, so the further the level, the lower the price should be. The median is where the price crosses 50% (straight-line between neighbouring rungs). Blue dot = 24h ago, orange dot = now.",
+  "倒挂按盘口算：更该贵的那格的卖一，低于更该便宜的那格的买一，扣掉两边吃单手续费后每股还剩钱，才算。只看最优价，挂了多少这里不管。":
+    "Inversions use the book: the ask of the rung that should cost more is below the bid of the rung that should cost less, with money left per share after taker fees on both legs. Best prices only, not depth.",
+  "{name} 永续现价 {px}（标在离它最近的那一格）。":
+    "{name} perpetual at {px} (marked on the nearest rung).",
+  "另有 {n} 格读不出门槛、或门槛重复，没画。":
+    "{n} more rungs had no readable or a duplicate level and are not drawn.",
+  "门槛单位跟着档位名（{a} … {b}）。":
+    "Levels are in the units of the rung names ({a} … {b}).",
+  "低于 {x}": "below {x}",
+  "高于 {x}": "above {x}",
+  阶梯倒挂: "Ladder inversions",
+  "这个市场是一条门槛阶梯里盘口倒挂的一腿：更该贵的那格卖一低于更该便宜的那格买一，扣过两边手续费每股还剩多少。细节在 /yield 的阶梯倒挂表和事件页。":
+    "This market is one leg of a book inversion in a threshold ladder: the rung that should cost more is offered below the bid of a rung that should cost less; the figure is what is left per share after both taker fees. Details in the ladder table on /yield and on the event page.",
+  格数: "Rungs",
+  向上的门槛: "Thresholds going up",
+  向下的门槛: "Thresholds going down",
+  "{n} 格": "{n} rungs",
+  "买哪格、卖哪格": "Buy / sell legs",
+  "按逻辑更该贵的那格（买它的卖一），和更该便宜的那格（卖它的买一）。":
+    "The rung that should cost more (bought at its ask) and the rung that should cost less (sold at its bid).",
+  买: "Buy",
+  卖: "Sell",
+  "买「{label}」{px}": "Buy “{label}” {px}",
+  "卖「{label}」{px}": "Sell “{label}” {px}",
+  扣费后每股: "Per share after fees",
+  "买一 − 卖一 − 两边的吃单手续费，每股多少。只看最优价，挂了多少这里不管。":
+    "Bid − ask − taker fees on both legs, per share. Best prices only, not depth.",
+  手续费: "Fees",
+  "手续费 {fee}": "fees {fee}",
+  倒挂对数: "Pairs",
+  "阶梯盘还没读过一轮：引擎启动后十来分钟出第一轮，之后每 10 分钟一轮，随加总偏离一起读。":
+    "Ladders have not been read yet: the first pass comes about ten minutes after the engine starts, then every 10 minutes alongside the neg-risk sums.",
+  "最近 30 分钟读到 {n} 条门槛阶梯，扣过手续费后一对倒挂都没有。这是常态：倒挂一出现，做市的很快就会抹平。":
+    "{n} threshold ladders read in the last 30 minutes, with no inversion left after fees. That is normal: market makers close an inversion quickly.",
+  "阶梯盘：同一个问题问了几个门槛（「会不会涨到 X」「会不会跌到 X」）。向上的门槛越高越难到，价格应该越低；向下的反过来。按逻辑更该贵的那格，卖一反而低于更该便宜的那格的买一，买前一格、卖后一格，扣掉两边的吃单手续费每股还剩钱，才算倒挂。":
+    "Ladders ask one question at several levels (“will it rise to X”, “will it fall to X”). The higher an up-level, the harder to reach and the lower its price should be; down-levels the other way round. It is an inversion when the rung that should cost more is offered below the bid of the rung that should cost less, so buying one and selling the other leaves money per share after taker fees on both legs.",
+  "门槛从 Polymarket 的档位名里读（「↑ 100,000」「↓ 60,000」）；读不出、重复的格不算。读的是这一页负风险加总那一步已经读到的事件，加上行情快照里成交最大的 60 个非负风险、至少两个市场的事件，每 10 分钟一轮，只用 30 分钟以内的读数。区间盘没有倒挂这一说，它的偏离在上面的加总偏离表里。":
+    "Levels come from Polymarket's rung names (“↑ 100,000”, “↓ 60,000”); unreadable or duplicate rungs are skipped. Read: the events the neg-risk sum step already fetched, plus the 60 non-neg-risk events with at least two markets that trade most in the market snapshot, every 10 minutes; only readings from the last 30 minutes are used. Range ladders have no inversions; their gap shows in the sums table above.",
+  "只看最优价，那一档挂了多少这里不管。两格的条件要真是包含关系（到了高的门槛一定也到了低的）两腿才没有风险；本站按档位名判断，结算条件以 Polymarket 市场规则为准。不是建议。":
+    "Best prices only, not depth. The two legs are only riskless if one condition really contains the other (reaching the higher level means the lower one was reached too); this site judges by the rung names, and Polymarket's market rules decide settlement. Not advice.",
+  "另有 {n} 对价格倒着，但有一边的手续费读不懂，没算进来。":
+    "{n} more pairs were crossed but a fee on one leg could not be read, so they are not counted.",
 };

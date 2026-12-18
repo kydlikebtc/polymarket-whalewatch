@@ -30,6 +30,11 @@ import { loadCrosscheckReport } from "./settlementCrosscheck";
 import { falseCheckText, readFalseCheckStatus } from "./perps/falseCheck";
 import { getPerpsWhaleAlerts, readPerpsWhaleStatus } from "./perps/whaleAlerts";
 import {
+  getLadderAlerts,
+  ladderAlertGateText,
+  readLadderAlertStatus,
+} from "./ladderAlerts";
+import {
   getPerpsFundingAlerts,
   perpsFundingGateText,
   readPerpsFundingStatus,
@@ -403,6 +408,17 @@ function readPerpsFunding(ctx: GateCtx): GateResult {
     verdict: "ready",
     state,
     text: perpsFundingGateText(s),
+    reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
+  };
+}
+
+function readLadderAlerts(ctx: GateCtx): GateResult {
+  const state: GateState = getLadderAlerts(ctx.db) ? "on" : "off";
+  const s = readLadderAlertStatus(ctx.db, ctx.nowSec);
+  return {
+    verdict: "ready",
+    state,
+    text: ladderAlertGateText(s),
     reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
   };
 }
@@ -822,6 +838,21 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: false,
     read: readPerpsWhale,
+  },
+  {
+    id: "ladder_alerts",
+    kind: "switch",
+    label: "阶梯倒挂提醒",
+    changes:
+      "个人页「监控规则」可以开阶梯倒挂提醒：门槛阶梯里盘口倒挂、扣费后每股差额超过用户设的值就通知，同一条阶梯 3 小时一次",
+    basis: "运营者决定：只读本站每 10 分钟的阶梯读数，不多打上游",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readLadderAlerts,
   },
   {
     id: "index_fresh_public",

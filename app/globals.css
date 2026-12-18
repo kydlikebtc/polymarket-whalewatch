@@ -8125,3 +8125,24 @@ button.heat__group-head:focus-visible {
   gap: var(--s-2);
   margin: var(--s-2) 0;
 }
+
+/* 事件页的隐含分布（Y12，T35，app/event/[slug]/EventLadder.tsx）：卡片里的图和说明留边。 */
+.ladder-body {
+  padding: var(--s-3) var(--s-4);
+  display: grid;
+  gap: var(--s-3);
+}
+.ladder-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+}
+.ladder-inv ul {
+  margin: var(--s-1) 0 0;
+  padding-left: var(--s-4);
+}
+.ladder-inv li {
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}

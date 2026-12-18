@@ -1,3 +1,4 @@
+import { readLadderInversions, type LadderInversionBoard } from "./ladderBoard";
 import { settleOf, verdictOf } from "./calendarBoard";
 import type { DB } from "./db";
 import { categoriesFor } from "./eventCategory";
@@ -180,6 +181,16 @@ export function readRewardRows(db: DB, floor: number): RewardRow[] {
 }
 
 /** 从库里读一份。大约几毫秒:总表一两千行里挑尾盘的,加上一两百行加总。 */
+/** 阶梯倒挂表(T35):读不出来不拖累整页,给 null。 */
+function readLaddersSafe(db: DB, nowSec: number): LadderInversionBoard | null {
+  try {
+    return readLadderInversions(db, nowSec);
+  } catch (e) {
+    console.error("[yield] ladder read failed:", e);
+    return null;
+  }
+}
+
 export function readYieldBoard(db: DB, nowSec: number): YieldBoard {
   const run = readYieldRun(db);
   const passAt = run?.lastOkAt ?? null;
@@ -200,6 +211,7 @@ export function readYieldBoard(db: DB, nowSec: number): YieldBoard {
     rewards: [],
     rewardKnown: false,
     rewardRate: { rate: HOLDING_REWARD_RATE, since: HOLDING_REWARD_RATE_SINCE },
+    ladders: readLaddersSafe(db, nowSec),
     passAt,
     passStale: passAt != null && nowSec - passAt > YIELD_STALE_AFTER_SEC,
   };

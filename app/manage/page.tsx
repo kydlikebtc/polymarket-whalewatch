@@ -29,6 +29,7 @@ import FollowVerdictCard from "./FollowVerdictCard";
 import SettleRiskCard from "./SettleRiskCard";
 import MyPositionExitCard from "./MyPositionExitCard";
 import PerpsFundingCard from "./PerpsFundingCard";
+import LadderAlertCard from "./LadderAlertCard";
 import PerpsPairsCard from "./PerpsPairsCard";
 import PerpsWhaleCard from "./PerpsWhaleCard";
 import IndexCard from "./IndexCard";
@@ -595,6 +596,7 @@ export default function ManagePage() {
                   <PerpsFundingCard token={token} />
                   <PerpsWhaleCard token={token} />
                   <PerpsPairsCard token={token} />
+                  <LadderAlertCard token={token} />
                   <IndexCard token={token} />
                 </>
               )}

@@ -52,10 +52,10 @@ const base = (over: Partial<GateDailyResponse> = {}): GateDailyResponse => ({
 });
 
 describe("开关总表的行", () => {
-  it("清单里每个编号一行；21 个开关和决定 + 研究读数", () => {
+  it("清单里每个编号一行；22 个开关和决定 + 研究读数", () => {
     const lines = boardLines(base());
-    expect(lines).toHaveLength(22);
-    expect(lines.filter((l) => l.kind !== "research")).toHaveLength(21);
+    expect(lines).toHaveLength(23);
+    expect(lines.filter((l) => l.kind !== "research")).toHaveLength(22);
   });
 
   it("开关写开 / 关，决定写待定；读数、结论、走势（旧的在前）", () => {

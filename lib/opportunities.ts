@@ -7,6 +7,7 @@ import {
   STALE_AFTER_SEC as HOLDINGS_STALE_SEC,
 } from "./smartPositions";
 import { readYieldBoard } from "./yieldBoard";
+import { ladderEdgeByMarket, readLadderInversions } from "./ladderBoard";
 
 // 机会榜(/opportunities,Y23 / T13,2026-12-17)的读取层:一页回答「今天看什么」。零上游,四个预设
 // 全部读本地已有的表,一个预设一张表:
@@ -60,6 +61,11 @@ export interface OppMarket {
   outcome1: string | null;
   /** 第一个结果的现价(行情快照),0–1。 */
   price: number | null;
+  /**
+   * 阶梯倒挂(T35):这个市场是某条阈值阶梯倒挂的一腿时,扣费后最大的每股差额(0–1)和那个事件。
+   * 不是的市场没有这个字段。
+   */
+  ladder?: { edge: number; eventSlug: string };
 }
 
 export interface SmartBuyingRow extends OppMarket {
@@ -466,6 +472,14 @@ export function readOpportunities(db: DB, nowSec: number): OpportunitiesBoard {
   const riskPublic = getSettleRiskPublic(db);
   const vs = smartVsOutsideRows(db, nowSec, smart, latest);
   const tail = tailYieldRows(db, nowSec, latest, riskPublic);
+  const ladder = ladderEdgeByMarket(readLadderInversions(db, nowSec));
+  const withLadder = <T extends OppMarket>(rows: T[]): T[] =>
+    ladder.size === 0
+      ? rows
+      : rows.map((r) => {
+          const l = ladder.get(r.conditionId);
+          return l ? { ...r, ladder: l } : r;
+        });
   return {
     nowSec,
     asOf,
@@ -474,9 +488,9 @@ export function readOpportunities(db: DB, nowSec: number): OpportunitiesBoard {
     outside: { markets: vs.markets, oldestAt: vs.oldestAt },
     riskPublic,
     riskDropped: tail.dropped,
-    smartBuying: smartBuyingRows(db, nowSec, end, smart),
-    smartVsOutside: vs.rows,
-    tailYield: tail.rows,
-    follow: followRows(db, nowSec),
+    smartBuying: withLadder(smartBuyingRows(db, nowSec, end, smart)),
+    smartVsOutside: withLadder(vs.rows),
+    tailYield: withLadder(tail.rows),
+    follow: withLadder(followRows(db, nowSec)),
   };
 }

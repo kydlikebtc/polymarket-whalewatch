@@ -670,6 +670,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     what: "用户的永续「大户动作提醒」设置",
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
+  {
+    table: "ladder_alert_rules",
+    what: "用户的「阶梯倒挂提醒」设置（T35）",
+    why: "一人一条，账户删掉时一起删，不随时间增长",
+  },
 ];
 
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */
