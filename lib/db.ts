@@ -18,6 +18,7 @@ import { initializeAlertLatencySchema } from "./alertLatency";
 import { initializePerpsSchema } from "./perps/store";
 import { initializePerpsFundingSchema } from "./perps/fundingSchema";
 import { initializePerpsBoardSchema } from "./perps/boardSchema";
+import { initializeLadderSchema } from "./ladderSchema";
 import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
@@ -1443,6 +1444,7 @@ export function openDb(path = "data.sqlite") {
   initializePerpsFundingSchema(db);
   initializePerpsWhaleSchema(db);
   initializePerpsBoardSchema(db);
+  initializeLadderSchema(db);
   // 指数(Y27 / T16,lib/indices.ts):四个指数每天定稿一行,永久保留。
   initializeIndicesSchema(db);
   // 事件复盘(Y28 / T18,lib/eventRecap.ts):大事件结算满 24 小时后定稿一页,永久保留。

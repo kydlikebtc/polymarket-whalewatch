@@ -302,6 +302,8 @@ export interface NegRiskDeps {
   /** 这个时刻(毫秒)以后不再发新的请求。 */
   deadlineMs?: number;
   pause?: () => Promise<void>;
+  /** 每读到一批就交出去（阶梯盘读数 T34 借用这些事件行，不再问一次 gamma）。 */
+  onRows?: (slugs: readonly string[], rows: readonly GammaRow[]) => void;
 }
 
 const yieldToLoop = (): Promise<void> =>
@@ -350,6 +352,7 @@ export async function readNegRiskSums(
         .filter((r) => typeof r.slug === "string" && asked.has(r.slug))
         .flatMap(parseNegRiskEvent);
       storeNegRiskSums(db, chunk, groups, clock());
+      deps.onRows?.(chunk, rows);
       out.read += chunk.length;
       out.groups += groups.length;
     } catch (e) {

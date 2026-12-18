@@ -275,6 +275,30 @@ function gammaRows(
   keyset: boolean,
 ): { rows: Row[]; next?: string } {
   if (kind === "events") {
+    // 阶梯盘探针:不带 slug、按 24h 成交排序列事件 → 一条向上阈值阶梯。
+    if (q.getAll("slug").length === 0 && q.get("order") === "volume24hr") {
+      const rung = (title: string, i: number, mid: number) => ({
+        conditionId: `0xladder${i}`,
+        groupItemTitle: title,
+        groupItemThreshold: String(i),
+        outcomePrices: JSON.stringify([String(mid), String(1 - mid)]),
+        bestBid: mid - 0.01,
+        bestAsk: mid + 0.01,
+        active: true,
+        closed: false,
+      });
+      return {
+        rows: [
+          {
+            id: "88",
+            slug: "btc-hit-ladder",
+            title: "BTC hit?",
+            negRisk: false,
+            markets: [rung("↑ 90,000", 0, 0.7), rung("↑ 95,000", 1, 0.45), rung("↑ 100,000", 2, 0.2)],
+          },
+        ],
+      };
+    }
     return {
       rows: q.getAll("slug").map((slug) => {
         // 任何涨跌 slug 都答(不和 NOW 对齐):测试跑过 5 分钟边界也不会找不到。
