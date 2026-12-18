@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Discord services menu: page links in a grouped card (Y-series follow-up)
+
+`/services` (and `/help`) used to list every page as one line of the reply text, which Discord cuts at 1,900 characters
+here. It was full: three entries had already been dropped to make room for new pages (the system status page, the
+feature guide `/guide`, and the 聪明钱分歧 line). Bot-answered services still sit in the text with their command; the
+page entries now go in one card (embed) under the text, one field per site-navigation group (总览, 市场, 资金, 鲸鱼,
+信号与战绩, 帮助, 账户), each page a link. The text is now about 820 characters and the card about 1,500 of Discord's 6,000,
+so new pages no longer push old ones out. `/guide` and 聪明钱分歧 are back, and the four perps sub-pages (funding board,
+whale positions, open/close flow, leaderboard) have their own links. A test keeps each entry in the same group as on
+the site navigation. The status page stays out (it is not in the navigation or the sitemap).
+
 ### 2026-12-18 — US-site probe: slug prefixes seen on the live gateway (Y-series follow-up)
 
 A web-fetch read of `gateway.polymarket.us/v1/events` on 2026-12-18 showed older sports events with a product prefix

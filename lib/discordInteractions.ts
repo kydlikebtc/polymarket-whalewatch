@@ -4,7 +4,7 @@ import type { DB } from "./db";
 import { discordCredentials, discordPublicUrl, DiscordSnowflake, getDiscordSettings } from "./discordConfig";
 import { getUserByDiscordId } from "./userIdentities";
 import { effectiveTierFor } from "./planEntitlements";
-import { discordServicesMenu } from "./discordServices";
+import { discordServicesMenu, type DiscordEmbed } from "./discordServices";
 export function verifyDiscordSignature(rawBody: string, signature: string, timestamp: string, publicKey: string, nowSec = Math.floor(Date.now() / 1000)): boolean {
     if (!/^\d{10,12}$/.test(timestamp) || !/^[\da-f]{128}$/i.test(signature) || !/^[\da-f]{64}$/i.test(publicKey) || Math.abs(Number(timestamp) - nowSec) > 300)
         return false;
@@ -21,12 +21,13 @@ export interface DiscordInteractionResponse {
     data?: {
         flags?: number;
         content?: string;
+        embeds?: DiscordEmbed[];
         allowed_mentions?: {
             parse: string[];
         };
     };
 }
-const privateReply = (content: string): DiscordInteractionResponse => ({ type: 4, data: { flags: 64, content: content.slice(0, 1900), allowed_mentions: { parse: [] } } });
+const privateReply = (content: string, embeds?: DiscordEmbed[]): DiscordInteractionResponse => ({ type: 4, data: { flags: 64, content: content.slice(0, 1900), ...(embeds?.length ? { embeds } : {}), allowed_mentions: { parse: [] } } });
 const Interaction = z.object({ id: DiscordSnowflake, application_id: DiscordSnowflake, type: z.number().int(), token: z.string().min(1).max(300).optional(), guild_id: DiscordSnowflake.optional(), member: z.object({ user: z.object({ id: DiscordSnowflake }) }).optional(), user: z.object({ id: DiscordSnowflake }).optional(), data: z.object({ name: z.string().max(50).optional(), custom_id: z.string().max(100).optional(), options: z.array(z.object({ name: z.string().max(50), value: z.union([z.string().max(300), z.number(), z.boolean()]) })).max(5).optional() }).optional() });
 const QUERIES = new Set(["market", "wallet", "strategy", "record", "brief", "pulse", "scan", "consensus", "smart", "accumulation", "disagreement", "selftest", "research"]);
 export function handleDiscordInteraction(db: DB, input: unknown, nowSec = Math.floor(Date.now() / 1000)): DiscordInteractionResponse {
@@ -58,8 +59,10 @@ export function handleDiscordInteraction(db: DB, input: unknown, nowSec = Math.f
             response = privateReply("此应用仅服务已配置的官方服务器。");
         else if (!userId || ![2, 3].includes(i.type))
             response = privateReply("不支持此交互。");
-        else if (command === "services")
-            response = privateReply(discordServicesMenu());
+        else if (command === "services") {
+            const menu = discordServicesMenu();
+            response = privateReply(menu.content, menu.embeds);
+        }
         else if (command === "help")
             response = privateReply(`使用 /services 查看所有网站服务，包括扫描、共识、发现、拆单、分歧、自测、研究、市场卡、钱包、策略、战绩和市场脉搏。\n/account 查看账户；/membership 查看会员。查询结果仅本人可见。\n网站使用指南：${url}/docs\n网站登录或绑定：${url}/me\n研究用途模拟信号 · 非投资建议 · 只读非托管`);
         else if (!user)
