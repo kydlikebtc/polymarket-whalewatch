@@ -130,6 +130,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Every open, add, trim, close and flip by large Polymarket perpetuals accounts, newest first, filterable by instrument, side, move, size and account over 24 hours or 7 days, with totals by move (research readings, not advice). 永续合约大户每一次开仓、加仓、减仓、平仓、反手。",
   },
+  "/perps/liquidations": {
+    title: "Polymarket perpetuals liquidations — 永续爆仓",
+    description:
+      "Liquidations Polymarket flags on its perpetuals trade tape (insurance-fund backstop only, a lower bound): longs and shorts liquidated over 7 days, each instrument over 24 hours, the latest ones and fills of $50,000 and up (research readings, not advice). 永续成交流水里上游标出的爆仓：全站多空爆仓、各品种排行、最新爆仓和大额成交。",
+  },
   "/compare": {
     title: "Polymarket vs Kalshi — 跨平台价差",
     description:

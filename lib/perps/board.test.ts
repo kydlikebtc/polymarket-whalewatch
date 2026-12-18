@@ -261,6 +261,8 @@ describe("readPerpsInstrument", () => {
     expect(v.points.map((p) => p.markClose)).toEqual([80_000, 99_000]);
     expect(v.recordedSince).toBe(Math.floor((now - 86_400) / 3600) * 3600);
     expect(v.positions.map((p) => p.account)).toEqual(["0xa", "0xb"]);
+    // 还没读到这个品种的成交：实际爆仓一块写「还没有记录」（Z6），不是一串 0。
+    expect(v.actualLiq).toMatchObject({ since: null, hours: [], latest: [] });
     expect(
       readPerpsInstrument(db, "btc-usd", "7d", now + 8 * 86_400)!.points,
     ).toEqual([]);

@@ -1282,4 +1282,33 @@ export const DICT_GUIDE: Record<string, string> = {
     "Estimate: the order books of the 200 largest daily rewards are read every 30 minutes and scored with the formula above, then the share earned by $500 on each side 1¢ from the midpoint (a Yes bid and a No bid) is worked out. When the book scores and Polymarket's competitiveness have a rank correlation below 0.6 over the top 100 markets, both estimate columns are hidden and the footer says why.",
   "官方竞争度的口径 Polymarket 没公开，只看大小。全部是研究读数，不是做市建议：不进告警和战绩。":
     "Polymarket has not published how competitiveness is computed, so read it only as higher or lower. All research readings, not market-making advice: nothing here feeds alerts or the record.",
+  // -------- 永续爆仓(/perps/liquidations,2026-12-18,Z6)。页面上的字在 perps 分片。
+  "Polymarket 永续成交流水里上游标出的爆仓：全站多空各爆了多少、哪些品种爆得多、最新的几笔，和 ≥ $50,000 的大额成交。":
+    "Liquidations flagged upstream on Polymarket's perpetuals trade tape: how much was liquidated on each side site-wide, which instruments saw the most, the latest ones, and fills of $50,000 and up.",
+  "顶上四个数：近 24 小时多头、空头被强平的名义额（下面一行是近 7 天）、爆仓笔数和最大一笔、成交最近一次读到是多久以前。":
+    "Four numbers at the top: the notional of longs and of shorts liquidated in the last 24 hours (the line below gives 7 days), the number of liquidations and the largest one, and how long ago trades were last read.",
+  "全站多空爆仓：近 7 天，绿色朝上是多头被强平，红色朝下是空头，一根柱 1、4 或 24 小时（按你所在的时区）。":
+    "Longs and shorts liquidated, site-wide: the last 7 days, longs in green pointing up and shorts in red pointing down, one bar per 1, 4 or 24 hours (in your own time zone).",
+  "各品种近 24 小时：有爆仓的品种按多空合计排，列多头、空头、笔数、最大一笔和最近一笔；超过 15 分钟没读到成交的品种标「采集慢了」。":
+    "By instrument, last 24 hours: instruments with liquidations, largest long plus short total first, with longs, shorts, count, the largest and the most recent; instruments whose trades have not been read for over 15 minutes are tagged “Reading late”.",
+  "最新爆仓：全站最新 50 笔，时间、品种、被强平的一边、名义额、成交价和上游给的标记价。":
+    "Latest liquidations: the latest 50 across all instruments, with time, instrument, the side liquidated, notional, fill price and the mark upstream gives.",
+  "大额成交：名义额 ≥ $50,000 的成交（含爆仓行），方向是主动方。":
+    "Large fills: fills of $50,000 notional and up (liquidations included); the side is the taker's.",
+  "各品种页「清算地图（估算）」下面是「实际爆仓（近 24 小时）」：这个品种每小时的多空爆仓和最新 10 笔。":
+    "On each instrument's page, “Actual liquidations (last 24 hours)” sits under “Liquidation map (estimated)”: that instrument's longs and shorts liquidated per hour and its latest 10.",
+  "在图上换一根柱的宽度（1 / 4 / 24 小时），把鼠标放在柱上或用左右方向键看每一段的多空和笔数。":
+    "Switch the bar width on the chart (1 / 4 / 24 hours), and hover a bar or use the arrow keys to see each bar's longs, shorts and count.",
+  "大额成交表可以选品种、方向（主动买入 / 主动卖出）、最低名义额（$50K、$100K、$250K、$1M）和时间窗（24 小时 / 7 天），每页 100 笔；筛选写在地址栏里，复制链接打开是同一页。上面的数、图和两张爆仓表不跟这些筛选。":
+    "The large-fills table can be filtered by instrument, side (taker buy / taker sell), minimum notional ($50K, $100K, $250K, $1M) and window (24 hours / 7 days), 100 fills a page; the filters go into the address, so a copied link opens the same page. The numbers, the chart and the two liquidation tables above do not follow these filters.",
+  "点品种名进品种页，估算的清算地图和实际爆仓放在一起看。":
+    "Click an instrument to open its page, where the estimated liquidation map and actual liquidations sit together.",
+  "上游只给保险基金接管（backstop）的成交打爆仓标记，盘口上的普通强平和自动减仓没有标记，所以每个爆仓数都是下限。被强平的是哪边按成交价对标记价判断：低于标记价是多头，高于是空头。":
+    "Upstream flags only fills taken over by the insurance fund (backstop) as liquidations; ordinary liquidations on the book and auto-deleveraging carry no flag, so every liquidation figure is a lower bound. The liquidated side is read from the fill price against the mark: below the mark is a long, above is a short.",
+  "11-13 起爆仓按每块不超过 $10 万分批平，一次大爆仓是一串小成交，笔数会显得多。":
+    "Since 11-13 liquidations are closed in slices of at most $100K, so one large liquidation is a string of smaller fills and the count looks high.",
+  "成交每 2 分钟读一轮：24 小时成交额前 8 的品种每轮读，其余每 10 分钟；读得慢只会晚，不会少。没走完的、有没读到的小时的那一段画浅，「—」是没有读数，不是 0。":
+    "Trades are read every 2 minutes: the 8 instruments with the most 24-hour volume every round, the others every 10 minutes; slow reading only makes figures late, never short. Bars still running or with unread hours are drawn lighter, and “—” means no reading, not 0.",
+  "只陈述上游标出的成交，不推断谁被强平。全部是研究读数：不进战绩，不进数据接口和 CSV。":
+    "It states the fills upstream flags and does not guess who was liquidated. All research readings: not in the record, the data API or CSV.",
 };

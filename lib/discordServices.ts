@@ -20,6 +20,7 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "永续大户仓位", path: "/perps/whales", group: "资金", mode: "link", detail: "页面入口" },
     { command: "services", label: "永续大户开平仓流", path: "/perps/flow", group: "资金", mode: "link", detail: "页面入口" },
     { command: "services", label: "永续排行榜", path: "/perps/leaderboard", group: "资金", mode: "link", detail: "页面入口" },
+    { command: "services", label: "永续爆仓", path: "/perps/liquidations", group: "资金", mode: "link", detail: "页面入口" },
     { command: "services", label: "跨平台价差", path: "/compare", group: "市场", mode: "link", detail: "页面入口" },
     { command: "services", label: "新盘雷达", path: "/new", group: "市场", mode: "link", detail: "页面入口" },
     { command: "services", label: "流动性奖励", path: "/rewards", group: "市场", mode: "link", detail: "页面入口" },

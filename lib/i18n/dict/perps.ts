@@ -441,4 +441,81 @@ export const DICT_PERPS: Record<string, string> = {
     "Upstream's biggest-wins board for this window is empty.",
   "{window}榜，单笔盈利前 {n} 笔，读于 {ago}。":
     "{window} board, top {n} single wins, read {ago}.",
+
+  // ---- 永续爆仓（app/perps/liquidations/page.tsx，Z6）
+  永续爆仓: "Perps liquidations",
+  上游标出的永续爆仓: "Perps liquidations flagged upstream",
+  "下限 · 研究读数": "Lower bound · research readings",
+  "上游只给保险基金接管（backstop）的成交打爆仓标记；盘口上的普通强平和自动减仓没有标记，不在这里。所以这里每个爆仓数都是下限。":
+    "Upstream flags only fills taken over by the insurance fund (backstop) as liquidations; ordinary liquidations on the book and auto-deleveraging carry no flag and are not here. So every liquidation figure on this page is a lower bound.",
+  "被强平的是哪边按成交价对标记价判断：低于标记价是多头，高于是空头。11-13 起爆仓按每块不超过 $10 万分批平，一次大爆仓会是一串小成交。":
+    "The liquidated side is read from the fill price against the mark: below the mark is a long, above is a short. Since 11-13 liquidations are closed in slices of at most $100K, so one large liquidation shows up as a string of smaller fills.",
+  "成交每 2 分钟读一轮：24 小时成交额前 8 的品种每轮读，其余每 10 分钟。读得慢只会晚，不会少。":
+    "Trades are read every 2 minutes: the 8 instruments with the most 24-hour volume every round, the others every 10 minutes. Slow reading only makes figures late, never short.",
+  "只陈述上游标出的成交，不推断谁被强平。永续数据不进战绩、数据接口和 CSV 导出。":
+    "It states the fills upstream flags and does not guess who was liquidated. Perpetuals data is not in the record, the data API or CSV exports.",
+  "Polymarket 永续成交流水里上游标了爆仓的成交：全站多空爆仓、各品种近 24 小时的排行、最新爆仓，和 ≥ $50,000 的大额成交。":
+    "Fills Polymarket flags as liquidations on its perpetuals trade tape: longs and shorts liquidated site-wide, each instrument over the last 24 hours, the latest liquidations, and fills of $50,000 and up.",
+  "还没有记录：成交与爆仓每 2 分钟读一轮，引擎开着的话几分钟后出第一批。":
+    "No records yet: trades and liquidations are read every 2 minutes, so with the engine running the first ones appear within minutes.",
+  "多头爆仓 · 24 小时": "Longs liquidated · 24h",
+  "近 7 天 {usd}": "7 days {usd}",
+  "空头爆仓 · 24 小时": "Shorts liquidated · 24h",
+  "爆仓笔数 · 24 小时": "Liquidations · 24h",
+  "最大一笔 {usd}": "largest {usd}",
+  成交读到: "Trades read",
+  "本站从 {time} 开始读，不满 24 小时":
+    "read since {time}, less than 24 hours",
+  "每 2 分钟一轮": "every 2 minutes",
+  全站多空爆仓: "Longs and shorts liquidated, site-wide",
+  每根柱: "Each bar",
+  "绿色朝上是多头被强平的名义额，红色朝下是空头；按成交时刻归到你所在时区的小时和日子，近 7 天。浅色的一段没走完或者有没读到的小时：数是下限。":
+    "Green up is the notional of longs liquidated, red down is shorts; fills go to the hour and day of your own time zone by trade time, over 7 days. A lighter bar is still running or has hours this site did not read: a lower bound.",
+  "本站从 {time} 开始读成交。": "This site started reading trades at {time}.",
+  "近 7 天本站读到的成交里没有上游标出的爆仓。":
+    "No liquidations flagged upstream among the trades this site read over 7 days.",
+  "全站多空爆仓，{n} 段，近 24 小时多头 {l}、空头 {s}。用左右方向键逐段查看。":
+    "Longs and shorts liquidated site-wide, {n} bars; last 24 hours longs {l}, shorts {s}. Use the arrow keys to step through.",
+  "这一段没走完或有没读到的小时：数是下限":
+    "Still running or has unread hours: a lower bound",
+  "各品种近 24 小时": "By instrument, last 24 hours",
+  "近 24 小时有上游标出爆仓的品种，按多空合计从大到小。点品种名看它的估算清算地图和实际爆仓。":
+    "Instruments with liquidations flagged upstream in the last 24 hours, largest long plus short total first. Open an instrument for its estimated liquidation map and actual liquidations.",
+  "这几个品种超过 {min} 分钟没读到成交，数可能偏少：{list}":
+    "These instruments have not been read for over {min} minutes, so their figures may be short: {list}",
+  "近 24 小时没有上游标出的爆仓。":
+    "No liquidations flagged upstream in the last 24 hours.",
+  多头爆仓: "Longs liquidated",
+  空头爆仓: "Shorts liquidated",
+  采集慢了: "Reading late",
+  最新爆仓: "Latest liquidations",
+  "全站最新 {n} 笔上游标出的爆仓。名义额是成交价 × 数量；标记价是上游在这一笔上给的。":
+    "The latest {n} liquidations flagged upstream across all instruments. Notional is fill price × quantity; the mark is the one upstream gives on that fill.",
+  "本站读到的成交里还没有上游标出的爆仓。":
+    "No liquidations flagged upstream among the trades this site has read yet.",
+  被强平: "Liquidated",
+  名义额: "Notional",
+  "名义额 ≥ $50,000 的成交，含爆仓行；方向是主动方（主动买入 = 吃卖单）。这一张表跟着这里的品种、方向、金额和时间窗筛选。":
+    "Fills of $50,000 notional and up, liquidations included; the side is the taker's (taker buy = lifting the offer). Only this table follows the instrument, side, size and window picked here.",
+  主动买入: "Taker buy",
+  主动卖出: "Taker sell",
+  "{n} 笔，合计 {usd}": "{n} fills, {usd} in all",
+  "这段时间没有符合筛选的大额成交。":
+    "No large fills match these filters in this window.",
+  爆仓: "Liquidation",
+  "「—」是没有读数，不是 0。估算清算价在各品种页的「清算地图（估算）」。":
+    "“—” means no reading, not 0. Estimated liquidation prices are on each instrument's page under “Liquidation map (estimated)”.",
+
+  // ---- 品种页「实际爆仓（近 24 小时）」（app/perps/ActualLiq.tsx，Z6）
+  "实际爆仓（近 24 小时）": "Actual liquidations (last 24 hours)",
+  "这是成交流水里上游标了爆仓的成交（只有保险基金接管的那部分，是下限），不是估算；上面的清算地图是按大户仓位估算的。":
+    "These are fills upstream flags as liquidations on the trade tape (only the insurance-fund backstop part, a lower bound), not an estimate; the liquidation map above is estimated from the largest positions.",
+  "本站从 {time} 开始读到这个品种的成交，不满 24 小时。":
+    "This site has read this instrument's trades since {time}, less than 24 hours.",
+  "成交读于 {ago}。": "Trades read {ago}.",
+  全站爆仓和大额成交: "All liquidations and large fills",
+  "还没有记录：本站还没读到这个品种的成交（每 2 到 10 分钟读一轮）。":
+    "No records yet: this site has not read this instrument's trades yet (read every 2 to 10 minutes).",
+  "{name} 近 24 小时每小时的实际爆仓：多头 {l}、空头 {s}。用左右方向键逐小时查看。":
+    "{name} actual liquidations per hour over the last 24 hours: longs {l}, shorts {s}. Use the arrow keys to step through the hours.",
 };

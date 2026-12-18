@@ -221,6 +221,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/perps/leaderboard",
       },
       {
+        want: "永续最近爆了多少仓？爆的是多头还是空头，哪些品种爆得多？",
+        label: "永续爆仓",
+        href: "/perps/liquidations",
+      },
+      {
         want: "同一件事在 Kalshi 上是什么价？两边差多少？",
         label: "跨平台价差",
         href: "/compare",
@@ -1017,6 +1022,32 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "永续大户开平仓流", href: "/perps/flow" },
     ],
     guideId: "perps-leaderboard",
+  },
+  {
+    id: "perps-liquidations",
+    group: "money",
+    title: "永续爆仓",
+    href: "/perps/liquidations",
+    lead: "Polymarket 永续成交里上游标出的爆仓：全站多空各爆了多少、哪些品种爆得多、最新的几笔，和 ≥ $50,000 的大额成交。",
+    what: [
+      "近 24 小时多头、空头被强平的名义额、笔数和最大一笔；近 7 天的多空爆仓柱，一根 1、4 或 24 小时。",
+      "各品种近 24 小时的爆仓排行、全站最新 50 笔爆仓，和可以按品种、方向、金额、时间窗筛的大额成交。",
+      "各品种页的「实际爆仓（近 24 小时）」：放在估算的清算地图下面，对着看。",
+    ],
+    steps: [
+      "先看顶上两格和柱图：这一天是多头爆得多还是空头爆得多，集中在哪几个小时。",
+      "再看各品种排行，点品种名进品种页，对照估算的清算地图看价格扫过了哪些位置。",
+      "想看大户主动扫单：在大额成交表选 ≥$250K 或 ≥$1M、主动买入或主动卖出。",
+    ],
+    tips: [
+      "上游只标保险基金接管的那部分爆仓，盘口上的普通强平和自动减仓不在里面：数是下限，别拿来当全网爆仓总额。",
+      "一次大爆仓会被分成每块不超过 $10 万的一串成交；表上标「采集慢了」的品种，近期的数可能还没读全。",
+    ],
+    links: [
+      { label: "永续总表", href: "/perps" },
+      { label: "永续大户开平仓流", href: "/perps/flow" },
+    ],
+    guideId: "perps-liquidations",
   },
   {
     id: "scan",

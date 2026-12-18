@@ -1,5 +1,6 @@
 import type { DB } from "../db";
 import { parseRiskTiers, readLiqMap, type LiqMap } from "./liquidation";
+import { readInstrumentLiq, type PerpsInstrumentLiq } from "./liqBoard";
 import {
   isUncategorized,
   perpsCategoryOf,
@@ -308,6 +309,8 @@ export interface PerpsInstrumentView {
   positions: PerpsPositionRow[];
   /** 估算清算地图（T31）；没有仓位或标记价读不到是 null。 */
   liquidation: LiqMap | null;
+  /** 上游标出的实际爆仓，近 24 小时（Z6）。 */
+  actualLiq: PerpsInstrumentLiq;
 }
 
 export function parsePerpsRange(v: string | null | undefined): PerpsRange {
@@ -410,6 +413,7 @@ export function readPerpsInstrument(
       },
       inst.mark_price,
     ),
+    actualLiq: readInstrumentLiq(db, inst.instrument_id, nowSec),
   };
 }
 

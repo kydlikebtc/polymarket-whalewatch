@@ -45,6 +45,7 @@ import {
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import type { PairEvent } from "../../lib/perps/pairs";
+import { ActualLiq } from "./ActualLiq";
 import { LiqCaveats } from "./LiqCaveats";
 import { OpensIn, opensAtText } from "./OpensIn";
 import { PerpEventsStrip } from "./PerpsPairStrip";
@@ -661,6 +662,13 @@ export function PerpsInstrumentPage({
           </>
         )}
       </Panel>
+
+      <ActualLiq
+        liq={view.actualLiq}
+        slug={r.slug}
+        display={r.display}
+        nowSec={nowSec}
+      />
 
       {liq ? (
         <>

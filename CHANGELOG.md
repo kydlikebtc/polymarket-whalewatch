@@ -38,6 +38,27 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perps liquidations page (Z6)
+
+`/perps/liquidations` shows what the Z5 trade tape holds, read only from local tables (`lib/perps/liqBoard.ts`,
+`/api/perps/liquidations`, cached 60 seconds per filter, gzip and ETag through `lib/packedJson.ts`). The title says
+「上游标出的永续爆仓」 and the header chip says why every figure is a lower bound: upstream flags only fills taken over by
+the insurance fund, the liquidated side is read from the fill price against the mark, liquidations are sliced at
+$100K since 11-13, and trades are read every 2 minutes (every 10 for the quieter instruments).
+
+Four tiles (longs and shorts liquidated over 24 hours with the 7-day figure under each, the count and the largest, and
+when trades were last read); 7 days of long-up / short-down bars from `perps_trade_hour`, 1, 4 or 24 hours each in the
+visitor's own time zone; each instrument's last 24 hours, flagging instruments not read for 15 minutes; the latest 50
+liquidations with fill price and mark; and fills of $50,000 and up, filterable by instrument, taker side, size and 24
+hours or 7 days, 100 a page. Only that last table follows the filters. Each instrument page gets
+「实际爆仓（近 24 小时）」 right under the estimated liquidation map, with the instrument's hourly bars and latest 10.
+
+Unread is kept apart from zero: before the first hour read there is no bar; a site-wide hour with no row from any
+instrument has no bar; for one instrument, hours up to its last successful read with no trades are 0 and hours after it
+have no bar; a bar is lighter while its hours are still running or not read to the end (site-wide, by the earliest read
+among instruments that are not lagging). With nothing read at all the page and the panel say 「还没有记录」. The tests
+check that the 24-hour figures, the ranking and the hourly bars add up to the liquidation rows.
+
 ### 2026-12-18 — Perps trades and liquidations (Z5)
 
 The perps collector gains a third step: every 2 minutes it reads the public trade tape (`info/trades`) forward from the

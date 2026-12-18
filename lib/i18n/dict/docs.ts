@@ -1468,4 +1468,25 @@ export const DICT_DOCS: Record<string, string> = {
     "The estimate uses only the current order book and shrinks as others join; resting orders get filled, and price moves can cost far more than the rewards.",
   "估算只算每日奖励前 200 的市场；盘口算出的竞争度和官方的对不上（排名相关不到 0.6）时，估算两列整列不显示。":
     "Estimates cover only the 200 largest daily rewards; when competitiveness computed from the books disagrees with Polymarket's (rank correlation below 0.6), both estimate columns are hidden.",
+  // -------- 永续爆仓(/perps/liquidations,2026-12-18,Z6)。页面上的字在 perps 分片。
+  "永续最近爆了多少仓？爆的是多头还是空头，哪些品种爆得多？":
+    "How much has been liquidated on the perpetuals lately? Longs or shorts, and on which instruments?",
+  "Polymarket 永续成交里上游标出的爆仓：全站多空各爆了多少、哪些品种爆得多、最新的几笔，和 ≥ $50,000 的大额成交。":
+    "Liquidations flagged upstream in Polymarket's perpetuals trades: how much was liquidated on each side site-wide, which instruments saw the most, the latest ones, and fills of $50,000 and up.",
+  "近 24 小时多头、空头被强平的名义额、笔数和最大一笔；近 7 天的多空爆仓柱，一根 1、4 或 24 小时。":
+    "The notional of longs and of shorts liquidated in the last 24 hours, the count and the largest one; 7 days of long and short liquidation bars, each 1, 4 or 24 hours.",
+  "各品种近 24 小时的爆仓排行、全站最新 50 笔爆仓，和可以按品种、方向、金额、时间窗筛的大额成交。":
+    "Instruments ranked by liquidations over the last 24 hours, the latest 50 liquidations, and large fills you can filter by instrument, side, size and window.",
+  "各品种页的「实际爆仓（近 24 小时）」：放在估算的清算地图下面，对着看。":
+    "“Actual liquidations (last 24 hours)” on each instrument's page, right under the estimated liquidation map so you can compare them.",
+  "先看顶上两格和柱图：这一天是多头爆得多还是空头爆得多，集中在哪几个小时。":
+    "Start with the first two tiles and the bars: were more longs or more shorts liquidated today, and in which hours?",
+  "再看各品种排行，点品种名进品种页，对照估算的清算地图看价格扫过了哪些位置。":
+    "Then check the ranking and open an instrument to see which levels of its estimated liquidation map the price swept through.",
+  "想看大户主动扫单：在大额成交表选 ≥$250K 或 ≥$1M、主动买入或主动卖出。":
+    "To see large takers sweeping the book, pick ≥$250K or ≥$1M and taker buy or taker sell in the large-fills table.",
+  "上游只标保险基金接管的那部分爆仓，盘口上的普通强平和自动减仓不在里面：数是下限，别拿来当全网爆仓总额。":
+    "Upstream flags only the liquidations the insurance fund takes over; ordinary liquidations on the book and auto-deleveraging are not included. The figures are a lower bound, not the total liquidated.",
+  "一次大爆仓会被分成每块不超过 $10 万的一串成交；表上标「采集慢了」的品种，近期的数可能还没读全。":
+    "One large liquidation is split into a string of fills of at most $100K each; for instruments tagged “Reading late”, recent figures may not be fully read yet.",
 };
