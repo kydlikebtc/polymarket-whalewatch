@@ -1451,4 +1451,21 @@ export const DICT_DOCS: Record<string, string> = {
     "This is third-party content, not this site's views, shown as plain text with every link removed.",
   "持仓是本站读到时折的美元，作者之后可能已经加仓或卖出。":
     "Positions are dollar values when this site read them; the author may have added or sold since.",
+  // -------- 流动性奖励(/rewards,2026-12-18,Z4)。页面上的字在 rewards 分片。
+  "想挂单赚流动性奖励：哪些市场奖励多、竞争少？":
+    "Want to earn liquidity rewards by resting orders: which markets pay a lot with little competition?",
+  "Polymarket 给在中间价附近挂单的人发的奖励：哪些市场奖励多、竞争少，挂 $1,000 每天大概分到多少。":
+    "The rewards Polymarket pays for resting orders near the midpoint: which markets pay a lot with little competition, and roughly what $1,000 would earn a day.",
+  "顶上四格：有奖励的市场和全站每天合计、筛出来的市场和合计、官方竞争度为 0 的、收益估算显示没有。":
+    "Four tiles at the top: markets with rewards and the site-wide daily total, the filtered markets and their total, those with competitiveness 0, and whether the earnings estimate is shown.",
+  "奖励表：一行一个市场，每日奖励、最大价差、最小份数、官方竞争度、估算日收益和年化（门槛开着才有）、当前价差、现价、24 小时成交、截止。":
+    "Rewards table: one row per market with the daily reward, max spread, min size, competitiveness, estimated daily earnings and APR (only while the check passes), spread, price, 24h volume and end date.",
+  "先在「每日奖励至少」选一档，再按官方竞争度从低到高排，找奖励多、挂单少的市场。":
+    "Pick a level under “Daily reward at least”, then sort by competitiveness from low to high to find markets that pay well with few orders.",
+  "点市场名进市场卡：「流动性奖励」一块写着计分条件和估算，盘口深度在同一张卡的下面。":
+    "Click a market name for its market card: the “Liquidity rewards” block shows the scoring rules and the estimate, and the order book depth is further down the same card.",
+  "估算只按这一刻的盘口，别人进来就会摊薄；挂单会被成交，价格变动的亏损可能比奖励大得多。":
+    "The estimate uses only the current order book and shrinks as others join; resting orders get filled, and price moves can cost far more than the rewards.",
+  "估算只算每日奖励前 200 的市场；盘口算出的竞争度和官方的对不上（排名相关不到 0.6）时，估算两列整列不显示。":
+    "Estimates cover only the 200 largest daily rewards; when competitiveness computed from the books disagrees with Polymarket's (rank correlation below 0.6), both estimate columns are hidden.",
 };

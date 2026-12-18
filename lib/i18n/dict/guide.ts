@@ -1263,4 +1263,23 @@ export const DICT_GUIDE: Record<string, string> = {
     "Only comments whose author is in the smart-money pool or holds at least $1,000 in one of the event's markets are kept; too-short ones (under 12 characters), ones with links, repeats and ones reported 3 or more times are dropped; text is kept up to 500 characters.",
   "持仓是本站读到时按行情快照价格折的美元，不是现在的；作者的交易钱包取 Polymarket 资料里的代理钱包。只陈述读数，不推断意图，不进战绩。":
     "Positions are valued in dollars at the market snapshot's price when this site read them, not now; the author's trading wallet is the proxy wallet on their Polymarket profile. Readings only, no guess at intent, not in the record.",
+  // -------- 流动性奖励(/rewards,2026-12-18,Z4)。页面上的字在 rewards 分片。
+  "哪些市场的流动性奖励多、竞争少，在中间价附近挂 $1,000 每天大概能分到多少。":
+    "Which markets pay large liquidity rewards with little competition, and roughly what $1,000 resting near the midpoint would earn a day.",
+  "顶上四格：有奖励（每天 ≥ $1）的市场数和全站每天合计；筛出来的市场数和合计；其中官方竞争度为 0 的；收益估算显示没有、排名相关多少。":
+    "Four tiles at the top: markets with rewards ($1 a day or more) and the site-wide daily total; the filtered markets and their total; those among them with competitiveness 0; and whether the earnings estimate is shown, with its rank correlation.",
+  "奖励表：一行一个市场，默认按每日奖励从高到低：市场名（品类；开了持仓奖励的标「持仓奖励」）、每日奖励（带长短条）、最大价差、最小份数、官方竞争度、估算日收益和估算年化（门槛开着才有这两列）、当前价差、现价、24 小时成交、截止。":
+    "Rewards table: one row per market, largest daily reward first: the market (category; markets that also pay holding rewards are tagged “Holding rewards”), daily reward (with a bar), max spread, min size, competitiveness, estimated daily earnings and estimated APR (these two only while the check passes), spread, price, 24h volume and end date.",
+  "「每日奖励至少」选一档（全部、$10、$50、$100 以上），点表头换排序；品类和「只看自选」在顶上的筛选条里。筛选和排序写在地址里，页面每 5 分钟自己刷新。":
+    "Pick a level under “Daily reward at least” (All, $10+, $50+, $100+) and click a column header to sort; category and “Watchlist only” are in the filter bar at the top. Filters and sorting go into the address, and the page refreshes itself every 5 minutes.",
+  "点市场名打开市场卡，卡上「流动性奖励」一块写着这个市场的计分条件、官方竞争度和估算。":
+    "Click a market name to open its market card; the “Liquidity rewards” block there shows the market's scoring rules, competitiveness and estimate.",
+  "数来自 Polymarket CLOB 公开的奖励列表，本站每 30 分钟读一轮，只存每天 ≥ $1 的市场；每天的奖励按每分钟抽样的挂单得分分给所有挂单的人。":
+    "The figures come from the public rewards list of Polymarket's CLOB, read every 30 minutes, keeping markets that pay $1 a day or more; each day's reward is split among everyone with resting orders by their score, sampled every minute.",
+  "一张挂单的分 = ((最大价差 − 离中间价的距离) / 最大价差)² × 份数，不到最小份数、离得比最大价差远的不算；中间价在 10¢–90¢ 之间只挂一边按三分之一算，之外两边都要挂。":
+    "An order scores ((max spread − distance from the midpoint) / max spread)² × size; orders below the min size or farther out than the max spread do not count; with the midpoint between 10¢ and 90¢ a one-sided order counts a third, outside that range both sides are required.",
+  "估算：每日奖励前 200 的市场每 30 分钟读一次盘口，按上面的公式算整本盘口的分，再算在中间价上下 1¢ 各挂 $500（Yes 的买单和 No 的买单）能分到的份额。前 100 个市场上，盘口算出的分和官方竞争度的排名相关不到 0.6 时，估算两列整列不显示，页脚写原因。":
+    "Estimate: the order books of the 200 largest daily rewards are read every 30 minutes and scored with the formula above, then the share earned by $500 on each side 1¢ from the midpoint (a Yes bid and a No bid) is worked out. When the book scores and Polymarket's competitiveness have a rank correlation below 0.6 over the top 100 markets, both estimate columns are hidden and the footer says why.",
+  "官方竞争度的口径 Polymarket 没公开，只看大小。全部是研究读数，不是做市建议：不进告警和战绩。":
+    "Polymarket has not published how competitiveness is computed, so read it only as higher or lower. All research readings, not market-making advice: nothing here feeds alerts or the record.",
 };

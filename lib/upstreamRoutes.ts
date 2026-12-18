@@ -170,6 +170,13 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     note: "page_size 最多 500；next_cursor 是偏移量的 base64，翻到头是 LTE=；列表在变，跨页会重复或漏一两行（12-18）",
   },
   {
+    route: `${CLOB}/books`,
+    usedBy: "流动性奖励的估算（Z4）：每 30 分钟 POST 一次，一批 50 个 token，读每日奖励前 200 的市场的盘口",
+    state: "current",
+    migration: "n/a",
+    note: "POST，正文是 [{token_id}]；回来的顺序和问的不一样，按 asset_id 对回去；一个市场两个结果的盘口互为镜像，只读第一个（12-18）",
+  },
+  {
     route: "ws-subscriptions-clob.polymarket.com/ws/market",
     usedBy: "涨跌盘记录器(实时盘口)",
     state: "current",

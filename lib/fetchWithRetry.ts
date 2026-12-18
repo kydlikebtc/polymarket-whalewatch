@@ -56,6 +56,10 @@ export interface FetchWithRetryOpts {
   headers?: Record<string, string>;
   // Log prefix so each caller's retries stay attributable in the shared log.
   label?: string;
+  // POST for read-only batch routes (CLOB `/books`); retried like a GET, so
+  // never use it for anything that changes state upstream.
+  method?: "GET" | "POST";
+  body?: string;
 }
 
 export async function fetchWithRetry(
@@ -68,6 +72,8 @@ export async function fetchWithRetry(
     timeoutMs = 12_000,
     headers,
     label = "fetchWithRetry",
+    method,
+    body,
   } = opts;
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
@@ -77,6 +83,8 @@ export async function fetchWithRetry(
       const res = await fetch(url, {
         signal: AbortSignal.timeout(timeoutMs),
         ...(headers ? { headers } : {}),
+        ...(method ? { method } : {}),
+        ...(body != null ? { body } : {}),
       });
       const transient = TRANSIENT_STATUS.has(res.status);
       recordUpstreamCall({

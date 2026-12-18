@@ -90,6 +90,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Markets that just went live on Polymarket, seen on the live market feed, with the first big trades after launch, the new wallets that came in and each market's first-hour price path (research readings, not advice). Polymarket 新上线的市场：首批大单、进场的新钱包、第一小时的价格。",
   },
+  "/rewards": {
+    title: "Polymarket liquidity rewards — 流动性奖励",
+    description:
+      "Every Polymarket market that pays liquidity rewards: how much it pays a day, the max spread and minimum size that score, Polymarket's competitiveness figure and, from the live order book, roughly what $500 a side within 1¢ of the midpoint would earn (research readings, not advice). 哪些市场的流动性奖励多、竞争少，挂 $1,000 每天大概分到多少。",
+  },
   "/voices": {
     title: "Holder comments — 持仓者发言",
     description:

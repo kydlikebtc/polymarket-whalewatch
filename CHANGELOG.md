@@ -38,6 +38,24 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Liquidity rewards board (Z4)
+
+`/rewards` lists every market that pays a liquidity reward (from Z3's 30-minute reading), $10 a day and up by default
+($1, $50 or $100 to choose): daily reward, maximum spread, minimum size, upstream's competitiveness, category, price,
+spread, 24-hour volume and end, sortable, with a CSV export for paid keys. Each market card shows the same terms in a
+block above the order book when the market pays.
+
+For the 200 markets that pay the most, the engine now reads one side's order book per market after each rewards round
+(`POST /books`, 50 tokens a request; the other token's book is its mirror) and scores every resting order with
+Polymarket's published formula (size × ((v − s) / v)² within the maximum spread v of the size-cutoff midpoint, both
+sides, the single-sided rule outside 10–90¢) into `rewards_latest.book_*`. From that score the page estimates what
+$500 a side at the midpoint ± 1¢ would earn a day and what that is a year on $1,000. The estimate is shown only while
+the book scores rank the top 100 markets the way upstream's competitiveness does (Spearman 0.6 or more on at least 30
+markets, checked every round and at most 100 minutes old; 0.946 on 12-18) and only for books read in the last 70
+minutes; it leaves out other makers moving, fills, fees and the $1 minimum payout, and says so. Up to 100 events a round
+get their category looked up so the filter bar's category works on markets outside the 5-minute snapshot. `/manage`
+shows the book step's last round on the market-snapshot card.
+
 ### 2026-12-18 — Liquidity rewards data (Z3)
 
 Polymarket pays makers a daily reward per market for resting orders near the midpoint. The engine now reads the CLOB's

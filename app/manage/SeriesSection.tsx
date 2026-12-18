@@ -15,6 +15,7 @@ import {
   gateView,
   kalshiLine,
   perpsLine,
+  rewardsBooksLine,
   rewardsLine,
   oiLine,
   ratioText,
@@ -393,6 +394,9 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {rewardsLine(status.rewardsRun, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {rewardsBooksLine(status.rewardsBooks, status.nowSec)}
       </p>
       <p
         className="ds-hint"

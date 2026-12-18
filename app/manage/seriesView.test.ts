@@ -19,6 +19,7 @@ import {
   kalshiLine,
   oiLine,
   ratioText,
+  rewardsBooksLine,
   rewardsLine,
   sweepLine,
   upstreamLine,
@@ -745,5 +746,68 @@ describe("rewardsLine", () => {
     expect(rewardsLine(null, NOW)).toBe(
       `${HEAD}还没跑过。引擎启动后半小时内跑第一轮。`,
     );
+  });
+});
+
+describe("rewardsBooksLine", () => {
+  const NOW = Date.UTC(2026, 11, 18, 17, 30, 0) / 1000;
+  type Run = NonNullable<SeriesStatus["rewardsBooks"]>;
+  const run = (over: Partial<Run> = {}): Run => ({
+    at: NOW - 540,
+    ms: 1_240,
+    asked: 200,
+    read: 199,
+    scored: 196,
+    noMid: 3,
+    failed: 1,
+    error: null,
+    top: 100,
+    n: 98,
+    rho: 0.946,
+    passed: true,
+    catAsked: 100,
+    catLearned: 87,
+    ...over,
+  });
+  const HEAD =
+    "奖励估算（每日奖励前 200 的市场的盘口，跟着奖励列表每 30 分钟读一次）：";
+
+  it("读了几本盘口、排名相关多少、显不显示估算、补了几个品类", () => {
+    expect(rewardsBooksLine(run(), NOW)).toBe(
+      `${HEAD}最近一次 12-18 17:21 UTC（9 分钟前），花了 1.2 秒；` +
+        "读到 199/200 本盘口（3 本有一边没人挂单），1 本没读到；" +
+        "前 100 个市场上和官方竞争度的排名相关 0.95（98 个），过了门槛，页面显示估算；" +
+        "补查 100 个事件的品类，查到 87 个。",
+    );
+  });
+
+  it("没过门槛、算不出、出错、还没读过", () => {
+    expect(
+      rewardsBooksLine(
+        run({ rho: 0.41, passed: false, catAsked: 0, noMid: 0, failed: 0 }),
+        NOW,
+      ),
+    ).toContain(
+      "读到 199/200 本盘口；前 100 个市场上和官方竞争度的排名相关 0.41（98 个），没过门槛（要至少 30 个、相关 ≥ 0.6），页面不显示估算。",
+    );
+    expect(
+      rewardsBooksLine(
+        run({
+          read: 0,
+          scored: 0,
+          noMid: 0,
+          failed: 200,
+          n: 0,
+          rho: null,
+          passed: false,
+          catAsked: 0,
+          error: "books HTTP 502",
+        }),
+        NOW,
+      ),
+    ).toContain(
+      "读到 0/200 本盘口，200 本没读到；排名相关算不出（前 100 个里能比的 0 个），没过门槛（要至少 30 个、相关 ≥ 0.6），页面不显示估算；出错：books HTTP 502。",
+    );
+    expect(rewardsBooksLine(null, NOW)).toBe(`${HEAD}还没读过。`);
   });
 });

@@ -439,6 +439,38 @@ export function rewardsLine(
   return `${head}${when}；${read}${state}${unreadable}${error}。${ok}`;
 }
 
+/** 流动性奖励的盘口估算(Z4)那一行:读了几本盘口、排名相关多少、页面显不显示估算。 */
+export function rewardsBooksLine(
+  b: SeriesStatus["rewardsBooks"],
+  nowSec: number,
+): string {
+  const head =
+    "奖励估算（每日奖励前 200 的市场的盘口，跟着奖励列表每 30 分钟读一次）：";
+  if (b == null) return `${head}还没读过。`;
+  const when =
+    `最近一次 ${utcStamp(b.at)} UTC（${agoText(Math.max(0, nowSec - b.at))}），` +
+    `花了 ${durationText(b.ms)}`;
+  const read =
+    b.asked === 0
+      ? "奖励列表里还没有市场，没读"
+      : `读到 ${count(b.read)}/${count(b.asked)} 本盘口` +
+        (b.noMid > 0 ? `（${count(b.noMid)} 本有一边没人挂单）` : "") +
+        (b.failed > 0 ? `，${count(b.failed)} 本没读到` : "");
+  const check =
+    b.rho == null
+      ? `排名相关算不出（前 ${count(b.top)} 个里能比的 ${count(b.n)} 个）`
+      : `前 ${count(b.top)} 个市场上和官方竞争度的排名相关 ${b.rho.toFixed(2)}（${count(b.n)} 个）`;
+  const gate = b.passed
+    ? "，过了门槛，页面显示估算"
+    : "，没过门槛（要至少 30 个、相关 ≥ 0.6），页面不显示估算";
+  const cats =
+    b.catAsked > 0
+      ? `；补查 ${count(b.catAsked)} 个事件的品类，查到 ${count(b.catLearned)} 个`
+      : "";
+  const error = b.error ? `；出错：${b.error}` : "";
+  return `${head}${when}；${read}；${check}${gate}${cats}${error}。`;
+}
+
 /** 永续采集(Y5,T7)那一行。 */
 export function perpsLine(
   r: SeriesStatus["perpsRun"],

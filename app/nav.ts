@@ -48,6 +48,7 @@ export const NAV: NavEntry[] = [
       { href: "/pulse", label: "市场脉搏" },
       { href: "/compare", label: "跨平台价差" },
       { href: "/new", label: "新盘雷达" },
+      { href: "/rewards", label: "流动性奖励" },
     ],
   },
   {

@@ -22,6 +22,7 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "永续排行榜", path: "/perps/leaderboard", group: "资金", mode: "link", detail: "页面入口" },
     { command: "services", label: "跨平台价差", path: "/compare", group: "市场", mode: "link", detail: "页面入口" },
     { command: "services", label: "新盘雷达", path: "/new", group: "市场", mode: "link", detail: "页面入口" },
+    { command: "services", label: "流动性奖励", path: "/rewards", group: "市场", mode: "link", detail: "页面入口" },
     { command: "market", label: "市场卡", path: "/market", group: "市场", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
     { command: "accumulation", label: "拆单累计", path: "/accumulation", group: "鲸鱼", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },
     { command: "pulse", label: "市场脉搏", path: "/pulse", group: "市场", mode: "summary", detail: "最近完整 UTC 日汇总" },

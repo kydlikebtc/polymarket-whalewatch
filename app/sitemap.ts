@@ -40,6 +40,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/wipeouts", priority: 0.6 },
   // 新盘雷达(Y13):最近 24 小时上线的新盘、首批大单、第一小时价格。
   { path: "/new", priority: 0.5 },
+  // 流动性奖励（Z4）：有奖励的市场、计分条件、竞争度和挂单收益估算。
+  { path: "/rewards", priority: 0.6 },
   { path: "/voices", priority: 0.5 },
   // 指数(Y27):每天定稿的几个读数;每个公开指数的 /indices/<短名> 在下面按定义列。
   { path: "/indices", priority: 0.7 },

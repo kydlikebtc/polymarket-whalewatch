@@ -842,6 +842,33 @@ describe("readSeriesStatus:流动性奖励", () => {
     const s = readSeriesStatus(db, T0);
     expect(s.rewardsRun).toBeNull();
     expect(s.rewardsStale).toBe(false);
+    expect(s.rewardsBooks).toBeNull();
+    db.close();
+  });
+
+  it("带上奖励估算(Z4)最近一次读盘口、算门槛的记录", () => {
+    const db = openDb(":memory:");
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      "rewards_estimate_check",
+      JSON.stringify({
+        at: T0 - 600,
+        asked: 200,
+        read: 200,
+        n: 98,
+        rho: 0.946,
+        passed: true,
+      }),
+    );
+    expect(readSeriesStatus(db, T0).rewardsBooks).toMatchObject({
+      at: T0 - 600,
+      asked: 200,
+      read: 200,
+      n: 98,
+      rho: 0.946,
+      passed: true,
+      failed: 0,
+      error: null,
+    });
     db.close();
   });
 });

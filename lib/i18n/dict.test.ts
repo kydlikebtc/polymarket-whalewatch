@@ -45,6 +45,7 @@ import { DICT_API_DOCS } from "./dict/apiDocs";
 import { DICT_DEVELOPERS } from "./dict/developers";
 import { DICT_PERPS } from "./dict/perps";
 import { DICT_NEW_MARKETS } from "./dict/newMarkets";
+import { DICT_REWARDS } from "./dict/rewards";
 import { DICT_VOICES } from "./dict/voices";
 import { DICT_SPORTS } from "./dict/sports";
 
@@ -107,6 +108,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["developers", DICT_DEVELOPERS],
   ["perps", DICT_PERPS],
   ["newMarkets", DICT_NEW_MARKETS],
+  ["rewards", DICT_REWARDS],
   ["voices", DICT_VOICES],
   ["sports", DICT_SPORTS],
 ];

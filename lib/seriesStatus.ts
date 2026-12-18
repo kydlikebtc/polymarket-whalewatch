@@ -42,6 +42,7 @@ import {
   REWARDS_STALE_AFTER_SEC,
   type RewardsRun,
 } from "./rewards";
+import { readRewardsBookRun, type RewardsBookRun } from "./rewardsBooks";
 import { GLOBAL_OI_LABEL } from "./seriesGlobal";
 import { HOURLY_OI_LABEL, HOURLY_OI_TOP } from "./seriesOi";
 import {
@@ -256,6 +257,8 @@ export interface SeriesStatus {
   rewardsRun: RewardsRun | null;
   /** 读到过,但超过 100 分钟没有再读到一页(连着三轮)。 */
   rewardsStale: boolean;
+  /** 奖励估算(Z4)最近一次读盘口、算门槛;null = 还没读过。 */
+  rewardsBooks: RewardsBookRun | null;
   /** 永续采集(Y5,lib/perps/loop.ts)最近的状态;没跑过是 null。 */
   perpsRun: PerpsRun | null;
   /** tickers 超过 10 分钟没成功(跑过才判)。 */
@@ -488,6 +491,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     rewardsStale:
       rewardsRun?.lastOkAt != null &&
       nowSec - rewardsRun.lastOkAt > REWARDS_STALE_AFTER_SEC,
+    rewardsBooks: readRewardsBookRun(db),
     perpsRun,
     perpsUncategorized: readPerpsUncategorized(db),
     perpsStale:

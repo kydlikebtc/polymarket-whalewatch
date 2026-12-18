@@ -155,6 +155,11 @@ import {
   runRewardsPass,
 } from "../lib/rewards";
 import {
+  rewardsBooksLogLine,
+  rewardsBooksNeedWarn,
+  runRewardsBooks,
+} from "../lib/rewardsBooks";
+import {
   CLARIFY_STEP_SEC,
   clarifyLogLine,
   clarifyNeedsWarn,
@@ -2278,7 +2283,8 @@ export function startAlertEngine(): void {
   // --- 流动性奖励(Z3,2026-12-18) -------------------------------------------------
   // /rewards 和市场卡的「流动性奖励」要的读数,每 30 分钟一轮(lib/rewards.ts):按每日奖励从高到低翻 CLOB
   // 奖励列表(一页 500 行),读到某页最后一行 < $1/天、翻到头或第 20 页就停,存进 rewards_latest 和
-  // rewards_day。12-18 实测 15 页、16 秒上下。
+  // rewards_day。12-18 实测 15 页、16 秒上下。读完接着读每日奖励前 200 的市场的盘口、算估算门槛(Z4,
+  // lib/rewardsBooks.ts),4 次请求,一两秒。
   //
   // 排在每个 30 分钟格的第 560 秒(第 9 分 20 秒、第 39 分 20 秒):问的是 CLOB,不和 gamma、data-api 的
   // 读数抢额度;10 分钟格里第 540 秒以后没有别的循环开跑。首轮等到启动 200 秒之后的第一个这样的时刻。
@@ -2301,11 +2307,20 @@ export function startAlertEngine(): void {
     try {
       const r = await runRewardsPass(db);
       const hour = seriesHourOf(r.startedAt);
+      const hourly = hour !== lastRewardsLogHour;
+      lastRewardsLogHour = hour;
       if (rewardsNeedWarn(r)) {
         console.warn(rewardsLogLine(r));
-      } else if (hour !== lastRewardsLogHour) {
-        lastRewardsLogHour = hour;
+      } else if (hourly) {
         console.log(rewardsLogLine(r));
+      }
+      // Z4:读完列表接着读每日奖励前 200 的市场的盘口(POST /books,4 次请求),算估算门槛,补一批事件品类
+      // (lib/rewardsBooks.ts)。列表这一轮没读到也照样读:用的是上一轮还在列表上的市场。
+      const b = await runRewardsBooks(db);
+      if (rewardsBooksNeedWarn(b)) {
+        console.warn(rewardsBooksLogLine(b));
+      } else if (hourly) {
+        console.log(rewardsBooksLogLine(b));
       }
     } catch (e) {
       console.error("[engine] rewards pass failed", e);
