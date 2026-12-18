@@ -4,6 +4,7 @@ import {
   buildUrl,
   DEFAULT_BASE_URL,
   httpGetText,
+  httpPostJson,
   NEED_KEY_HINT,
   readEnv,
 } from "./lib";
@@ -64,6 +65,7 @@ describe("NEED_KEY_HINT", () => {
     }
     expect(NEED_KEY_HINT).toContain("`market`");
     expect(NEED_KEY_HINT).toContain("`wallet`");
+    expect(NEED_KEY_HINT).toContain("get_wallets_intel");
   });
 });
 
@@ -105,5 +107,46 @@ describe("httpGetText", () => {
       return new Response("{}", { status: 200 });
     }) as typeof fetch);
     expect(seen).toMatchObject({ "x-feed-token": "k1" });
+  });
+});
+
+describe("httpPostJson", () => {
+  it("POST + JSON 体 + content-type,鉴权头一并送出", async () => {
+    let seen: RequestInit | undefined;
+    const r = await httpPostJson(
+      "http://x/api/wallets/intel",
+      { "x-feed-token": "k1" },
+      { addresses: ["0xabc"] },
+      (async (_url: unknown, init?: RequestInit) => {
+        seen = init;
+        return new Response('{"count":1}', { status: 200 });
+      }) as typeof fetch,
+    );
+    expect(r).toEqual({ ok: true, status: 200, body: '{"count":1}' });
+    expect(seen?.method).toBe("POST");
+    expect(seen?.headers).toMatchObject({
+      "x-feed-token": "k1",
+      "content-type": "application/json",
+    });
+    expect(JSON.parse(String(seen?.body))).toEqual({ addresses: ["0xabc"] });
+  });
+  it("非 2xx 与网络错误同 GET:原文透传 / 折成一段话", async () => {
+    const r = await httpPostJson(
+      "http://x/api/wallets/intel",
+      {},
+      {},
+      (async () => new Response("plan", { status: 403 })) as typeof fetch,
+    );
+    expect(r).toEqual({ ok: false, status: 403, body: "plan" });
+    const e = await httpPostJson(
+      "http://x/api/wallets/intel",
+      {},
+      {},
+      (async () => {
+        throw new Error("ECONNRESET");
+      }) as typeof fetch,
+    );
+    expect(e.status).toBe(0);
+    expect(e.body).toContain("ECONNRESET");
   });
 });

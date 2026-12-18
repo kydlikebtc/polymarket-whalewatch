@@ -6901,6 +6901,34 @@ button.heat__group-head:focus-visible {
 .dev-notes li {
   margin-bottom: var(--s-2);
 }
+/* 迁移对照表(T26):窄屏每行折成一张小卡,接口和说明换到下一行,不用横向滚动。 */
+@media (max-width: 700px) {
+  .dev-migrate-table {
+    min-width: 0;
+  }
+  .dev-migrate-table thead {
+    display: none;
+  }
+  .dev-migrate-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--s-1) var(--s-3);
+    padding: var(--s-3) 0;
+    border-bottom: 1px solid var(--ww-border);
+  }
+  .dev-migrate-table th,
+  .dev-migrate-table td {
+    padding: 0;
+    border-bottom: 0;
+  }
+  .dev-migrate-table tbody th {
+    position: static;
+  }
+  .dev-migrate-table td:nth-child(3),
+  .dev-migrate-table td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+}
 .dev-changelog {
   list-style: none;
   margin: 0;

@@ -22,31 +22,32 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 
 ## Tools
 
-| Tool                    | Key required        | What it returns                                                                            |
-| ----------------------- | ------------------- | ------------------------------------------------------------------------------------------ |
-| `get_health`            | no                  | Engine liveness: per-loop heartbeats, stale flags                                          |
-| `get_continuity`        | no                  | Day-by-day data coverage, the 30-day uninterrupted streak and its start day                |
-| `get_record`            | no                  | Published-signal scorecard per strategy + the sha256 digest-chain tail                     |
-| `get_pulse`             | no                  | Daily market-pulse boards, incl. day-over-day open-interest changes (`oi`)                 |
-| `get_upstream_status`   | no                  | How far behind Polymarket's Data API says its own data is                                  |
-| `get_display_loops`     | no                  | Display-only loops (holdings, combos, OI, UMA, market snapshot): last run, failures, age   |
-| `get_settlement_radar`  | no                  | UMA resolution progress for markets with published, unsettled signals                      |
-| `get_index`             | no, key = more days | One daily index (smart-money buy share, whale net inflow, wipe-out cost), frozen per day   |
-| `get_signals`           | yes                 | Main machine feed: raw events, folded views, per-strategy paper entries                    |
-| `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
-| `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now, with UMA progress on the top 50     |
-| `get_holdings_moves`    | yes, realtime       | Opens, adds, trims and exits between hourly holdings snapshots                             |
-| `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results, plus a settled record |
-| `get_market_oi_history` | yes, realtime       | One market's daily open interest over 30 days: day changes, streaks, the biggest day       |
-| `get_big_winners`       | yes, realtime       | Biggest single-position winners + profit leaderboard, tagged with our reading              |
-| `get_orders`            | yes, `large` scope  | Orders (one wallet's split fills merged into one) and their chains as they stand now       |
-| `get_order`             | yes, `large` scope  | One order: its fills, every event of its chain (the bus[] / webhook / stream object)       |
-| `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
-| `get_market_holders`    | yes, `market` scope | Top holders on both sides of one market, smart money tagged                                |
-| `get_market_pretrade`   | yes, `market` scope | Six pre-trade readings of one market: smart money, whale flow, holders, depth, yield       |
-| `get_market_resolution` | yes, `market` scope | Where one market stands in UMA resolution                                                  |
-| `get_event_card`        | yes, `market` scope | Every sub-market of one event side by side: price sum, 24h large fills, holdings, alerts   |
-| `get_wallet_pnl`        | yes, `wallet` scope | One wallet's PnL history split into positions vs rebates/rewards, all-in vs profile figure |
+| Tool                    | Key required         | What it returns                                                                            |
+| ----------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
+| `get_health`            | no                   | Engine liveness: per-loop heartbeats, stale flags                                          |
+| `get_continuity`        | no                   | Day-by-day data coverage, the 30-day uninterrupted streak and its start day                |
+| `get_record`            | no                   | Published-signal scorecard per strategy + the sha256 digest-chain tail                     |
+| `get_pulse`             | no                   | Daily market-pulse boards, incl. day-over-day open-interest changes (`oi`)                 |
+| `get_upstream_status`   | no                   | How far behind Polymarket's Data API says its own data is                                  |
+| `get_display_loops`     | no                   | Display-only loops (holdings, combos, OI, UMA, market snapshot): last run, failures, age   |
+| `get_settlement_radar`  | no                   | UMA resolution progress for markets with published, unsettled signals                      |
+| `get_index`             | no, key = more days  | One daily index (smart-money buy share, whale net inflow, wipe-out cost), frozen per day   |
+| `get_signals`           | yes                  | Main machine feed: raw events, folded views, per-strategy paper entries                    |
+| `list_signals`          | yes                  | What THIS key actually receives (enabled definitions + strategy codes)                     |
+| `get_holdings_board`    | yes, realtime        | Markets ranked by what the smart-money pool holds now, with UMA progress on the top 50     |
+| `get_holdings_moves`    | yes, realtime        | Opens, adds, trims and exits between hourly holdings snapshots                             |
+| `get_combo_radar`       | yes, realtime        | Large combo (parlay) fills of the last 7 days with legs and results, plus a settled record |
+| `get_market_oi_history` | yes, realtime        | One market's daily open interest over 30 days: day changes, streaks, the biggest day       |
+| `get_big_winners`       | yes, realtime        | Biggest single-position winners + profit leaderboard, tagged with our reading              |
+| `get_orders`            | yes, `large` scope   | Orders (one wallet's split fills merged into one) and their chains as they stand now       |
+| `get_order`             | yes, `large` scope   | One order: its fills, every event of its chain (the bus[] / webhook / stream object)       |
+| `get_market_card`       | yes, `market` scope  | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
+| `get_market_holders`    | yes, `market` scope  | Top holders on both sides of one market, smart money tagged                                |
+| `get_market_pretrade`   | yes, `market` scope  | Six pre-trade readings of one market: smart money, whale flow, holders, depth, yield       |
+| `get_market_resolution` | yes, `market` scope  | Where one market stands in UMA resolution                                                  |
+| `get_event_card`        | yes, `market` scope  | Every sub-market of one event side by side: price sum, 24h large fills, holdings, alerts   |
+| `get_wallet_pnl`        | yes, `wallet` scope  | One wallet's PnL history split into positions vs rebates/rewards, all-in vs profile figure |
+| `get_wallets_intel`     | yes, plan with intel | Up to 100 wallets at once: stats, smart-money band, labels, follow verdict (POST)          |
 
 Keyed tools without a key answer with instructions instead of disappearing — "you lack the
 key" and "the capability does not exist" are different facts. The holdings / combo / winners /
@@ -68,6 +69,10 @@ machine-readable OpenAPI 3.1 document: <https://whalewatch.wired.fund/api-docs/o
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.4.0: `get_wallets_intel`, the first tool that sends a POST: up to 100 wallets in one call, each with
+  its stats, smart-money pool membership and score band (never the raw score), labels, follow verdict and
+  same-entity wallets when that view is public; unknown wallets come back as `known: false`. Needs a key whose
+  API plan includes wallet intel; every address counts against the plan's per-minute limit.
 - 0.3.12: `get_index`, the daily indices (smart-money buy share, whale net inflow, settlement wipe-out cost;
   fresh-wallet longshot bets once public). One value per UTC day, frozen once and never rewritten; a missing day
   is null. No key needed: without one you get the last 7 days, a paid key 90 days, a developer key everything.

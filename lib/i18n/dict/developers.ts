@@ -123,8 +123,8 @@ export const DICT_DEVELOPERS: Record<string, string> = {
   "API 介绍与价格": "API & pricing",
   "给要接数据的人看的第一页：能拿到什么、五个套餐、示例代码、更新日志和条款。":
     "The first page for anyone who wants the data: what you get, the five plans, example code, changelog and terms.",
-  "四页：概览（能拿到什么、三步接上、TypeScript 和 Python 示例）、价格（五个套餐的限速、历史深度和能力）、更新日志（直接读接口文档的变更记录）、条款（草稿）。":
-    "Four pages: overview (what you get, three steps to connect, TypeScript and Python examples), pricing (limits, history depth and capabilities of the five plans), changelog (read straight from the API reference's change record) and terms (draft).",
+  "五页：概览（能拿到什么、三步接上、TypeScript 和 Python 示例）、价格（五个套餐的限速、历史深度和能力）、更新日志（直接读接口文档的变更记录）、条款（草稿）、从 Nansen 迁移（它下线的 12 个预测市场接口逐个对照本站最接近的接口）。":
+    "Five pages: overview (what you get, three steps to connect, TypeScript and Python examples), pricing (limits, history depth and capabilities of the five plans), changelog (read straight from the API reference's change record), terms (draft) and migrating from Nansen (its 12 retired prediction-market endpoints, each next to the closest endpoint here).",
   "价格页的数字是管理页「会员账单 → API 套餐」此刻的值；购买按钮只在对应的 API 商品上架时出现。":
     "The pricing numbers are the current values under admin Billing → API plans; a buy button shows only when the matching API product is on sale.",
   "没有 key 先看价格页；有 key 的直接看示例代码，再去完整文档查字段。":
@@ -154,4 +154,52 @@ export const DICT_DEVELOPERS: Record<string, string> = {
   "「领免费 key」开放以后，一个账号能领一把 Free 套餐的 key：信号晚 30 分钟，每分钟 30 次。":
     "Once Get a free key is open, each account can claim one Free-plan key: signals 30 minutes delayed, 30 requests a minute.",
   价格与套餐: "Pricing",
+  "「从 Nansen 迁移」把 Nansen 下线的 12 个预测市场接口逐个列出来，旁边是本站最接近的接口和它给的是什么；没有等价的写「没有」。":
+    "Migrating from Nansen lists Nansen's 12 retired prediction-market endpoints one by one, each next to the closest endpoint here and what it gives; where there is no equivalent it says none.",
+  "从 Nansen 迁移": "Migrating from Nansen",
+  "Nansen 在 {date} 下线了 {n} 个预测市场接口，它自己写明没有替代接口。下面逐个对照本站最接近的接口；没有等价的照实写没有。":
+    "Nansen retired {n} prediction-market endpoints on {date} and says there is no replacement. Below, each one sits next to the closest endpoint here; where there is no equivalent, it says none.",
+  "清单来自 Nansen 自己的更新日志：":
+    "The list comes from Nansen's own changelog:",
+  "（{date} 读）。接口都是 POST，路径前缀 {prefix}。":
+    " (read {date}). All were POST, under {prefix}.",
+  "有 {a} 个，部分 {b} 个，没有 {c} 个。":
+    "{a} equivalent, {b} partial, {c} none.",
+  "本站的接口和 Nansen 的不是一一对应的：字段、口径和计费都不同，接之前看完整文档里那一节。":
+    "The endpoints here do not map one to one onto Nansen's: fields, definitions and billing differ, so read the endpoint's section in the full reference before switching.",
+  "Nansen 接口": "Nansen endpoint",
+  本站有没有: "Covered here",
+  本站接口: "Endpoint here",
+  对照说明: "What it gives",
+  部分: "Partial",
+  没有: "None",
+  换过来要改什么: "What changes when you switch",
+  "鉴权：每个请求带请求头 x-feed-token（或 Authorization: Bearer），key 在价格页挑套餐后拿到。":
+    "Auth: send the key in the x-feed-token header (or Authorization: Bearer) on every request; you get a key by picking a plan on the pricing page.",
+  "方法：除了批量钱包情报是 POST，其余都是 GET，参数在路径和查询串里。":
+    "Method: everything is GET with parameters in the path and query string, except batch wallet intel, which is POST.",
+  "MCP：Nansen 的 prediction_market_* 工具已经撤了；本站的 MCP server（npm 包 whalewatch-mcp）读的是上表同一批接口。":
+    "MCP: Nansen's prediction_market_* tools are gone; this site's MCP server (npm package whalewatch-mcp) reads the same endpoints as the table.",
+  "本站给的是每个品类每个整点拍的合计，品类名在里面；没有单独的品类清单接口。":
+    "Here: per-category totals taken every hour, which carry the category names; there is no separate category-list endpoint.",
+  "最新一轮行情快照里的市场（按 24 小时成交额排前 1,000 个），每 5 分钟一轮。":
+    "The markets in the latest snapshot round (top 1,000 by 24-hour volume), one round every 5 minutes.",
+  "没有事件列表接口。点名一个事件时，事件卡给它全部子市场并排。":
+    "There is no event list. Name one event and the event card gives all its sub-markets side by side.",
+  "一个市场的 K 线，另带成交、未平仓量和大单流向；只给已经过完的那几根。":
+    "One market's candles, plus volume, open interest and large-trade flow; finished bars only.",
+  "没有完整盘口。交易前读数里有第一个结果上下 2¢ 的盘口深度合计。":
+    "There is no full order book. The pre-trade readings include total book depth within 2¢ of the first outcome's price.",
+  "只有大额成交（复盘里的大单，近 7 天或全程），没有逐笔全部成交。":
+    "Large fills only (the replay's large trades, last 7 days or the whole market), not every fill.",
+  "两边的头部持有人，聪明钱标出来。":
+    "Top holders on both sides, smart money tagged.",
+  "没有一个市场内的盈亏排行。":
+    "There is no PnL leaderboard within one market.",
+  "没有单个仓位的明细接口。": "There is no single-position detail endpoint.",
+  "没有按地址查成交的接口。": "There is no trades-by-address endpoint.",
+  "一次最多 100 个地址：成绩、聪明钱分档、标签、跟单结论。只读本站自己的库。":
+    "Up to 100 addresses at once: record, smart-money band, labels, follow verdict. Reads only this site's own tables.",
+  "一个钱包逐日的盈亏，持仓盈亏和返佣奖励分开，全口径和主页口径并排。":
+    "One wallet's daily PnL, position PnL split from rebates and rewards, all-in next to the profile-page figure.",
 };

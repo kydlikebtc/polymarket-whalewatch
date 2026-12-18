@@ -1319,6 +1319,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
       "概览页列出能拿到的五类数据（信号、市场、钱包、数据接口、实时流），三步接上的说明，和 TypeScript、Python 各三段示例代码。",
       "价格页是五个套餐（Free、Hobby、Pro、Business、Enterprise）的每分钟次数、历史深度、实时与否、实时流、Webhook、钱包情报和能否商用。",
       "更新日志是接口文档里的变更记录，新的在前；条款页现在是草稿。",
+      "「从 Nansen 迁移」把 Nansen 下线的 12 个预测市场接口逐个列出来，旁边是本站最接近的接口和它给的是什么；没有等价的写「没有」。",
     ],
     steps: [
       "在价格页挑套餐：有购买按钮的点进去下单，付款到账后套餐挂到你账号下所有的 key 上；Business 和 Enterprise 请联系我们。",
