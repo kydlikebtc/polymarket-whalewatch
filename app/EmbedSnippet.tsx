@@ -15,6 +15,7 @@ export function EmbedSnippet({
   summary,
   width,
   height,
+  hint,
 }: {
   /** 卡的地址(站内路径,不带域名)。 */
   path: string;
@@ -24,6 +25,8 @@ export function EmbedSnippet({
   summary: string;
   width: number;
   height: number;
+  /** 卡下面那行说明；不给是走势图卡的（区间 1d、7d、30d、all）。 */
+  hint?: string;
 }) {
   const { t } = useLang();
   const [origin, setOrigin] = useState("");
@@ -38,9 +41,10 @@ export function EmbedSnippet({
         <CopyButton text={snippet} />
       </div>
       <div className="ds-hint">
-        {t(
-          "60 秒缓存 · 不带脚本 · 自带署名回链 · 地址后加 ?theme=dark 是深色版；?range=1d、7d、30d、all 换区间（两个一起用就拿 & 连起来）",
-        )}{" "}
+        {hint ??
+          t(
+            "60 秒缓存 · 不带脚本 · 自带署名回链 · 地址后加 ?theme=dark 是深色版；?range=1d、7d、30d、all 换区间（两个一起用就拿 & 连起来）",
+          )}{" "}
         <a href={path} target="_blank" rel="noreferrer">
           {t("预览嵌入卡 ↗")}
         </a>

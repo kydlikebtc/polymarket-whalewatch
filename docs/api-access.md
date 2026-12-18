@@ -26,6 +26,7 @@
 | `/api/data/site`                 | `GET`                 | 可选 API key  | 60s   | 数据接口：全站未平仓量与大单（§23）           |
 | `/api/data/categories`           | `GET`                 | 可选 API key  | 60s   | 数据接口：分品类合计（§23）                   |
 | `/api/data/whales`               | `GET`                 | 可选 API key  | 60s   | 数据接口：聪明钱池与官方盈利榜（§23）         |
+| `/api/data/index/{id}`           | `GET`                 | 可选 API key  | 60s   | 数据接口：每日指数（§23）                     |
 | `/api/stream`                    | `GET`                 | API key       | 无    | 实时流：大单和鲸鱼动作（SSE，§24）            |
 | `/api/orders`                    | `GET`                 | API key       | 无    | 合单列表：每张合单现在的样子（§25）           |
 | `/api/orders/{id}`               | `GET`                 | API key       | 无    | 一张合单：明细、链上事件、盘口（§25）         |
@@ -33,6 +34,7 @@
 | `/api/health`                    | `GET`                 | 无（公开）    | 无    | 引擎存活探针（200 / 503）                     |
 | `/api/continuity`                | `GET`                 | 无（公开）    | 无    | 数据连续性 · 30 天起算时钟（§13）             |
 | `/api/dataset/record.csv`        | `GET`                 | 无（公开）    | 300s  | 已发布信号全量台账 CSV 数据集（§13）          |
+| `/api/dataset/index/{id}`        | `GET`                 | 无（公开）    | 300s  | 每日指数全部定稿行 CSV 数据集（§13）          |
 | `/api/pulse`                     | `GET`                 | 无（公开）    | 300s  | 市场脉搏日榜（§13）                           |
 | `/api/calibration`               | `GET`                 | 无（公开）    | 600s  | 市场校准研究（§13）                           |
 | `/api/upstream`                  | `GET`                 | 无（公开）    | 60s   | 上游健康度：Polymarket 数据延迟（§13）        |
@@ -43,6 +45,7 @@
 | `/embed/record` `/embed/status`  | `GET`                 | 无（公开）    | 60s   | 可嵌入 HTML 卡片：战绩卡 / 状态徽章（§13）    |
 | `/embed/market/{cid}`            | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：一个市场的价格（§13）         |
 | `/embed/oi`                      | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：全站未平仓量（§13）           |
+| `/embed/index/{id}`              | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：每日指数（§13）               |
 | `/api/auth/login`                | `GET`                 | 一次性登录码  | 无    | 消费 Telegram bot 签发的登录码，置会话（§17） |
 | `/api/auth/telegram`             | `GET`                 | HMAC 签名验证 | 无    | Telegram Login Widget 回调（§17）             |
 | `/api/auth/logout`               | `POST`                | 会话 cookie   | 无    | 登出：吊销会话并清 cookie（§17）              |
@@ -57,7 +60,7 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **信号**         | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动                                     |
 | **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`、`/api/oi-history/{cid}`                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
-| **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`                        | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号               |
+| **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`、`/api/data/index/{id}` | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号               |
 | **实时流**       | `/api/stream`                                                                                                                               | **零上游调用**——每 5 秒读一次本地表，有新的就推；断线最多补 1 小时，**不保证送达**；不是信号             |
 | **合单**         | `/api/orders`、`/api/orders/{id}`                                                                                                           | **零上游调用**——读本地的合单表，回答每张合单现在的样子；事件本身走 `bus[]`、webhook 和实时流；不是信号   |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
@@ -1113,6 +1116,34 @@ HTML、零脚本、60s 缓存、`noindex`，固定携带署名回链。`?theme=d
 ></iframe>
 ```
 
+### `GET /api/dataset/index/{id}` · `GET /embed/index/{id}`
+
+2026-12-17 新增：每日指数（站内 `/indices`，数据接口见 §23 的 `GET /api/data/index/{id}`）的公开数据集和
+嵌入卡。`{id}` 是不带版本的短名：`smart-buy-share`（聪明钱买入占比）、`whale-net-inflow`（鲸鱼净流入）、
+`wipeout-cost`（结算清零额，下限）、`fresh-longshot-bets`（新钱包押冷门数，运营者打开公开开关之前回
+`404`）。
+
+- `/api/dataset/index/{id}`（也可以写成 `{id}.csv`）：这个指数的全部定稿行，全站和品类都在，按日子、
+  范围排。头四行是 `#` 注释（许可、指数和单位、口径、生成时刻），pandas 用 `comment="#"` 读。列是
+  `day_utc`、`scope`（`site` 或 `cat:<品类>`）、`value`、各分项 `parts_<键>`（键见 §23）、`version`、
+  `frozen_at_utc`。只列有值的天：没有值的天不写行，也不写成 0。许可 **CC BY 4.0**，署名 WhaleWatch 并附
+  链接。限流和战绩台账 CSV 共用：每 IP 每分钟 6 次。
+- `/embed/index/{id}`：一天一个点的走势卡，数和 `/indices/{id}` 那张图同一份。`?range=30d|90d|all`（默认
+  `90d`，别的值当作没给），`?theme=dark` 深色版，`?category=<品类>` 看品类值（只有 `smart-buy-share` 有；
+  不认识的品类回 `404`）。其余和上面两张走势卡一样：自包含 HTML、零脚本、`noindex`、60s 缓存、署名
+  回链、零上游、同一份限流。建议 iframe 宽 560、高 300。
+
+```html
+<iframe
+  src="https://whalewatch.wired.fund/embed/index/smart-buy-share?range=90d"
+  width="560"
+  height="300"
+  style="border:0;max-width:100%"
+  loading="lazy"
+  title="WhaleWatch · Smart-money buy share"
+></iframe>
+```
+
 ### `GET /api/pulse`
 
 市场脉搏：`market_daily` 每日聚合（UTC 收盘后重建昨日 24h 窗口）之上的两份
@@ -1494,6 +1525,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-12-17** 新增**每日指数**：数据接口 `GET /api/data/index/{id}`（§23，key 可带可不带，只有日线，分档同
+  其他数据端点）、公开数据集 `GET /api/dataset/index/{id}`（§13，CC BY 4.0）、嵌入卡 `GET /embed/index/{id}`
+  （§13）。四个指数：聪明钱买入占比（有品类值）、鲸鱼净流入、结算清零额（下限）、新钱包押冷门数（公开开关
+  打开之前回 `404`）。每天定稿一次、定稿后不改写，口径改了另起版本。MCP server 加一个只读工具 `get_index`
+  （0.3.12）。additive，既有端点和字段零变更。
 
 - **2026-12-17** 新增 `GET /api/market-card/{cid}/pretrade`（§19，市场卡「筹码」子段）：下单前的六个读数
   ——聪明钱两边、鲸鱼 24 小时净买入、前十大占未平仓量、每边水下占比、第一个结果上下 2¢ 的盘口深度、尾盘
@@ -3011,7 +3048,7 @@ interface EventCard {
   90 天小时线、其实是 7 天日线，比报错更难查）。要了这一档拿不到的粒度回 `403`，`error` 写明要哪一档。
   参数不对一律回 `400`，不静默回落默认值。天数超过上限截到上限，响应里的 `days` 是实际给的天数。
 - **限流：** 不带 key 按 IP 每分钟 30 次，带 key 按 key 每分钟 120 次；两种调用方各有一个全站上限
-  （每分钟 600 次），一群匿名访客用完了自己的上限，挤不掉带 key 的。五条端点共用这份预算。超了回
+  （每分钟 600 次），一群匿名访客用完了自己的上限，挤不掉带 key 的。数据接口的各条端点共用这份预算。超了回
   `429` + `Retry-After: 60`。
 - **缓存：** 同一份响应在服务端缓存 60 秒，`updatedAt` 是它生成的时刻。响应头
   `Cache-Control: private, max-age=60`，按 `Authorization`、`X-Feed-Token` 两个头 `Vary`（内容跟着
@@ -3030,7 +3067,7 @@ curl -s -H "x-feed-token: $WHALEWATCH_KEY" \
   "https://whalewatch.wired.fund/api/data/markets/0x…/history?interval=1h&days=30" | jq '.points | length'
 ```
 
-五条端点共用的口径：
+各条端点共用的口径（指数另有一段，见下面的 `GET /api/data/index/{id}`）：
 
 - **只给已经过完的一根。** 市场的日线、小时线从小时线卷到的那一刻往前数（整点过后几分钟卷好上一个
   小时），日线要等那一天最后一个小时卷完；5 分钟快照到最近一轮写完了的为止。全站和品类到现在之前
@@ -3339,6 +3376,73 @@ interface WhaleBoard {
   }[];
 }
 ```
+
+### `GET /api/data/index/{id}`
+
+2026-12-17 新增：每日指数（站内 `/indices`），一个指数每个 UTC 日一个值，第二天固定时刻定稿一次，**定稿后
+不再改写**。口径要改就另起一个版本（`indexId` 换成 `_v2`），短名指向新版本，旧版本的值留着。只有日线；
+分档、限流、缓存和上面几条一样（不带 key 7 天、付费会员 90 天、dev 全部）。
+
+| `{id}`                | 指数                                                                                     | 单位            | 几点定稿（UTC） |
+| --------------------- | ---------------------------------------------------------------------------------------- | --------------- | --------------- |
+| `smart-buy-share`     | 聪明钱买入占比：池内钱包单笔 ≥$2,000 的主动成交里，买入金额占买卖合计的比例；有品类值     | `share`（0–1）  | 00:20           |
+| `whale-net-inflow`    | 鲸鱼净流入：全站单笔 ≥$10,000 的主动成交，买入减卖出                                     | `usd`，带正负号 | 00:20           |
+| `wipeout-cost`        | 结算清零额：当天结算的市场输的一侧前 100 名持有人的建仓成本，**下限**                    | `usd`           | 08:10           |
+| `fresh-longshot-bets` | 新钱包押冷门数：本站记下的大额、聪明钱买入里，≤20¢、钱包很新或做过的市场很少的笔数       | `count`         | 00:20           |
+
+`fresh-longshot-bets` 在运营者打开公开开关之前不存在（回 `404`），不认识的短名也回 `404`。
+
+| 参数       | 说明                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| `interval` | 只有 `1d`（默认）；别的回 `400`                                                           |
+| `days`     | 同市场历史                                                                                |
+| `category` | 只对 `smart-buy-share`：只要这个品类的值，不分大小写；别的指数给了回 `400`；本站没有过这个品类的值时每天都是 `null` |
+
+```typescript
+interface DataIndex {
+  updatedAt: number;
+  plan: string;
+  interval: string; // 1d
+  days: number;
+  maxDays: number;
+  category: string | null; // 回显
+  index: {
+    slug: string; // smart-buy-share
+    indexId: string; // smart_buy_share_v1：口径换版本时换
+    version: number;
+    name: string; // 中文名
+    nameEn: string;
+    unit: string; // share / usd / count —— 开放集
+    signed: boolean; // usd 带正负号
+    lowerBound: boolean; // 值是下限
+    byCategory: boolean;
+    freezesAtUtc: string; // "00:20"：前一天的值在 UTC 几点定稿
+    method: string; // 一句话口径，中英文各一份
+    methodEn: string;
+  };
+  scope: string; // site 或 cat:<品类>
+  window: { from: string; to: string }; // YYYY-MM-DD，含两头；to 是最晚能定稿的那天
+  frozenThrough: string | null; // 定稿处理到哪天；比它晚的天是「还没定稿」
+  recordedSince: string | null; // 这个范围第一次有值的那天
+  points: {
+    day: string; // YYYY-MM-DD（UTC）
+    ts: number; // 这一天 0 点
+    value: number | null; // 没有值是 null，不是 0
+    parts: Record<string, number | boolean> | null; // 分项，见下表
+    frozenAt: number | null; // 定稿的时刻
+  }[]; // 一天一项，按日子升序
+  notice: string;
+}
+```
+
+- **一天是 `null`：** 那一天没读全（资金流 24 个整点小时缺了一个）、没有数（没有结算的市场），或者还没到
+  定稿时刻（日子晚于 `frozenThrough`）。资金流的两个指数从本站开始记资金流的 2026-11-10 起才有。
+- **分项（`parts`）的键：** `smart-buy-share` 全站是 `buy`、`total`（美元）和 `hours`，品类是 `buy`、
+  `total`、`markets`；`whale-net-inflow` 是 `buy`、`sell`（美元）和 `hours`；`wipeout-cost` 是 `markets`、
+  `capped`（持有人超过 100 名的市场）、`unread`（没读到持有人的市场）、`costHolders`（读到成本的持有人）和
+  `lowerBound: true`；`fresh-longshot-bets` 是 `bets`、`wallets`、`markets`、`longshots`（全部 ≤20¢ 的
+  买入）、`unknown`（钱包年龄没读到），首次回填的那几天多一个 `backfilled: true`。键是开放集。
+- 品类值只加了快照里有品类的市场，短周期盘和快照外的成交只进全站，所以各品类加起来不等于全站。
 
 ## 24. 实时流：大单和鲸鱼动作
 

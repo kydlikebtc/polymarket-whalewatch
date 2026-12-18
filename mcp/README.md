@@ -31,6 +31,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_upstream_status`   | no                  | How far behind Polymarket's Data API says its own data is                                  |
 | `get_display_loops`     | no                  | Display-only loops (holdings, combos, OI, UMA, market snapshot): last run, failures, age   |
 | `get_settlement_radar`  | no                  | UMA resolution progress for markets with published, unsettled signals                      |
+| `get_index`             | no, key = more days | One daily index (smart-money buy share, whale net inflow, wipe-out cost), frozen per day   |
 | `get_signals`           | yes                 | Main machine feed: raw events, folded views, per-strategy paper entries                    |
 | `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
 | `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now, with UMA progress on the top 50     |
@@ -67,6 +68,9 @@ machine-readable OpenAPI 3.1 document: <https://whalewatch.wired.fund/api-docs/o
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.12: `get_index`, the daily indices (smart-money buy share, whale net inflow, settlement wipe-out cost;
+  fresh-wallet longshot bets once public). One value per UTC day, frozen once and never rewritten; a missing day
+  is null. No key needed: without one you get the last 7 days, a paid key 90 days, a developer key everything.
 - 0.3.11: `get_market_pretrade`, the six pre-trade readings of one market (smart-money holdings per side,
   whale net buying over 24 h, top-10 share of open interest, holders underwater, book depth within 2¢,
   yield to end for markets at 90¢ or more). Needs a realtime key with the `market` scope.

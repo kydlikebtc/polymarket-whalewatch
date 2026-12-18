@@ -14,6 +14,7 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "未平仓量", path: "/oi", mode: "link", detail: "页面入口" },
     { command: "services", label: "资金流向", path: "/flow", mode: "link", detail: "页面入口" },
     { command: "services", label: "结算清零", path: "/wipeouts", mode: "link", detail: "页面入口" },
+    { command: "services", label: "每日指数", path: "/indices", mode: "link", detail: "页面入口" },
     { command: "services", label: "跨平台价差", path: "/compare", mode: "link", detail: "页面入口" },
     { command: "market", label: "市场卡", path: "/market", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
     { command: "accumulation", label: "拆单累计", path: "/accumulation", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },

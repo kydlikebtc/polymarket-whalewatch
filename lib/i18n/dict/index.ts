@@ -39,6 +39,7 @@ import { DICT_WIPEOUT } from "./wipeout";
 import { DICT_VOLUME } from "./volume";
 import { DICT_COMPARE } from "./compare";
 import { DICT_OPPORTUNITIES } from "./opportunities";
+import { DICT_INDICES } from "./indices";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -80,4 +81,5 @@ export const DICT: Record<string, string> = {
   ...DICT_VOLUME,
   ...DICT_COMPARE,
   ...DICT_OPPORTUNITIES,
+  ...DICT_INDICES,
 };

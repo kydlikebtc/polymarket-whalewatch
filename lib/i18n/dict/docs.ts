@@ -1291,4 +1291,23 @@ export const DICT_DOCS: Record<string, string> = {
     "“—” means no reading, not 0. The preset is kept in the URL, so a copied link opens the same table.",
   "今天看什么：四个预设各一张表，看聪明钱在买什么、押反了什么，哪些快结算的还值得买。":
     "What to look at today: four presets, one table each: what smart money is buying, where it disagrees, and what still pays near resolution.",
+  // -------- 每日指数(/indices,2026-12-17,Y27)。页面上的字在 indices 分片。
+  "每天定稿一次、定稿后不再改写的四个读数，可以引用、嵌入、下载和用接口取数。":
+    "Four readings frozen once a day and never rewritten, to cite, embed, download or pull from the API.",
+  "想引用一个每天定稿、口径不变的数：聪明钱在买还是在卖，鲸鱼净流入多少？":
+    "Want to cite a number frozen daily with a fixed method: are smart money buying or selling, how much did whales put in?",
+  "总览：每个指数一张卡，最近一天的值、和前一天比、近 30 天的小走势。":
+    "Overview: a card per index with the latest day's value, the change from the day before and a 30-day sparkline.",
+  "详情页：走势图、这一天的分项、口径和版本、CSV 下载、接口示例、嵌入代码和引用格式。":
+    "Index page: the chart, that day's breakdown, method and version, CSV download, an API example, embed code and a citation line.",
+  "点一个指数的名字进详情页；聪明钱买入占比可以在「范围」里换品类。":
+    "Click an index's name for its page; smart-money buy share can switch category under Scope.",
+  "在走势图上面选近 30 天、近 90 天或全部，鼠标放在图上逐天看。":
+    "Above the chart pick the last 30 days, the last 90 days or all, and hover over it to read each day.",
+  "要自己算就点「下载 CSV」，要嵌到别的网站就展开「把这张图嵌到别的网站」复制代码。":
+    "To work it out yourself, click Download CSV; to put it on another site, open Embed this chart on another site and copy the code.",
+  "每天第二天固定时刻定稿一次，之后不再改；没有值的天是缺，不是 0。":
+    "Each day is frozen once at a fixed time the next day and never changed; a day with no value is missing, not zero.",
+  "结算清零额只数得到前 100 名持有人，是下限。数据按 CC BY 4.0 公开，引用请署名并附链接。":
+    "Settlement wipe-out cost counts only the top 100 holders, so it is a lower bound. The data is public under CC BY 4.0: credit it with a link when you cite it.",
 };

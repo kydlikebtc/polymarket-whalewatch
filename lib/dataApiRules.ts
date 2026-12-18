@@ -64,6 +64,8 @@ export const DATA_MARKET_INTERVALS: readonly DataInterval[] = [
 ];
 export const DATA_SITE_INTERVALS: readonly DataInterval[] = ["1d", "1h"];
 export const DATA_CATEGORY_INTERVALS: readonly DataInterval[] = ["1d", "1h"];
+/** 指数（Y27，T17）一天定稿一次，只有日线。 */
+export const DATA_INDEX_INTERVALS: readonly DataInterval[] = ["1d"];
 
 /**
  * 每分钟的预算。不带 key 的按 IP 计,带 key 的按 key 计;两种调用方各有一个全站上限

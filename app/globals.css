@@ -4488,6 +4488,38 @@ tr:hover .copy-btn,
   white-space: pre-wrap;
 }
 
+/* 指数页（app/indices，Y27）：口径卡的标题、分项列表。 */
+.index-method {
+  margin-top: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+}
+.index-panel {
+  margin-top: var(--s-3);
+}
+.index-pad {
+  padding: var(--s-3) var(--s-4);
+}
+.index-h2 {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-lg);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+}
+.index-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--s-2) var(--s-4);
+  margin: 0;
+}
+.index-parts dt {
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.index-parts dd {
+  margin: 0;
+  font-size: var(--t-md);
+}
+
 @media (max-width: 640px) {
   .status-banner {
     padding: var(--s-4);

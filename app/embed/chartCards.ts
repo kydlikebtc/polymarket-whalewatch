@@ -23,7 +23,14 @@ import {
   signedUsdShort,
   usdShort,
 } from "../format";
+import {
+  indexChangeText,
+  indexChartModel,
+  indexValueText,
+  type IndexChartRange,
+} from "../indices/indexView";
 import { chartModel, chartSummary, type LocalDays } from "../oi/oiView";
+import type { IndexDef } from "../../lib/indexLabels";
 
 // 可嵌入的走势图卡(Coinglass 方向第四期 G31,2026-11-12):一个市场的价格走势
 // (/embed/market/[conditionId])、全站未平仓量(/embed/oi)。和 lib/embedCards.ts 那三张卡
@@ -519,3 +526,111 @@ ${plot}
     chartCss(opts.theme),
   );
 }
+
+/* ---------------------------------------------------------------- 指数 */
+
+function indexRangeText(range: IndexChartRange, from: number): string {
+  if (range === "30d") return "last 30 days";
+  if (range === "90d") return "last 90 days";
+  return `since ${utcDateText(from)}`;
+}
+
+/**
+ * /embed/index/[id] —— 一个指数每天定稿的值（Y27，T17）。一天一个点，缺的天断开；值和指数页、CSV、
+ * 数据接口读同一个函数（lib/indexBoard.ts readIndexDetail），写法和指数页同一份（indexValueText）。
+ */
+export function renderIndexChartEmbed(
+  input: {
+    def: IndexDef;
+    /** 范围的名字：全站是 null，品类写品类名。 */
+    scopeName: string | null;
+    points: readonly { day: string; value: number | null }[];
+  },
+  opts: { theme: EmbedTheme; baseUrl: string; range: IndexChartRange },
+): string {
+  const host = new URL(opts.baseUrl).host;
+  const def = input.def;
+  const name = input.scopeName
+    ? `${def.nameEn} · ${input.scopeName}`
+    : def.nameEn;
+  const title = `WhaleWatch · ${name}`;
+  const m = indexChartModel(input.points, opts.range);
+  const style = { unit: def.unit, signed: def.signed };
+  const compact = { ...style, compact: true };
+
+  let inner: string;
+  if (!m || m.first == null || m.last == null) {
+    inner = `<p class="title">${escapeHtml(title)}</p>
+<p class="muted">No values in this range yet. Each day is frozen once, the next day at ${pad2(Math.floor(def.freezeAtMin / 60))}:${pad2(def.freezeAtMin % 60)} UTC.</p>`;
+  } else {
+    const geo = levelGeometry(m.from, m.to, m.line, [], layout(false));
+    const byDay = new Map(input.points.map((p) => [p.day, p.value]));
+    const dayBefore = new Date(
+      Date.parse(`${m.last.day}T00:00:00Z`) - DAY * 1000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const prev = byDay.get(dayBefore) ?? null;
+    const change = indexChangeText(def.unit, m.last.value, prev);
+    const spans: ChartSpan[] = m.periods.map((p) => {
+      const when = `${utcDayText(p.t0)} (UTC)`;
+      const delta = indexChangeText(
+        def.unit,
+        p.value,
+        p.change == null || p.value == null ? null : p.value - p.change,
+      );
+      return {
+        t0: p.t0,
+        t1: p.t1,
+        tip:
+          p.value == null
+            ? `${when} · no value`
+            : `${when} · ${indexValueText(style, p.value)}${delta ? ` · ${delta}` : ""}`,
+      };
+    });
+    const plot = plotHtml(
+      {
+        geo,
+        from: m.from,
+        to: m.to,
+        spans,
+        unit: "utcDay",
+        hi:
+          m.hi == null
+            ? null
+            : { v: m.hi, text: indexValueText(compact, m.hi) },
+        lo:
+          m.lo == null
+            ? null
+            : { v: m.lo, text: indexValueText(compact, m.lo) },
+        barText: null,
+        ariaLabel: `${name}, ${indexRangeText(opts.range, m.from)}: from ${indexValueText(style, m.first.value)} to ${indexValueText(style, m.last.value)}`,
+      },
+      opts.theme,
+    );
+    const tone =
+      prev == null || m.last.value === prev
+        ? "muted"
+        : m.last.value > prev
+          ? "up"
+          : "down";
+    const bound = def.lowerBound
+      ? " A lower bound (top 100 holders only)."
+      : "";
+    inner = `<p class="title">${escapeHtml(title)}</p>
+<div class="head"><span class="big">${escapeHtml(indexValueText(style, m.last.value))}</span>${change ? `<span class="${tone}">${escapeHtml(change)} vs day before</span>` : ""}<span class="muted">${escapeHtml(utcDateText(dayStartOf(m.last.day)))} · ${escapeHtml(indexRangeText(opts.range, m.from))}</span></div>
+${plot}
+<div class="cap muted">${escapeHtml(def.nameEn)} v${def.version}: one value per UTC day, frozen once and never rewritten.${bound} Gaps are days with no value, not zero · CC BY 4.0.</div>`;
+  }
+  return embedShell(
+    opts.theme,
+    title,
+    inner,
+    `${opts.baseUrl}/indices/${def.slug}`,
+    host,
+    chartCss(opts.theme),
+  );
+}
+
+const dayStartOf = (day: string) =>
+  Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000);

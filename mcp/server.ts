@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.11" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.12" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -131,6 +131,40 @@ server.registerTool(
     inputSchema: {},
   },
   () => callApi("/api/display-loops"),
+);
+
+server.registerTool(
+  "get_index",
+  {
+    title: "Daily index",
+    description:
+      "One of this site's daily indices, one value per UTC day, frozen once the next day and never rewritten: smart-buy-share (share of smart-money pool taker fills of $2,000 or more that are buys, 0–1; per category with `category`), whale-net-inflow (site-wide taker fills of $10,000 or more, buys minus sells, USD), wipeout-cost (entry cost of the losing side's top 100 holders in markets settled that day, USD, a lower bound) and fresh-longshot-bets (a count; 404 until the operator makes it public). A day with no value is null, not zero; `frozenThrough` says how far freezing has got. Without a key: the last 7 days; a paid member's key 90 days; a developer key everything (the key is sent when set). Zero upstream calls; not a signal.",
+    inputSchema: {
+      id: z
+        .enum([
+          "smart-buy-share",
+          "whale-net-inflow",
+          "wipeout-cost",
+          "fresh-longshot-bets",
+        ])
+        .describe("The index's short name"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(3650)
+        .optional()
+        .describe("Days back (default 7; capped to the caller's plan)"),
+      category: z
+        .string()
+        .min(1)
+        .max(80)
+        .optional()
+        .describe("smart-buy-share only: one category's values"),
+    },
+  },
+  ({ id, days, category }) =>
+    callApi(`/api/data/index/${id}`, { days, category }, Boolean(env.apiKey)),
 );
 
 server.registerTool(
@@ -267,7 +301,9 @@ server.registerTool(
       status: z
         .enum(["all", "open", "settled"])
         .optional()
-        .describe("open = some legs unresolved; settled = won, lost or partial"),
+        .describe(
+          "open = some legs unresolved; settled = won, lost or partial",
+        ),
       minUsd: z
         .union([z.literal(1000), z.literal(5000), z.literal(10000)])
         .optional()
@@ -440,8 +476,7 @@ server.registerTool(
       "Polymarket's full daily PnL history for ONE wallet, split into position PnL (realized + unrealized) and wallet income (rebates, rewards, yield, referrals), with the all-in figure (economicPnl) next to the profile-page figure (tradePnl), max drawdown, a pnlReading, and our own reading of the wallet. Our score is NOT recomputed from economicPnl. Needs a realtime key with the `wallet` scope; 429 / 502 are retryable.",
     inputSchema: { address: ADDRESS },
   },
-  ({ address }) =>
-    callApi(`/api/wallet-card/${address}/pnl`, undefined, true),
+  ({ address }) => callApi(`/api/wallet-card/${address}/pnl`, undefined, true),
 );
 
 const transport = new StdioServerTransport();
