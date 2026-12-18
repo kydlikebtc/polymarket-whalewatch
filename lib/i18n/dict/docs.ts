@@ -1314,8 +1314,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Every Polymarket perpetual: price, change, open interest, funding and whales long vs short; click through for an instrument's history and largest positions.",
   "总表：顶上四个数（24 小时成交、未平仓合计、一天手续费、本周盈亏榜账户数），下面一个品种一行。":
     "The table: four numbers on top (24h volume, total open interest, one day's fees, accounts on the weekly P/L board), then one instrument per row.",
-  "品种页：标记价、未平仓、资金费率三格历史曲线，和最近一轮名义价值最大的 20 个大户仓位。":
-    "Instrument page: mark price, open interest and funding history in three panes, and the 20 largest positions by notional in the latest round.",
+  "品种页：标记价、未平仓、资金费率三格历史曲线，清算地图（估算清算价的分布和离清算价最近的大仓位），和最近一轮名义价值最大的 20 个大户仓位。":
+    "Instrument page: mark price, open interest and funding history in three panes, a liquidation map (where estimated liquidation prices cluster and the largest positions close to theirs), and the 20 largest positions by notional in the latest round.",
   "用表上面的品类页签只看加密、美股、Pre-IPO、商品或指数；点表头换排序。":
     "Use the category tabs above the table to see only crypto, US equities, Pre-IPO, commodities or index; click a header to change the sort.",
   "点品种名进品种页，在曲线上面选近 7 天、近 30 天或全部，鼠标放在图上逐小时看。":
@@ -1356,8 +1356,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Then read the opens and closes below for who added, closed or flipped in the last 24 hours.",
   "某个品种一轮没读全，那一轮就不出它的事件；仓位多于 1,000 的品种只认 $50,000 以上、离第 1,000 名够远的开平仓。":
     "An instrument not read in full in a round gets no events that round; for instruments with more than 1,000 positions only opens and closes of $50,000 or more, well clear of the 1,000th, count.",
-  "浮盈下面的比例是占名义价值的，不是占保证金的收益率。":
-    "The share under the P&L is of notional, not a return on margin.",
+  "浮盈下面的比例是占名义价值的，不是占保证金的收益率。估算清算价是估算，只包含每个品种的前 1,000 仓，全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
+    "The share under the P&L is of notional, not a return on margin. The estimated liquidation price is an estimate, covers only the top 1,000 positions of each instrument, and for cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
   "Polymarket 永续上谁的仓位最大？最近谁在开仓、平仓或反手？":
     "Who holds the biggest perpetual positions on Polymarket? Who opened, closed or flipped lately?",
   // -------- 永续大户开平仓流(/perps/flow,2026-12-17,Y8 T30)。页面上的字在 perps 分片。

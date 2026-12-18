@@ -1,4 +1,5 @@
 import type { DB } from "../db";
+import { parseRiskTiers, readLiqMap, type LiqMap } from "./liquidation";
 import {
   isUncategorized,
   perpsCategoryOf,
@@ -100,6 +101,7 @@ interface InstRow {
   volume_24h: number | null;
   stats_at: number | null;
   max_leverage: number | null;
+  risk_tiers: string | null;
   updated_at: number;
 }
 
@@ -205,7 +207,7 @@ function whaleSides(
 
 const INST_SQL = `SELECT instrument_id, symbol, display_symbol, base_asset, category, close_only, settled, mark_price,
   index_price, oi_usd, funding_rate, funding_interval_sec, next_funding, long_count, short_count, volume_24h, stats_at,
-  max_leverage, updated_at FROM perps_instruments`;
+  max_leverage, risk_tiers, updated_at FROM perps_instruments`;
 
 export function readPerpsBoard(db: DB, nowSec: number): PerpsBoard {
   const insts = (db.prepare(INST_SQL).all() as InstRow[]).filter(
@@ -286,6 +288,8 @@ export interface PerpsInstrumentView {
   points: PerpsHourPoint[];
   positionsRound: number | null;
   positions: PerpsPositionRow[];
+  /** 估算清算地图（T31）；没有仓位或标记价读不到是 null。 */
+  liquidation: LiqMap | null;
 }
 
 export function parsePerpsRange(v: string | null | undefined): PerpsRange {
@@ -371,6 +375,16 @@ export function readPerpsInstrument(
     points,
     positionsRound: round,
     positions,
+    liquidation: readLiqMap(
+      db,
+      inst.instrument_id,
+      round,
+      {
+        maxLeverage: inst.max_leverage,
+        riskTiers: parseRiskTiers(inst.risk_tiers),
+      },
+      inst.mark_price,
+    ),
   };
 }
 

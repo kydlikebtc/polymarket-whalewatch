@@ -250,4 +250,46 @@ export const DICT_PERPS: Record<string, string> = {
     "“—” means no reading, not 0. Positions read {ago}.",
   开仓: "Open",
   平仓: "Close",
+  "这是估算。": "This is an estimate.",
+  "只包含每个品种的前 1,000 仓。":
+    "It covers only the top 1,000 positions of each instrument.",
+  "全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
+    "For cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
+  估算清算价: "Est. liquidation price",
+  "按开仓价、杠杆和这个品种的最高杠杆估算，不是上游给的数。":
+    "Estimated from the entry price, the leverage and the instrument's maximum leverage; not a figure from upstream.",
+  距标记价: "From mark",
+  "（估算清算价 − 标记价）÷ 标记价。":
+    "(Est. liquidation price − mark price) ÷ mark price.",
+  "清算地图（估算）": "Liquidation map (estimate)",
+  "横轴是估算清算价离标记价 {mark} 有多远，每 {bin} 一档，上下各 {n} 档；柱高是落在这一档的大户仓位名义价值。":
+    "The x-axis is how far the estimated liquidation price sits from the mark price {mark}, in {bin} bins, {n} on each side; bar height is the notional of whale positions in that bin.",
+  "最近一轮没有这个品种的大户仓位，或者读不到标记价，画不出清算地图。":
+    "The latest round has no whale positions for this instrument, or no mark price, so there is no liquidation map.",
+  "最近一轮没有能估算清算价、又落在标记价上下 15% 以内的仓位。":
+    "In the latest round no position has an estimated liquidation price within 15% of the mark price.",
+  "{name} 的估算清算分布：{n} 个仓位，名义价值 {usd}。用左右方向键逐档查看。":
+    "Estimated liquidation map for {name}: {n} positions, {usd} notional. Use the arrow keys to step through the bins.",
+  "多头 {v}": "Longs {v}",
+  "空头 {v}": "Shorts {v}",
+  多头会被强平的价位: "Where longs get liquidated",
+  空头会被强平的价位: "Where shorts get liquidated",
+  "图里有 {n} 个仓位，名义价值 {usd}。":
+    "The map holds {n} positions, {usd} notional.",
+  "有 {n} 个仓位读不到杠杆，未计入。":
+    "{n} positions have no leverage reading and are not counted.",
+  "有 {n} 个仓位读不到开仓价，未计入。":
+    "{n} positions have no entry price and are not counted.",
+  "有 {n} 个仓位的估算清算价在标记价上下 15% 以外（{usd}），没画。":
+    "{n} positions have an estimated liquidation price more than 15% from the mark price ({usd}) and are not drawn.",
+  "这个品种读不到最高杠杆，维持保证金率按 {n} 倍算。":
+    "This instrument's maximum leverage is unknown, so the maintenance margin assumes {n}×.",
+  "离清算价 {pct} 以内的大仓位": "Large positions within {pct} of liquidation",
+  "没有估算清算价离标记价 {pct} 以内的仓位。":
+    "No position has an estimated liquidation price within {pct} of the mark price.",
+  "按名义价值取最大的 {n} 个。": "The {n} largest by notional.",
+  "按开仓价、杠杆和这个品种的最高杠杆估算，不是上游给的数；下面一行是离标记价多远。这是估算。只包含每个品种的前 1,000 仓。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
+    "Estimated from the entry price, the leverage and the instrument's maximum leverage; not a figure from upstream. The line below is the distance from the mark price. This is an estimate. It covers only the top 1,000 positions of each instrument. For cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
+  "距标记 {v}": "{v} from mark",
+  "关于「估算清算价」：": "About “Est. liquidation price”:",
 };

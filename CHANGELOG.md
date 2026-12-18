@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perpetuals liquidation map (清算地图, Y9)
+
+Each instrument page (`/perps/<symbol>`) gains a liquidation map: every whale position of the latest round gets an
+estimated liquidation price, stacked into 0.5% bins within 15% either side of the mark price, longs green and shorts
+red, with a table of the 20 largest positions whose estimate sits within 5% of the mark. `/perps/whales` gains an
+estimated liquidation price column (with its distance from the mark). The estimate (`lib/perps/liquidation.ts`):
+maintenance margin = 0.5 ÷ maximum leverage, where the maximum comes from the risk tier the position's notional falls
+in, else the instrument's maximum, else 20×; long = entry × (1 − 1/leverage + margin), short = entry × (1 + 1/leverage
+− margin). A position with no leverage or entry reading is left out and the page counts them. The three sentences the
+spec requires sit beside every estimate: this is an estimate; it covers only the top 1,000 positions per instrument;
+a cross-margin account's real liquidation price depends on its whole equity and will differ. No new table, no new
+upstream read.
+
 ### 2026-12-17 — Perpetuals whale flow and whale-move alerts (永续大户开平仓流, Y8)
 
 New page `/perps/flow` (nav 资金 → 永续大户开平仓流): every perpetuals position event, newest first, 100 a page over

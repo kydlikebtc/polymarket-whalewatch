@@ -32,6 +32,7 @@ import {
   Tag,
 } from "../../ui";
 import { buildQueryString, replaceUrlQuery } from "../../urlQuery";
+import { LiqCaveats } from "../LiqCaveats";
 import { perpsPriceText } from "../perpsView";
 import {
   contractsText,
@@ -203,6 +204,33 @@ export default function PerpsWhalesPage() {
             </span>
           </span>
         ),
+      },
+      {
+        key: "liq",
+        label: t("估算清算价"),
+        tip: t(
+          "按开仓价、杠杆和这个品种的最高杠杆估算，不是上游给的数；下面一行是离标记价多远。这是估算。只包含每个品种的前 1,000 仓。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。",
+        ),
+        align: "right",
+        minor: true,
+        sortValue: (r) => r.liqPrice,
+        render: (r) => {
+          if (r.liqPrice == null) return <Dash />;
+          const d =
+            r.markPrice != null && r.markPrice > 0
+              ? (r.liqPrice - r.markPrice) / r.markPrice
+              : null;
+          return (
+            <span className="cell-stack">
+              <span>{num(perpsPriceText(r.liqPrice))}</span>
+              {d != null ? (
+                <span className="cell-sub">
+                  {t("距标记 {v}", { v: pctChange(d) })}
+                </span>
+              ) : null}
+            </span>
+          );
+        },
       },
       {
         key: "notional",
@@ -520,6 +548,8 @@ export default function PerpsWhalesPage() {
                 ago: agoText(view.round, nowSec, t),
               })}
             </div>
+            <div>{t("关于「估算清算价」：")}</div>
+            <LiqCaveats />
           </div>
         </>
       ) : null}

@@ -2,6 +2,11 @@ import type { DB } from "../db";
 import { perpsSlug } from "./board";
 import { perpsCategoryOf, type PerpsCategory } from "./categories";
 import type { PerpsEventType } from "./events";
+import {
+  estimateLiquidation,
+  parseRiskTiers,
+  type RiskTier,
+} from "./liquidation";
 
 // 永续大户仓位榜和开平仓事件的读层（Y8，T29）：/perps/whales 页面和它的接口只读这里。全部本地，零上游。
 //
@@ -60,6 +65,8 @@ export interface PerpsWhaleRow {
   markPrice: number | null;
   notional: number | null;
   unrealizedPnl: number | null;
+  /** 估算清算价（T31，lib/perps/liquidation.ts）；杠杆或开仓价读不到是 null。 */
+  liqPrice: number | null;
 }
 
 export interface PerpsEventRow {
@@ -103,6 +110,8 @@ interface InstMeta {
   category: string | null;
   mark_price: number | null;
   settled: number | null;
+  max_leverage: number | null;
+  risk_tiers: string | null;
 }
 
 export function readPerpsWhales(
@@ -113,11 +122,17 @@ export function readPerpsWhales(
   const insts = (
     db
       .prepare(
-        "SELECT instrument_id, symbol, display_symbol, base_asset, category, mark_price, settled FROM perps_instruments",
+        "SELECT instrument_id, symbol, display_symbol, base_asset, category, mark_price, settled, max_leverage, risk_tiers FROM perps_instruments",
       )
       .all() as InstMeta[]
   ).filter((r) => r.settled !== 1);
   const byId = new Map(insts.map((r) => [r.instrument_id, r]));
+  const tierCache = new Map<number, RiskTier[]>();
+  const tiersOf = (m: InstMeta) => {
+    let t = tierCache.get(m.instrument_id);
+    if (!t) tierCache.set(m.instrument_id, (t = parseRiskTiers(m.risk_tiers)));
+    return t;
+  };
   const pick = filter.instrument
     ? insts.find((r) => perpsSlug(r.symbol) === filter.instrument)
     : null;
@@ -185,6 +200,15 @@ export function readPerpsWhales(
       markPrice: m.mark_price,
       notional: p.notional,
       unrealizedPnl: p.unrealized_pnl,
+      liqPrice: estimateLiquidation(
+        {
+          side: p.side,
+          entryPrice: p.entry_price,
+          notional: p.notional,
+          leverage: p.leverage,
+        },
+        { maxLeverage: m.max_leverage, riskTiers: tiersOf(m) },
+      ),
     };
   });
 
