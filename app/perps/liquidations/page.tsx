@@ -429,15 +429,14 @@ export default function PerpsLiquidationsPage() {
                     {view.ranking.map((r) => (
                       <tr key={r.slug}>
                         <td>
-                          <Link href={`/perps/${encodeURIComponent(r.slug)}`}>
-                            {r.display}
-                          </Link>
-                          {view.lagging.some((x) => x.slug === r.slug) ? (
-                            <>
-                              {" "}
+                          <span className="cell-inline">
+                            <Link href={`/perps/${encodeURIComponent(r.slug)}`}>
+                              {r.display}
+                            </Link>
+                            {view.lagging.some((x) => x.slug === r.slug) ? (
                               <Tag variant="down">{t("采集慢了")}</Tag>
-                            </>
-                          ) : null}
+                            ) : null}
+                          </span>
                         </td>
                         <td className="is-right num">{usdShort(r.longUsd)}</td>
                         <td className="is-right num">{usdShort(r.shortUsd)}</td>

@@ -264,13 +264,14 @@ function TopNavButtons({ onNavigate }: { onNavigate?: () => void }) {
             名字截短成省略号(globals.css 的 .nav-btn--account),全名在悬停提示里。 */}
         <span className="nav-btn__label">{signedInAs ?? t("登录")}</span>
       </Link>
-      {/* 语言切换:显示的是「切过去」的目标语言。 */}
+      {/* 语言切换:显示的是「切过去」的目标语言。读屏念的名字要包含看得见的字(WCAG 2.5.3,
+          说「点 EN」的语音控制才找得到它),所以是「EN · 切换语言」。 */}
       <button
         type="button"
         className="nav-btn"
         onClick={() => setLang(lang === "zh" ? "en" : "zh")}
         title={t("切换语言")}
-        aria-label={t("切换语言")}
+        aria-label={`${lang === "zh" ? "EN" : "中文"} · ${t("切换语言")}`}
       >
         {lang === "zh" ? "EN" : "中文"}
       </button>

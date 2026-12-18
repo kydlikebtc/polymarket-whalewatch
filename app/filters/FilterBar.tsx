@@ -90,8 +90,14 @@ export function FilterBar({
     filter.cat != null && !(cats ?? []).some((o) => o.key === filter.cat);
 
   return (
-    <div className="gfilter" data-open={open ? "1" : undefined}>
-      <div className="gfilter__inner" role="group" aria-label={t("全局筛选")}>
+    // 一个带名字的 section 就是一个区域地标：筛选条在有些页上排在 <main> 外面，不进任何地标的
+    // 内容读屏跳不过去（axe 的 region，Z12）。
+    <section
+      className="gfilter"
+      aria-label={t("全局筛选")}
+      data-open={open ? "1" : undefined}
+    >
+      <div className="gfilter__inner">
         <button
           type="button"
           className="ds-btn ds-btn--sm gfilter__toggle"
@@ -220,6 +226,6 @@ export function FilterBar({
           </CaveatChip>
         </span>
       </div>
-    </div>
+    </section>
   );
 }

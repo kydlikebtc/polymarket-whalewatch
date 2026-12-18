@@ -20,7 +20,9 @@
     "weekly-ops": "tsx scripts/weekly-ops.ts",
     "web-push-keys": "tsx scripts/web-push-keys.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "perf:budget": "node scripts/perf-budget.mjs",
+    "a11y": "node scripts/a11y/axe-pages.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
@@ -38,6 +40,7 @@
     "@types/node": "^26.0.0",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "axe-core": "^4.14.1",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "vitest": "^4.1.9"

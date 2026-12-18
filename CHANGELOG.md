@@ -38,6 +38,29 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Accessibility and size check (Z12)
+
+`scripts/a11y/axe-pages.mjs` (`npm run a11y`) runs axe-core in Chromium on 15 main pages (`scripts/a11y/pages.mjs`), each in
+Chinese and English, light and dark, against a running server; serious and critical findings fail it. Before the fixes the
+two Chinese themes had 1,190 serious findings, nearly all contrast in the light theme; after them all 60 page views have no
+finding of any level.
+
+- Light theme text colors, a shade deeper on the same hue (WCAG AA, 4.5:1): `--ww-link` `#0784c3` → `#0670a6`,
+  `--ww-text-muted` `#6c757d` → `#636c74`, `--ww-up` `#00a186` → `#007a66` (and `--ww-up-strong`), `--ww-down` `#dc3545` →
+  `#c82333`. Tints and borders are still computed from the old points. `--ww-link-solid` is `#0670a6` in both themes (white
+  text 5.4; it was 4.1).
+- Links inside running text (paragraphs, empty states, hints, note strips, callouts, the developer steps) are underlined.
+- The language button's accessible name includes its visible label (「EN · 切换语言」).
+- The onboarding footnote and the record table's 「还没有结算的样本」 use the muted grey instead of the faint one; the
+  instrument cell of the liquidation ranking keeps link and tag apart; the site filter bar is a named region.
+
+`scripts/perf-budget.mjs` (`npm run perf:budget`, run after a build, and in CI after the webpack build) reads each page's
+first-load JS from the build manifests (root main files plus the chunks of the client components the page uses, gzip level
+9, polyfills and lazy chunks left out) and compares it with `docs/perf-budget.json`, which holds one budget per bundler
+(webpack for CI, Turbopack for the Docker image). A page more than 10% over its budget, or a page without one, fails;
+`--update` rewrites the current bundler's budget. 64 pages measure 670–890 kB; about 500 kB of every page is the site-wide
+translation dictionary.
+
 ### 2026-12-18 — API playground (Z11)
 
 New page `/developers/playground` (tab 试用台 in the API pages' bar, linked from the overview): every operation of the
