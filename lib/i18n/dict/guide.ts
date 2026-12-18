@@ -1199,4 +1199,21 @@ export const DICT_GUIDE: Record<string, string> = {
     "Whether smart money was right is the share of pool wallets' entry cost on the winning side in the last holdings archive before settlement; with no archive it shows “—”.",
   "钱包只显示链上地址和 Polymarket 上公开的昵称，不做身份推断。全部读本站自己记下的数，不是信号，也不是买卖建议。":
     "Wallets are shown only by on-chain address and their public Polymarket name; no identity is inferred. Everything is read from this site's own records; it is not a signal and not trading advice.",
+  // -------- 永续排行榜和永续钱包页(/perps/leaderboard、/perps/wallet/<地址>,2026-12-18,Y10 T32)。页面上的字在 perps 分片。
+  "Polymarket 永续的官方排行榜，点进任意一个地址看它的永续持仓、开平仓和名次变化。":
+    "The official Polymarket perpetuals leaderboard; open any address to see its perpetuals positions, opens and closes, and rank over time.",
+  "排行榜：日、周、月、全部四个窗口，按盈亏、回报率、成交或账户价值排，各取前 100 名，列名次、地址、盈亏、回报率、成交和账户价值。周榜按盈亏排时多一列「7 天前」的名次。":
+    "The leaderboard: day, week, month and all-time windows, ranked by P&L, return, volume or account value, top 100 each, with rank, address, P&L, return, volume and account value. The weekly board ranked by P&L adds a “7 days ago” rank.",
+  "永续钱包页（点地址进去，/perps/wallet/<地址>）：权益和当前仓位（品种、方向、数量、开仓价、本站算的名义价值、浮盈、权益回报）、本站记下的这个地址近 90 天的开平仓、在周盈亏榜上的名次和近 60 天的走势。":
+    "The perps wallet page (click an address, /perps/wallet/<address>): equity and current positions (instrument, side, size, entry, notional computed by the site, unrealized P&L, return on equity), the opens and closes the site recorded for the address over 90 days, and its weekly P&L rank with a 60-day trend.",
+  "用表上面的两排按钮换窗口和排序，写在地址栏里（?window=、?sort=），复制链接打开是同一张表。":
+    "Switch window and sort with the two button rows above the table; both go into the address (?window=, ?sort=), so a copied link opens the same table.",
+  "任意地址都能开钱包页：把 0x 开头的 42 位地址接在 /perps/wallet/ 后面。同一个地址在预测盘钱包表里也有时，两个钱包页互相给链接。":
+    "Any address has a wallet page: append the 42-character 0x address to /perps/wallet/. When the same address is in the prediction-market wallet table, the two wallet pages link to each other.",
+  "排行榜是上游的数，本站每个窗口和排序缓存 10 分钟，没重算；读不到时给上一次读到的并标明。「7 天前」来自本站每天存的周盈亏榜前 500 名。":
+    "The leaderboard is upstream's figures, cached 10 minutes per window and sort and not recomputed; when a read fails the last copy is shown and marked. “7 days ago” comes from the weekly P&L board's top 500 the site stores daily.",
+  "钱包页的持仓是打开时按需读的，缓存 5 分钟；全站每分钟最多读 30 次，用完了页面会说「稍后再试」，本站已有的开平仓和名次照样显示。上游的公开持仓没有杠杆和清算价，所以没有这两列。":
+    "Wallet positions are read on demand when the page opens and cached 5 minutes; the whole site reads at most 30 a minute, and when those are used the page says to try again later while still showing the site's recorded opens, closes and ranks. The public portfolio has no leverage or liquidation price, so neither column is shown.",
+  "地址一样不等于是同一个人。全部是研究读数，不是信号：不发告警、不进战绩，不进数据接口和 CSV。":
+    "The same address is not proof of the same person. All research readings, not signals: no alerts, not in the track record, not in the data API or CSV.",
 };

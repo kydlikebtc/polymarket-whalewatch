@@ -58,3 +58,10 @@ export function pnlShare(
 
 export const shortAddr = (a: string) =>
   a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
+
+/** 永续钱包页的路径（T32）；不是 0x + 40 位十六进制的账户没有钱包页，给 null。 */
+export function perpsWalletHref(account: string): string | null {
+  return /^0x[0-9a-fA-F]{40}$/.test(account)
+    ? `/perps/wallet/${account.toLowerCase()}`
+    : null;
+}

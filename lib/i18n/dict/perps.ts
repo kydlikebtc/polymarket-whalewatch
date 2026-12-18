@@ -292,4 +292,101 @@ export const DICT_PERPS: Record<string, string> = {
     "Estimated from the entry price, the leverage and the instrument's maximum leverage; not a figure from upstream. The line below is the distance from the mark price. This is an estimate. It covers only the top 1,000 positions of each instrument. For cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
   "距标记 {v}": "{v} from mark",
   "关于「估算清算价」：": "About “Est. liquidation price”:",
+  日: "Day",
+  周: "Week",
+  月: "Month",
+  盈亏: "P&L",
+  回报率: "Return",
+  账户价值: "Account value",
+  新上榜: "New",
+  名次没变: "No change",
+  "名次 · 地址": "Rank · address",
+  预测盘也有这个地址: "Also a prediction-market wallet",
+  "上游给的这个窗口的回报率。":
+    "The return for this window, as upstream gives it.",
+  "上游给的这个窗口的成交名义价值，美元。":
+    "Traded notional for this window as upstream gives it, in dollars.",
+  "本站每天存一次周盈亏榜前 500 名；这里是 7 天前那天的名次，不在前 500 名写「新上榜」。":
+    "The site stores the weekly P&L board's top 500 once a day; this is the rank on the day 7 days ago, “New” when the account was not in the top 500.",
+  永续排行榜: "Perps leaderboard",
+  "排名来自 Polymarket 永续官方排行榜，每个窗口和排序各取前 {n} 名，本站缓存 10 分钟。盈亏、回报率、成交额和账户价值都是上游给的数，本站没有重算。":
+    "Ranks come from the official Polymarket perpetuals leaderboard, the top {n} for each window and sort, cached for 10 minutes. P&L, return, volume and account value are upstream's figures; the site does not recompute them.",
+  "「7 天前」只在周榜按盈亏排时有：本站每天存一次周盈亏榜前 500 名，拿 7 天前那天的名次比。":
+    "“7 days ago” shows only on the weekly board ranked by P&L: the site stores the weekly P&L board's top 500 once a day and compares with the rank 7 days ago.",
+  "同一个地址在预测盘钱包表里也有时给一个链接；地址一样不等于是同一个人。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
+    "When the same address is also in the prediction-market wallet table it gets a link; the same address is not proof of the same person. This page sends no alerts and is not in the track record, and perpetuals data stays out of the data API and CSV export.",
+  "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名。点地址看这个账户的永续持仓。":
+    "The official Polymarket perpetuals leaderboard: day, week, month or all time, ranked by P&L, return, volume or account value, top {n} each. Click an address for that account's perpetuals positions.",
+  "这次没读到上游的排行榜，表里是 {ago} 读到的。":
+    "This read of the upstream leaderboard failed; the table is from {ago}.",
+  "没读到上游的排行榜，稍后再试。":
+    "Could not read the upstream leaderboard; try again later.",
+  "还没有读到这个窗口的排行榜。": "No leaderboard read for this window yet.",
+  "上游这个窗口的排行榜是空的。":
+    "Upstream's leaderboard for this window is empty.",
+  "{window}榜，按{sort}排，读于 {ago}。":
+    "{window} board by {sort}, read {ago}.",
+  "榜上一共 {n} 个账户。": "{n} accounts on the board.",
+  "上游的翻页没给够 {n} 名，表里只有读到的这些。":
+    "Upstream paging stopped short of {n}; the table has what was read.",
+  "「7 天前」用的是 {day} 存的榜。":
+    "“7 days ago” uses the board stored on {day}.",
+  "看上游给的数量的正负：正的是多头，负的是空头。":
+    "From the sign of upstream's size: positive is long, negative is short.",
+  数量: "Size",
+  "上游给的平均开仓价。下面一行是本站最新的标记价。":
+    "Upstream's average entry price. The line below is the site's latest mark price.",
+  "名义价值（本站算）": "Notional (site calc.)",
+  "数量 × 本站最新的标记价，美元，是本站算的，不是上游给的。本站不认识这个品种时是「—」。":
+    "Size × the site's latest mark price, in dollars, computed by the site rather than given by upstream. “—” when the site does not know the instrument.",
+  "上游给的未实现盈亏，美元。": "Upstream's unrealized P&L, in dollars.",
+  权益回报: "Return on equity",
+  "上游给的这个仓位的权益回报率（return on equity）。":
+    "Upstream's return on equity for this position.",
+  "永续钱包 {addr}": "Perps wallet {addr}",
+  "当前仓位和权益是打开这一页时向 Polymarket 永续读的公开持仓，本站缓存 5 分钟；全站每分钟最多读 30 次，用完了要等下一分钟。":
+    "Current positions and equity are the public portfolio read from Polymarket perpetuals when this page opens, cached for 5 minutes; the whole site reads at most 30 a minute, and once those are used the next minute has to come.",
+  "上游的公开持仓没有杠杆和清算价，所以这里没有这两列。名义价值是本站用最新的标记价乘数量算的。":
+    "The public portfolio carries no leverage or liquidation price, so neither column is here. Notional is size × the site's latest mark price.",
+  "开平仓是本站从大户仓位榜相邻两轮里比出来的，只有这个地址进过某个品种的前 1,000 仓才会有；名次来自本站每天存的周盈亏榜前 500 名。这一页不发告警、不进战绩。":
+    "Opens and closes are what the site found comparing consecutive rounds of the whale positions board, so they exist only if this address was in an instrument's top 1,000; ranks come from the weekly P&L board's top 500 the site stores daily. This page sends no alerts and is not in the track record.",
+  这个地址在预测盘的钱包页: "This address's prediction-market wallet page",
+  "全站这一分钟读上游持仓的次数用完了（每分钟 30 次），{n} 秒后再试。下面是本站已有的记录。":
+    "The site has used this minute's upstream portfolio reads (30 a minute); try again in {n} seconds. Below is what the site already has.",
+  "上游正在限流，本站先停一会儿，{n} 秒后再试。下面是本站已有的记录。":
+    "Upstream is rate-limiting, so the site is pausing; try again in {n} seconds. Below is what the site already has.",
+  "这次没读到上游的持仓。下面是本站已有的记录。":
+    "This read of the upstream portfolio failed. Below is what the site already has.",
+  权益: "Equity",
+  "读于 {ago}": "Read {ago}",
+  当前仓位: "Current positions",
+  "名义价值 {v}": "Notional {v}",
+  周盈亏榜名次: "Weekly P&L rank",
+  "周盈亏 {v}": "Weekly P&L {v}",
+  "{day} 不在前 500 名": "Not in the top 500 on {day}",
+  本站还没存过周盈亏榜: "No weekly board stored yet",
+  "近 60 天名次": "Rank, last 60 days",
+  "这个地址近 60 天在周盈亏榜上的名次，往上是名次变好":
+    "This address's weekly P&L rank over the last 60 days; up means a better rank",
+  "{n} 天上榜，最好 #{best}": "On the board {n} days, best #{best}",
+  "近 60 天没进过前 500 名": "Not in the top 500 in the last 60 days",
+  "这次没读到上游的持仓。": "This read of the upstream portfolio failed.",
+  "这个地址现在没有永续仓位。":
+    "This address holds no perpetual positions now.",
+  "持仓读于 {ago}（本站缓存 5 分钟）。":
+    "Positions read {ago} (cached 5 minutes).",
+  "持仓刚刚读的。": "Positions read just now.",
+  "上游的公开持仓没有杠杆和清算价。":
+    "The public portfolio carries no leverage or liquidation price.",
+  "本站记下的开平仓（近 90 天）":
+    "Opens and closes the site recorded (90 days)",
+  "数量是净合约数，多头记正、空头记负；价格是认出事件那一轮的标记价。最多列最近 100 条。":
+    "Size is net contracts, long positive and short negative; price is the mark price of the round the event was found in. At most the latest 100.",
+  "近 90 天本站没认出这个地址的开平仓：只有进过某个品种前 1,000 仓的地址才有。":
+    "No opens or closes recorded for this address in 90 days: only addresses that were in an instrument's top 1,000 have them.",
+  "这个地址在 Polymarket 永续上也有记录：":
+    "This address also shows up on Polymarket perpetuals:",
+  看它的永续钱包页: "see its perps wallet page",
+  "（地址一样不等于是同一个人）。":
+    " (the same address is not proof of the same person).",
 };

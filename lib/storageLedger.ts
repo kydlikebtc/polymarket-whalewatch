@@ -4,6 +4,7 @@ import {
   PERPS_1H_KEEP_DAYS,
   PERPS_1M_KEEP_DAYS,
   PERPS_EVENTS_KEEP_DAYS,
+  PERPS_BOARD_KEEP_DAYS,
   PERPS_FALSE_CHECKS_KEEP_DAYS,
 } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
@@ -315,6 +316,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: PERPS_FALSE_CHECKS_KEEP_DAYS,
     archive: false,
     what: "关口 P2 抽中的永续平仓事件和 10 分钟后重读账户的结果（T30），读数只看 7 天",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_leaderboard_day",
+    column: "day",
+    unit: "day",
+    keepDays: PERPS_BOARD_KEEP_DAYS,
+    archive: false,
+    what: "永续周盈亏榜每天前 500 名（T32），画钱包页的名次变化",
     prunedBy: "永续采集（每小时清一次）",
   },
   {

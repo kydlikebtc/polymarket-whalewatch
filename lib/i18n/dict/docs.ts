@@ -1389,4 +1389,21 @@ export const DICT_DOCS: Record<string, string> = {
     "To share, just send the page's address; chat apps and X show the recap image.",
   "赚得和亏得最多的名单都是下限：只来自大赢家榜和每个市场前 10 名的清零记录。钱包只显示地址和公开昵称。":
     "The winner and loser lists are lower bounds, drawn only from the big-winner boards and each market's top 10 wiped-out holders. Wallets show only their address and public name.",
+  // -------- 永续排行榜和永续钱包页(/perps/leaderboard,2026-12-18,Y10 T32)。页面上的字在 perps 分片。
+  "永续上谁赚得最多？某个地址现在拿着什么永续仓位？":
+    "Who makes the most on Polymarket perpetuals? What perpetual positions does an address hold right now?",
+  "Polymarket 永续的官方排行榜，和任意地址的永续钱包页：当前仓位、权益、开平仓和名次变化。":
+    "The official Polymarket perpetuals leaderboard, and a perps wallet page for any address: current positions, equity, opens and closes, and rank over time.",
+  "排行榜：日、周、月、全部 × 盈亏、回报率、成交、账户价值，各取前 100 名。":
+    "Leaderboard: day, week, month, all time × P&L, return, volume, account value, top 100 each.",
+  "永续钱包页：权益和当前仓位、本站记下的近 90 天开平仓、周盈亏榜名次和近 60 天走势。":
+    "Perps wallet page: equity and current positions, the opens and closes the site recorded over 90 days, and the weekly P&L rank with its 60-day trend.",
+  "选窗口和排序，看谁排在前面；周榜按盈亏排时看「7 天前」一列，找名次升得快的。":
+    "Pick a window and sort to see who leads; on the weekly board by P&L, use the “7 days ago” column to spot fast climbers.",
+  "点地址进钱包页，看它现在拿着什么、最近开了什么平了什么。":
+    "Click an address for its wallet page: what it holds now and what it recently opened and closed.",
+  "钱包页的持仓全站每分钟最多读 30 次，用完了等一分钟再点「再试一次」；本站已有的开平仓和名次不受影响。":
+    "Wallet positions are read at most 30 times a minute site-wide; when those are used, wait a minute and press “Try again”. The site's recorded opens, closes and ranks still show.",
+  "上游的公开持仓没有杠杆和清算价；名义价值是本站用最新标记价算的。地址一样不等于是同一个人。":
+    "The public portfolio has no leverage or liquidation price; notional is computed by the site from the latest mark price. The same address is not proof of the same person.",
 };

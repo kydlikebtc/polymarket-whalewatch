@@ -61,6 +61,7 @@ export const NAV: NavEntry[] = [
       { href: "/perps/funding", label: "资金费率看板" },
       { href: "/perps/whales", label: "永续大户仓位" },
       { href: "/perps/flow", label: "永续大户开平仓流" },
+      { href: "/perps/leaderboard", label: "永续排行榜" },
     ],
   },
   {

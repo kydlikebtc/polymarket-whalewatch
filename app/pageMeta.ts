@@ -105,6 +105,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "The largest Polymarket perpetual positions across every instrument: account, side, leverage, entry, notional and unrealized P&L, filterable by instrument, side and leverage, with the last 24 hours of opens, adds, trims, closes and flips (research readings, not advice). 永续合约最大的仓位和 24 小时开平仓。",
   },
+  "/perps/leaderboard": {
+    title: "Polymarket perpetuals leaderboard — 永续排行榜",
+    description:
+      "The official Polymarket perpetuals leaderboard by day, week, month or all time, ranked by P&L, return, volume or account value, top 100, with each account's perpetuals wallet page and the weekly rank 7 days ago (research readings, not advice). 永续合约官方排行榜和每个账户的永续钱包页。",
+  },
   "/perps/flow": {
     title: "Polymarket perpetuals whale flow — 永续大户开平仓流",
     description:

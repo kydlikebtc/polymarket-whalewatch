@@ -4479,6 +4479,19 @@ const perpsLoopProbe: Probe = {
       c.info(`leaderboard(week, pnl):${lb.rows.length} 行,total=${lb.total};第一行 ${JSON.stringify(lb.rows[0] ?? null)}`);
       const rawLb = await getPerpsJson(perpsApiUrl("leaderboard", { window: "week", sort_by: "pnl" }), fetcher);
       c.info(`leaderboard 外层:${shape(rawLb)}`);
+      // T32 用到的翻页和另外三种排序(按文档写,容器里没实测):第二页的名次、每种排序第一行。
+      await new Promise((r) => setTimeout(r, 300));
+      const lb2 = await fetchPerpsLeaderboard("week", "pnl", { fetcher }, { offset: 25 });
+      c.info(`leaderboard(week, pnl, offset=25):${lb2.rows.length} 行,名次 ${lb2.rows.slice(0, 5).map((r) => r.rank).join(",")};第一页前 5 名 ${lb.rows.slice(0, 5).map((r) => r.rank).join(",")}`);
+      for (const sortBy of ["roi", "notional", "account_value"] as const) {
+        await new Promise((r) => setTimeout(r, 300));
+        try {
+          const x = await fetchPerpsLeaderboard("month", sortBy, { fetcher });
+          c.info(`leaderboard(month, ${sortBy}):${x.rows.length} 行;第一行 ${JSON.stringify(x.rows[0] ?? null)}`);
+        } catch (e) {
+          c.warn("perps_leaderboard_sort", `leaderboard sort_by=${sortBy} 答不上来:${errorMessage(e)}`);
+        }
+      }
     } catch (e) {
       c.warn("perps_leaderboard", `leaderboard 答不上来:${errorMessage(e)}`);
     }
