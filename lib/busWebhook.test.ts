@@ -9,6 +9,7 @@ import {
   BusEventV1Schema,
   runBusWebhookCycle,
 } from "./busWebhook";
+import { savePartner } from "./partners";
 import { getBusSignals } from "./signalBus";
 
 const NOW = 1_790_000_000;
@@ -556,5 +557,70 @@ describe("runBusWebhookCycle · 合单事件(order)", () => {
     const { r, bodies } = await run(db);
     expect(r.sent).toBe(1);
     expect(bodies[0].bus.sourceType).toBe("large");
+  });
+});
+
+describe("合作方(T25):links 只进发给它自己的载荷", () => {
+  it("挂了合作方的 key 多一个 links.trade(带它的参数);没挂的载荷逐字节和 buildBusEvent 一样", async () => {
+    const db = openDb(":memory:");
+    const plainKey = seedKey(db);
+    const partnerKey = issueApiKey(
+      db,
+      {
+        label: "合作方",
+        tier: "realtime",
+        ownerUserId: ensureDevUser(db, "partner-owner", NOW).id,
+      },
+      NOW - 100,
+    ).id;
+    const ok = savePartner(
+      db,
+      {
+        keyId: partnerKey,
+        name: "Bot A",
+        link: "https://polymarket.com/?via=bot-a",
+      },
+      NOW - 100,
+    );
+    expect(ok.ok).toBe(true);
+    for (const [keyId, url] of [
+      [plainKey, "https://plain/h"],
+      [partnerKey, "https://partner/h"],
+    ] as const) {
+      registerWebhook(
+        db,
+        { apiKeyId: keyId, url, secret: "s".repeat(16), busTypes: ["large"] },
+        NOW - 500,
+      );
+    }
+    insertBus(db, {
+      payload: { usd: 120000, side: "BUY", eventSlug: "fed-january" },
+    });
+    insertBus(db, { payload: { usd: 90000, side: "BUY" } }); // 没有事件 slug
+    const bodies = new Map<string, string[]>();
+    const fetchFn = (async (url: unknown, init?: RequestInit) => {
+      const list = bodies.get(String(url)) ?? [];
+      list.push(String(init?.body));
+      bodies.set(String(url), list);
+      return new Response("", { status: 200 });
+    }) as typeof fetch;
+    await runBusWebhookCycle(db, { nowSec: NOW, fetchFn });
+
+    const rows = getBusSignals(db, { nowSec: NOW, windowSec: 3600 }).reverse();
+    expect(bodies.get("https://plain/h")).toEqual(
+      rows.map((r) => JSON.stringify(buildBusEvent(r))),
+    );
+    const partner = bodies
+      .get("https://partner/h")!
+      .map((b) => BusEventV1Schema.parse(JSON.parse(b)));
+    expect(partner.map((e) => e.links)).toEqual([
+      { trade: "https://polymarket.com/event/fed-january?via=bot-a" },
+      { trade: null },
+    ]);
+    // 除了 links,和别人收到的是同一份。
+    const { links: _drop, ...rest } = JSON.parse(
+      bodies.get("https://partner/h")![0],
+    );
+    expect(JSON.stringify(rest)).toBe(bodies.get("https://plain/h")![0]);
   });
 });

@@ -4,6 +4,7 @@ import { initializeIdentitySchema } from "./identitySchema";
 import { initializeDiscordSchema } from "./discordSchema";
 import { initializeBillingSchema } from "./billingSchema";
 import { initializeApiPlanSchema } from "./apiPlanSchema";
+import { initializePartnerSchema } from "./partnersSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeWebPushSchema } from "./webPush";
 import { initializeSwitchLogSchema } from "./switchLog";
@@ -1424,6 +1425,8 @@ export function openDb(path = "data.sqlite") {
   // API 套餐和计量(Y30 / T21,lib/apiPlanStore.ts、lib/apiUsage.ts):api_keys.api_plan、商品类别、
   // API 授予、每天的调用数(400 天)。要在 billing 表之后。
   initializeApiPlanSchema(db);
+  // 合作方(Y32 / T25,lib/partners.ts):一把 key 一个,存它自己的下单链接参数。永久,行数很少。
+  initializePartnerSchema(db);
   initializeNotificationsSchema(db);
   // 浏览器推送的订阅(下一轮脑暴 W14,lib/webPush.ts)。
   initializeWebPushSchema(db);

@@ -87,6 +87,17 @@ export function marketUrl(eventSlug: string): string {
   );
 }
 
+/**
+ * 合作方（T25）：用给定的一组参数拼市场（事件）页链接，不读进程里的全局值。合作方的参数只进发给它
+ * 自己的载荷和它自己的小组件，不影响本站别处的链接。参数再清洗一遍，坏值不会进链接。
+ */
+export function marketUrlWith(eventSlug: string, pairs: unknown): string {
+  return withQuery(
+    `${POLYMARKET_SITE}/event/${encodeURIComponent(eventSlug)}`,
+    cleanPairs(pairs),
+  );
+}
+
 /** 个人主页：https://polymarket.com/profile/<地址>。 */
 export function profileUrl(address: string): string {
   return withQuery(

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { getApiKeyAccessById } from "./apiKeys";
 import { lookupWallets } from "./bigWinners";
 import type {
-  OrderEvent,
+  StreamOrderEvent,
   StreamBacklog,
   StreamBye,
   StreamHello,
@@ -13,6 +13,7 @@ import { toStreamItem } from "./contractViews";
 import { openDb, type DB } from "./db";
 import { evaluateHealth } from "./health";
 import { getEngineStart, getHeartbeats } from "./heartbeat";
+import { partnerLinks, type Partner } from "./partners";
 import {
   ORDER_EVENT_COLUMNS,
   orderEventKey,
@@ -108,6 +109,11 @@ export interface StreamOpen {
   lastEventId: string | null;
   /** 这把 key 的连接上限(有套餐的 key 按套餐,T22);不传 = 全站的每 key 上限。 */
   maxPerKey?: number;
+  /**
+   * 这把 key 的合作方(T25):有就给 item 和 order 加 links(带它自己的下单参数),只发给这条连接;
+   * 没有(包括全部老 key)发的帧和别人共用、逐字节不变。连上时读一次,改了参数重连生效。
+   */
+  partner?: Pick<Partner, "params"> | null;
 }
 
 export interface HubDeps {
@@ -127,6 +133,11 @@ interface Entry {
   seenAt: number;
   match: StreamMatchable;
   frame: Uint8Array;
+  /** 合作方的连接要另编一帧(加 links):事件名、data、id、拼链接用的事件 slug。 */
+  event: "item" | "order";
+  data: StreamItem | StreamOrderEvent;
+  id: string;
+  eventSlug: string | null;
 }
 
 /** 一轮里新读到的东西:鲸鱼动作那六类的一条,或者一个合单事件。 */
@@ -289,7 +300,7 @@ export class WhaleStreamHub {
     this.emptySince = null;
     this.send(sub, RETRY, now);
     this.send(sub, encoder.encode(sseFrame("hello", hello)), now);
-    for (const e of entries) this.send(sub, e.frame, now);
+    for (const e of entries) this.send(sub, this.frameFor(sub, e), now);
     this.send(
       sub,
       encoder.encode(sseFrame("status", this.statusBody(now))),
@@ -329,7 +340,7 @@ export class WhaleStreamHub {
       for (const e of entries) {
         for (const sub of this.subs) {
           if (!sub.closed && streamMatches(e.match, sub.open)) {
-            this.send(sub, e.frame, now);
+            this.send(sub, this.frameFor(sub, e), now);
           }
         }
       }
@@ -564,8 +575,12 @@ export class WhaleStreamHub {
             inSnapshot,
           },
           frame: encoder.encode(
-            sseFrame("order", s.order satisfies OrderEvent, id),
+            sseFrame("order", s.order satisfies StreamOrderEvent, id),
           ),
+          event: "order",
+          data: s.order,
+          id,
+          eventSlug: s.order.market.eventSlug,
         };
       }
       const it = s.item;
@@ -580,6 +595,10 @@ export class WhaleStreamHub {
         seenAt,
         match: { kind: it.kind, usd: it.usd, category, inSnapshot },
         frame: encoder.encode(sseFrame("item", item, id)),
+        event: "item",
+        data: item,
+        id,
+        eventSlug: item.eventSlug,
       };
     });
     // status 的 lastItemAt 只看 item(kind=all 的连接收到的 status 和以前一样)。
@@ -704,6 +723,19 @@ export class WhaleStreamHub {
       // 有套餐的 key:套餐里关了实时流(或降到不含实时流的套餐)也断开。
       (access.apiPlan == null || access.apiPlan.plan.stream) &&
       scopeKey(access.busTypes) === scopeKey(open.busTypes)
+    );
+  }
+
+  /** 发给这条连接的那一帧:合作方另编一帧加 links,别人用共用的那一帧。 */
+  private frameFor(sub: Sub, e: Entry): Uint8Array {
+    const partner = sub.open.partner;
+    if (!partner) return e.frame;
+    return encoder.encode(
+      sseFrame(
+        e.event,
+        { ...e.data, links: partnerLinks(e.eventSlug, partner) },
+        e.id,
+      ),
     );
   }
 

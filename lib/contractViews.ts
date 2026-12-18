@@ -36,6 +36,7 @@ import type {
 } from "./orders/object";
 import type { MoveSummary, MoveTally, MoveView } from "./positionMoves";
 import type { OiHistory } from "./oiHistory";
+import type { PartnerLinks } from "./partners";
 import type { OiTrendSummary } from "./oiTrend";
 import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
@@ -475,6 +476,8 @@ export interface StreamItem {
   cohort: boolean;
   /** 拆单累计:过的是哪一档(美元)。 */
   tierUsd: number | null;
+  /** 只在这把 key 有合作方记录时出现(T25):带合作方自己下单参数的链接。 */
+  links?: PartnerLinks;
 }
 
 export function toStreamItem(

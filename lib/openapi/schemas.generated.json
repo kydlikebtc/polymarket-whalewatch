@@ -535,6 +535,20 @@
         },
         "notice": {
           "type": "string"
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "trade": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "trade"
+          ]
         }
       },
       "required": [
@@ -8485,6 +8499,22 @@
       ],
       "description": "合单列表的口径数字(§25)。"
     },
+    "PartnerLinks": {
+      "type": "object",
+      "properties": {
+        "trade": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "带合作方下单参数的 Polymarket 事件页链接;这件事没有事件 slug 时是 null。"
+        }
+      },
+      "required": [
+        "trade"
+      ],
+      "description": "载荷里给合作方的链接。"
+    },
     "PnlLatest": {
       "type": "object",
       "properties": {
@@ -10898,6 +10928,10 @@
             "null"
           ],
           "description": "拆单累计:过的是哪一档(美元)。"
+        },
+        "links": {
+          "$ref": "#/components/schemas/PartnerLinks",
+          "description": "只在这把 key 有合作方记录时出现(T25):带合作方自己下单参数的链接。"
         }
       },
       "required": [
@@ -10966,6 +11000,116 @@
         "maxConnectionsPerKey"
       ],
       "description": "这条连接的几个上限和节奏。"
+    },
+    "StreamOrderEvent": {
+      "type": "object",
+      "properties": {
+        "rootId": {
+          "type": "number",
+          "description": "这条链的根合单编号（开链那张）；也是 /api/orders/{id} 能查的编号。"
+        },
+        "orderId": {
+          "type": "number",
+          "description": "引起这次事件的那张合单的编号。"
+        },
+        "event": {
+          "$ref": "#/components/schemas/OrderEventKind",
+          "description": "事件的种类。开放集，认不得的值请跳过。"
+        },
+        "seq": {
+          "type": "number",
+          "description": "同一条链上同一种事件的序号（从 0 数起）。"
+        },
+        "at": {
+          "type": "number",
+          "description": "事件写下的时刻（unix 秒）。"
+        },
+        "mode": {
+          "type": "string",
+          "x-extensible-enum": [
+            "live",
+            "shadow"
+          ],
+          "description": "事件写下时合单推送的模式：shadow 只记录、没有推送；live 推送开着。"
+        },
+        "ruleVersion": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "合出这张合单的规则版本（管理页改合单规则时加一）。"
+        },
+        "wallet": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "钱包地址（小写）。"
+        },
+        "side": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "BUY",
+            "SELL"
+          ],
+          "description": "这条链的方向。买入链上的卖出（exit）也写 BUY。"
+        },
+        "market": {
+          "$ref": "#/components/schemas/OrderMarket"
+        },
+        "chain": {
+          "$ref": "#/components/schemas/OrderChainFigures"
+        },
+        "order": {
+          "$ref": "#/components/schemas/OrderFigures"
+        },
+        "knownBefore": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "加码事件：读者此前已知的链累计（美元）；别的事件是 null。"
+        },
+        "tier": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "加码事件：这次到达那一档的门槛金额（美元）；别的事件是 null。"
+        },
+        "flipOf": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "反手事件：原来那条链的 rootId；别的事件是 null。"
+        },
+        "links": {
+          "$ref": "#/components/schemas/PartnerLinks",
+          "description": "只在这把 key 有合作方记录时出现:带合作方自己下单参数的链接。"
+        }
+      },
+      "required": [
+        "rootId",
+        "orderId",
+        "event",
+        "seq",
+        "at",
+        "mode",
+        "ruleVersion",
+        "wallet",
+        "side",
+        "market",
+        "chain",
+        "order",
+        "knownBefore",
+        "tier",
+        "flipOf"
+      ],
+      "description": "实时流 order 事件的 data(§24):合单对象;这把 key 有合作方记录时(T25)多一个 links。"
     },
     "StreamStatus": {
       "type": "object",

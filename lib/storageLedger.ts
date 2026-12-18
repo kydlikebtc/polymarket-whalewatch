@@ -570,6 +570,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     why: "账单记录，和会员授予一样不删；一笔付款一行",
   },
   {
+    table: "partners",
+    what: "合作方（Y32）：哪把 key、名字、它自己的下单链接参数、备注",
+    why: "管理页手填的配置，一个合作方一行，不随时间增长",
+  },
+  {
     table: "switch_log",
     what: "开关改动记录：哪个开关、从什么改成什么、什么时候、谁改的（Y2）",
     why: "开关总表的「上次改动」和事后对账要读；只在有人翻开关时才多一行",

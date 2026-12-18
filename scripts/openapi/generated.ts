@@ -16,6 +16,7 @@ export const DESCRIBED = [
   "lib/marketPretrade.ts",
   "lib/orders/object.ts",
   "lib/walletIntel.ts",
+  "lib/partners.ts",
 ];
 export const GENERATED = "lib/openapi/schemas.generated.json";
 export const API_DOC = "docs/api-access.md";

@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Builder partner kit (合作方, Y32)
+
+A new `partners` table lets the operator attach one partner (a trading bot or terminal) to an API key and store the
+partner's own Polymarket link parameters (its builder or referral code), pasted as a share link and checked by the
+same rules as the site's referral links. The card sits under 推荐链接 on /manage → 下游管线 → 管线总览. Webhook bus
+events and live-stream `item`/`order` events sent to that key gain `links.trade`, the event page with the partner's
+parameters (`null` when there is no event slug); keys without a partner receive byte-identical payloads, and the
+site's own links never change. New widget `/embed/smart-money/{conditionId}`: the market's smart-money split and
+its last five large trades in 7 days, a "Trade on Polymarket" button and a "Data from WhaleWatch" credit;
+`?partner=<id>` puts the partner's parameters on the button, and an unknown id falls back to the site's own without
+an error. Zero upstream calls. In the OpenAPI document the stream's `order` event now points at `StreamOrderEvent`
+(the order object plus the optional `links`).
+
 ### 2026-12-17 — Batch wallet intel (批量钱包情报, Y31)
 
 New `POST /api/wallets/intel` (API reference §27): up to 100 addresses per call, deduplicated in lower case. Each
