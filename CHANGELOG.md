@@ -38,6 +38,13 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — US-site probe: slug prefixes seen on the live gateway (Y-series follow-up)
+
+A web-fetch read of `gateway.polymarket.us/v1/events` on 2026-12-18 showed older sports events with a product prefix
+(`aec-nfl-phi-gb-2025-11-10`, where the international site has `nfl-phi-gb-2025-11-10`). The `us-gateway` probe now also
+tries each slug without an `aec-` / `tec-` prefix before matching; a hit still needs the title and date to agree. The probe
+remains PR-only and the site still does not use this source.
+
 ### 2026-12-18 — Perps fixes after reading the live API (Y-series follow-up)
 
 The perps routes that phase 4 wrote from the documentation alone (`info/instruments`, `info/statistics`,

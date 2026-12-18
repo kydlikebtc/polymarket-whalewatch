@@ -61,12 +61,22 @@ describe("美国站网关读法", () => {
 });
 
 describe("按 slug 配对", () => {
-  it("候选 slug：原样，再去掉日期后的短尾巴", () => {
+  it("候选 slug：原样，去掉日期后的短尾巴，再去掉产品代号前缀", () => {
     expect(slugCandidates("tec-mls-winner-2026-11-07-vwh")).toEqual([
       "tec-mls-winner-2026-11-07-vwh",
       "tec-mls-winner-2026-11-07",
+      "mls-winner-2026-11-07-vwh",
+      "mls-winner-2026-11-07",
     ]);
     expect(slugCandidates("Fed-Jan")).toEqual(["fed-jan"]);
+    // 12-18 实读：旧体育事件带产品代号前缀，国际站同一场没有。
+    expect(slugCandidates("aec-nfl-phi-gb-2025-11-10")).toEqual([
+      "aec-nfl-phi-gb-2025-11-10",
+      "nfl-phi-gb-2025-11-10",
+    ]);
+    expect(slugCandidates("mls-winner-2026-11-07")).toEqual([
+      "mls-winner-2026-11-07",
+    ]);
   });
 
   it("标题重合度", () => {
