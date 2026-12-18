@@ -137,6 +137,11 @@ export interface SnapshotRow {
    * 拿着仓位每小时按中间价抽一次市值、按年化发奖励。null / 没有 = 这一行看不出来。
    */
   holdingRewards?: boolean | null;
+  /**
+   * gamma 自己的数字 id(行的 `id`)。market_latest.market_id 是本站字典(series_market)的 id,两者
+   * 不是一回事:按 gamma id 对市场的地方(结算说明)要用这一列。认不出是 null。
+   */
+  gammaId?: number | null;
 }
 
 const text = (v: unknown): string | null =>
@@ -263,7 +268,19 @@ export function parseSnapshotRow(row: GammaRow): SnapshotRow | null {
       typeof row.holdingRewardsEnabled === "boolean"
         ? row.holdingRewardsEnabled
         : null,
+    gammaId: gammaIdOf(row.id),
   };
+}
+
+/** gamma 的 id:正整数,数字或数字串都认;别的是 null。 */
+export function gammaIdOf(v: unknown): number | null {
+  const n =
+    typeof v === "number"
+      ? v
+      : typeof v === "string" && /^\d{1,15}$/.test(v.trim())
+        ? Number(v.trim())
+        : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
 /** 0–1 的价格 → 万分之一的整数;null 原样。 */
@@ -466,6 +483,7 @@ const LATEST_COLUMNS = [
   "token0",
   "token1",
   "holding_rewards",
+  "gamma_id",
 ] as const;
 
 // 分类只在这一轮知道的时候才盖掉旧值:分类缓存还没有这个事件时,上一轮(或补查)写下
@@ -672,6 +690,7 @@ export async function runMarketSweep(
         r.token0,
         r.token1,
         r.holdingRewards == null ? null : flag(r.holdingRewards),
+        r.gammaId ?? null,
       );
     }
   });

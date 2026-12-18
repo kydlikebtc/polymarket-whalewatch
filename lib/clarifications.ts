@@ -12,7 +12,8 @@ import { fetchGammaPage, GAMMA_API, gammaQuery } from "./gammaClient";
 //
 // 引擎每 10 分钟读一轮最新的说明(不过滤,按 id 从新到旧,一页 100 条,最多 5 页,碰到
 // 已经存过的那一页就停),存进 market_clarifications,一条说明一行:
-//   - 市场 id(gamma 的数字 id)对到 condition id:先看行情快照的 market_latest.market_id;
+//   - 市场 id(gamma 的数字 id)对到 condition id:先看行情快照的 market_latest.gamma_id(12-18 之前
+//     误对的是 market_latest.market_id,那是本站字典的 id,两者从来对不上,全靠下面的按 id 问 gamma);
 //     对不上的(不在快照里的小市场),每轮挑最近 7 天里没对上的最多 20 条,按 id 问一次
 //     gamma /markets(开着的、已关的各一次),最多试 3 轮;
 //   - 第一轮(库里一条都没有)只是铺底:读到的全记成 primed,不出事件 —— 那些是以前的说明,
@@ -439,13 +440,14 @@ export async function runClarifyPass(
   }
   if (run.pages > 0) run.lastOkAt = startedAt;
 
-  // 对市场:先本地(行情快照的 market_latest),再按 id 问 gamma。
+  // 对市场:先本地(行情快照的 market_latest.gamma_id;market_id 是本站字典的 id,不能拿来对),再按 id
+  // 问 gamma。
   run.mapped += db
     .prepare(
       `UPDATE market_clarifications
-       SET condition_id = (SELECT lower(l.condition_id) FROM market_latest l WHERE l.market_id = market_clarifications.market_id LIMIT 1)
+       SET condition_id = (SELECT lower(l.condition_id) FROM market_latest l WHERE l.gamma_id = market_clarifications.market_id LIMIT 1)
        WHERE condition_id IS NULL AND market_id IS NOT NULL
-         AND EXISTS (SELECT 1 FROM market_latest l WHERE l.market_id = market_clarifications.market_id)`,
+         AND EXISTS (SELECT 1 FROM market_latest l WHERE l.gamma_id = market_clarifications.market_id)`,
     )
     .run().changes;
   const pending = db

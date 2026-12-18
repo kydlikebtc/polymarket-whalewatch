@@ -38,6 +38,14 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Clarifications matched to markets by gamma's id
+
+The clarifications loop (W3, 12-11) first tried to match each note's gamma market id against
+`market_latest.market_id`, but that column holds the site's own dictionary id (`series_market.id`), not gamma's.
+The two ranges never overlapped, so the local step matched nothing and every note waited for the by-id gamma lookup
+(20 a round); had the dictionary ever grown into gamma's range, a note could have been attached to the wrong market.
+The market snapshot now stores gamma's id in a new `market_latest.gamma_id` column and the local step matches on it.
+
 ### 2026-12-18 — Perps: opening soon, biggest wins, funding history (Z2)
 
 Polymarket lists some perpetuals a few hours before they open (`opens_at` on `info/instruments`, since 12-15; orders
