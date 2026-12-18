@@ -216,6 +216,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/perps/flow",
       },
       {
+        want: "永续上谁赚得最多？某个地址现在拿着什么永续仓位？",
+        label: "永续排行榜",
+        href: "/perps/leaderboard",
+      },
+      {
         want: "同一件事在 Kalshi 上是什么价？两边差多少？",
         label: "跨平台价差",
         href: "/compare",
@@ -918,6 +923,30 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "监控规则与通知", href: "/me?tab=monitoring" },
     ],
     guideId: "perps-flow",
+  },
+  {
+    id: "perps-leaderboard",
+    group: "money",
+    title: "永续排行榜",
+    href: "/perps/leaderboard",
+    lead: "Polymarket 永续的官方排行榜，和任意地址的永续钱包页：当前仓位、权益、开平仓和名次变化。",
+    what: [
+      "排行榜：日、周、月、全部 × 盈亏、回报率、成交、账户价值，各取前 100 名。",
+      "永续钱包页：权益和当前仓位、本站记下的近 90 天开平仓、周盈亏榜名次和近 60 天走势。",
+    ],
+    steps: [
+      "选窗口和排序，看谁排在前面；周榜按盈亏排时看「7 天前」一列，找名次升得快的。",
+      "点地址进钱包页，看它现在拿着什么、最近开了什么平了什么。",
+    ],
+    tips: [
+      "钱包页的持仓全站每分钟最多读 30 次，用完了等一分钟再点「再试一次」；本站已有的开平仓和名次不受影响。",
+      "上游的公开持仓没有杠杆和清算价；名义价值是本站用最新标记价算的。地址一样不等于是同一个人。",
+    ],
+    links: [
+      { label: "永续大户仓位", href: "/perps/whales" },
+      { label: "永续大户开平仓流", href: "/perps/flow" },
+    ],
+    guideId: "perps-leaderboard",
   },
   {
     id: "scan",

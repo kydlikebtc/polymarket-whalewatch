@@ -2,6 +2,7 @@ import type { DB } from "../db";
 import type {
   PerpsInstrumentInfo,
   PerpsInstrumentStat,
+  PerpsLeaderRow,
   PerpsPosition,
   PerpsStats,
   PerpsTicker,
@@ -28,11 +29,16 @@ import type {
 //   - perps_position_reads：一轮 × 品种一行，这个品种这一轮读全没有（ok）、上游报的仓位总数（total）、
 //     本站存下几行（rows）。和 perps_positions 一样只留最新两轮。开平仓事件只比两轮都读全的品种。
 //   - perps_events：相邻两轮比出来的开仓 / 加仓 / 减仓 / 平仓 / 反手（lib/perps/events.ts），留 90 天。
+//
+// T32（Y10）：perps_leaderboard_day（建表在 ./boardSchema.ts）每天存周盈亏榜前 500 名，留 400 天。
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
 export const PERPS_FALSE_CHECKS_KEEP_DAYS = 30;
 export const PERPS_EVENTS_KEEP_DAYS = 90;
+export const PERPS_BOARD_KEEP_DAYS = 400;
+/** 每天存周盈亏榜前几名（T32）。 */
+export const PERPS_BOARD_DAY_TOP = 500;
 
 export function initializePerpsSchema(db: DB): void {
   db.exec(`
@@ -339,6 +345,34 @@ export function writeWeekBoardAccounts(
   ).run(day, nowSec, total);
 }
 
+/** 一天的周盈亏榜前 500 名（T32）：整天替换，名次缺的按读到的顺序补。 */
+export function writeLeaderboardDay(
+  db: DB,
+  day: string,
+  rows: readonly PerpsLeaderRow[],
+  nowSec: number,
+): number {
+  const ins = db.prepare(
+    `INSERT OR REPLACE INTO perps_leaderboard_day (day, account, rank, pnl, roi, notional, account_value, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  db.transaction(() => {
+    db.prepare("DELETE FROM perps_leaderboard_day WHERE day = ?").run(day);
+    rows.forEach((r, i) =>
+      ins.run(
+        day,
+        r.account.toLowerCase(),
+        r.rank ?? i + 1,
+        r.pnl,
+        r.roi,
+        r.notional,
+        r.accountValue,
+        nowSec,
+      ),
+    );
+  })();
+  return rows.length;
+}
+
 export function writeStatsDay(
   db: DB,
   day: string,
@@ -354,7 +388,7 @@ export function writeStatsDay(
 export function prunePerps(
   db: DB,
   nowSec: number,
-): { m1: number; h1: number; events: number; checks: number } {
+): { m1: number; h1: number; events: number; checks: number; board: number } {
   const m1 = db
     .prepare("DELETE FROM perps_series_1m WHERE minute < ?")
     .run(nowSec - PERPS_1M_KEEP_DAYS * 86_400).changes;
@@ -373,5 +407,18 @@ export function prunePerps(
   } catch {
     checks = 0;
   }
-  return { m1, h1, events, checks };
+  // 周盈亏榜每天一份（T32）：留 400 天。
+  let board = 0;
+  try {
+    board = db
+      .prepare("DELETE FROM perps_leaderboard_day WHERE day < ?")
+      .run(
+        new Date((nowSec - PERPS_BOARD_KEEP_DAYS * 86_400) * 1000)
+          .toISOString()
+          .slice(0, 10),
+      ).changes;
+  } catch {
+    board = 0;
+  }
+  return { m1, h1, events, checks, board };
 }

@@ -531,13 +531,70 @@ export async function fetchPerpsExchangeStats(
   return parseStats(await getPerpsJson(url, deps.fetcher));
 }
 
+export type PerpsBoardWindow = "day" | "week" | "month" | "all";
+/**
+ * 排行榜的排序。pnl 在运行机上实测过（T6）；roi、notional、account_value 和翻页参数 offset 按文档写，容器里没实测
+ * （金丝雀探针 perps-loop 会各试一次）。
+ */
+export type PerpsBoardSort = "pnl" | "roi" | "notional" | "account_value";
+/** 排行榜一页几行（T6 实测：每页 25）。 */
+export const PERPS_BOARD_PAGE = 25;
+
 export async function fetchPerpsLeaderboard(
-  window: "day" | "week" | "month" | "all" = "week",
-  sortBy: "pnl" | "roi" | "notional" = "pnl",
+  window: PerpsBoardWindow = "week",
+  sortBy: PerpsBoardSort = "pnl",
   deps: PerpsDeps = {},
+  page: { offset?: number } = {},
 ): Promise<PerpsList<PerpsLeaderRow>> {
-  const url = perpsApiUrl("leaderboard", { window, sort_by: sortBy });
+  const url = perpsApiUrl("leaderboard", {
+    window,
+    sort_by: sortBy,
+    offset: page.offset ? page.offset : null,
+  });
   return parseList(await getPerpsJson(url, deps.fetcher), parseLeaderRow);
+}
+
+export interface PerpsBoardRead {
+  rows: PerpsLeaderRow[];
+  total: number | null;
+  pages: number;
+  /** 想要的行数没读够（上游给的 total 更多，但翻页停了）。 */
+  short: boolean;
+}
+
+/**
+ * 排行榜读前 want 行：按 offset 翻页（每页 25），一页不满、读够、到 total、或者一页里没有新账户（上游不认 offset、
+ * 每次都给第一页）就停。同一个账户只算一次。
+ */
+export async function fetchPerpsLeaderboardTop(
+  window: PerpsBoardWindow,
+  sortBy: PerpsBoardSort,
+  want: number,
+  deps: PerpsDeps = {},
+): Promise<PerpsBoardRead> {
+  const seen = new Set<string>();
+  const rows: PerpsLeaderRow[] = [];
+  let total: number | null = null;
+  let pages = 0;
+  const maxPages = Math.ceil(want / PERPS_BOARD_PAGE) + 2;
+  for (let offset = 0; rows.length < want && pages < maxPages; ) {
+    const page = await fetchPerpsLeaderboard(window, sortBy, deps, { offset });
+    pages++;
+    total = page.total ?? total;
+    let fresh = 0;
+    for (const r of page.rows) {
+      if (seen.has(r.account)) continue;
+      seen.add(r.account);
+      rows.push(r);
+      fresh++;
+    }
+    if (fresh === 0 || page.rawRows < PERPS_BOARD_PAGE) break;
+    if (total != null && rows.length >= total) break;
+    offset += page.rawRows;
+  }
+  const got = rows.slice(0, want);
+  const short = got.length < want && (total == null || got.length < total);
+  return { rows: got, total, pages, short };
 }
 
 // ---------------------------------------------------------------- 账户持仓（T30 / T32）

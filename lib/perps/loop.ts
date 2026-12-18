@@ -3,7 +3,7 @@ import {
   defaultPerpsFetcher,
   fetchPerpsExchangeStats,
   fetchPerpsInstruments,
-  fetchPerpsLeaderboard,
+  fetchPerpsLeaderboardTop,
   fetchPerpsPortfolio,
   fetchPerpsPositionsAll,
   fetchPerpsStatistics,
@@ -22,7 +22,9 @@ import {
   writePositionsRound,
   writeStatsDay,
   writeTickers,
+  writeLeaderboardDay,
   writeWeekBoardAccounts,
+  PERPS_BOARD_DAY_TOP,
 } from "./store";
 import { detectPerpsEvents } from "./events";
 
@@ -156,6 +158,17 @@ export function spacedFetcher(
   };
 }
 
+const SHARED_GATE = Symbol.for("whalewatch.perpsGatedFetcher");
+
+/**
+ * 进程里共用的那一个闸门（T32）：采集循环、误报核对和网页上按需读的钱包页、排行榜都排在这一队里，两次请求至少隔
+ * PERPS_GAP_MS。网页和引擎在同一个进程时，上游看到的就是一个客户端。
+ */
+export function perpsGatedFetcher(): PerpsFetcher {
+  const g = globalThis as unknown as Record<symbol, PerpsFetcher | undefined>;
+  return (g[SHARED_GATE] ??= spacedFetcher(defaultPerpsFetcher, PERPS_GAP_MS));
+}
+
 export interface PerpsCollectorDeps {
   fetcher?: PerpsFetcher;
   gapMs?: number;
@@ -173,11 +186,14 @@ export class PerpsCollector {
     deps: PerpsCollectorDeps = {},
   ) {
     this.clockMs = deps.clockMs ?? Date.now;
-    this.fetcher = spacedFetcher(
-      deps.fetcher ?? defaultPerpsFetcher,
-      deps.gapMs ?? PERPS_GAP_MS,
-      this.clockMs,
-    );
+    this.fetcher =
+      deps.fetcher || deps.gapMs != null || deps.clockMs
+        ? spacedFetcher(
+            deps.fetcher ?? defaultPerpsFetcher,
+            deps.gapMs ?? PERPS_GAP_MS,
+            this.clockMs,
+          )
+        : perpsGatedFetcher();
   }
 
   private nowSec() {
@@ -275,10 +291,16 @@ export class PerpsCollector {
     }
     if (run.boardDay !== today && run.nextAllowedAt <= now) {
       try {
-        const b = await fetchPerpsLeaderboard("week", "pnl", {
-          fetcher: this.fetcher,
-        });
+        // T32：周盈亏榜前 500 名（20 页，过同一个 250 毫秒闸门），整天存进 perps_leaderboard_day；total 照旧写进
+        // perps_stats_day。翻页中途失败就整天不写，下一分钟重来。
+        const b = await fetchPerpsLeaderboardTop(
+          "week",
+          "pnl",
+          PERPS_BOARD_DAY_TOP,
+          { fetcher: this.fetcher },
+        );
         writeWeekBoardAccounts(db, today, b.total, now);
+        if (b.rows.length > 0) writeLeaderboardDay(db, today, b.rows, now);
         run.boardDay = today;
       } catch (e) {
         this.fail(run, e, now);

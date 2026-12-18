@@ -8,6 +8,8 @@ import {
   type WalletSeoSummary,
 } from "../../../lib/seo";
 import { usdCompact } from "../../../lib/xComposer";
+import { perpsKnowsAddress } from "../../../lib/perps/wallet";
+import { PerpsWalletLink } from "./PerpsWalletLink";
 import WalletDossierClient from "./WalletDossierClient";
 
 // 服务端 SEO 层(设计文档 2026-08-17-seo-geo-design.md):generateMetadata +
@@ -31,6 +33,16 @@ function signedUsd(n: number): string {
 function summarize(address: string): WalletSeoSummary {
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   return buildWalletSeoSummary(db, address, Math.floor(Date.now() / 1000));
+}
+
+/** 永续那边见过这个地址没有（T32，只读本地）。 */
+function knownOnPerps(address: string): boolean {
+  const db = openDb(process.env.DASH_DB ?? "data.sqlite");
+  try {
+    return perpsKnowsAddress(db, address);
+  } finally {
+    db.close();
+  }
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -98,6 +110,7 @@ export default async function Page({ params }: Props) {
     <>
       <script type="application/ld+json">{breadcrumb}</script>
       <WalletDossierClient />
+      {knownOnPerps(s.address) ? <PerpsWalletLink address={s.address} /> : null}
       {s.hasData ? (
         // 已结算快照(服务端本地数据)—— 卡内：标题条 → 内容 → 灰色说明条，
         // 与档案页其余卡片同一语法。

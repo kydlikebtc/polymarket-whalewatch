@@ -33,6 +33,7 @@ import {
 } from "../../ui";
 import { buildQueryString, replaceUrlQuery } from "../../urlQuery";
 import { LiqCaveats } from "../LiqCaveats";
+import { PerpsAddr } from "../PerpsAddr";
 import { perpsPriceText } from "../perpsView";
 import {
   contractsText,
@@ -150,7 +151,7 @@ export default function PerpsWhalesPage() {
         sortValue: (r) => r.account,
         render: (r) => (
           <span className="cell-stack cell-stack--start" title={r.account}>
-            <span className="mono">{shortAddr(r.account)}</span>
+            <PerpsAddr account={r.account} />
             {r.rank != null ? (
               <span className="cell-sub">
                 {t("上游榜第 {n}", { n: r.rank })}
@@ -279,8 +280,8 @@ export default function PerpsWhalesPage() {
       <td>
         <Link href={`/perps/${encodeURIComponent(e.slug)}`}>{e.display}</Link>
       </td>
-      <td className="mono" title={e.account}>
-        {shortAddr(e.account)}
+      <td>
+        <PerpsAddr account={e.account} />
       </td>
       <td>
         <Tag

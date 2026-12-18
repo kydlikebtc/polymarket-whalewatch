@@ -8081,3 +8081,15 @@ button.heat__group-head:focus-visible {
   margin: 0;
   padding-left: 1.2em;
 }
+
+/* 永续排行榜（T32）：窗口和排序两排按钮。 */
+.pl-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-4);
+}
+/* 永续钱包页：开平仓面板和上面的仓位表隔开。 */
+.pwl-events {
+  margin-top: var(--s-5);
+}

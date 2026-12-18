@@ -45,6 +45,7 @@ import {
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { LiqCaveats } from "./LiqCaveats";
+import { PerpsAddr } from "./PerpsAddr";
 import {
   fundingAnnualText,
   fundingRateText,
@@ -56,7 +57,6 @@ import {
 // 最近一轮大户仓位前 20。第一屏由服务端读好传进来（./[symbol]/page.tsx），换时间范围时拉
 // /api/perps/instrument/<symbol>?range=。清算地图（估算清算价的分布和离清算价最近的大仓位）是 T31 加的。
 
-const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const DEFAULT_SORT: SortState = { key: "notional", dir: "desc" };
 const LIQ_SEG_CLASSES = [
   "liq-seg liq-seg--long",
@@ -187,7 +187,7 @@ export function PerpsInstrumentPage({
         sortValue: (p) => p.account,
         render: (p) => (
           <span className="cell-stack cell-stack--start" title={p.account}>
-            <span className="mono">{shortAddr(p.account)}</span>
+            <PerpsAddr account={p.account} />
             {p.rank != null ? (
               <span className="cell-sub">
                 {t("上游榜第 {n}", { n: p.rank })}
@@ -275,11 +275,7 @@ export function PerpsInstrumentPage({
         card: "head",
         firstDir: "asc",
         sortValue: (p) => p.account,
-        render: (p) => (
-          <span className="mono" title={p.account}>
-            {shortAddr(p.account)}
-          </span>
-        ),
+        render: (p) => <PerpsAddr account={p.account} />,
       },
       {
         key: "side",

@@ -38,6 +38,24 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perpetuals leaderboard and wallet pages (永续排行榜、永续钱包页, Y10)
+
+New page `/perps/leaderboard` (nav 资金 → 永续排行榜): the official Polymarket perpetuals leaderboard for day, week,
+month and all time, ranked by P&L, return, volume or account value, top 100 each (four pages of 25), read on demand and
+cached 10 minutes per window and sort; a failed read shows the last copy, marked. The weekly board ranked by P&L adds
+the rank 7 days ago from a new daily copy: the collector now reads the weekly P&L board's top 500 (20 pages through
+the same 250 ms gate) once a day into `perps_leaderboard_day` (kept 400 days), alongside the total it already stored.
+New page `/perps/wallet/<address>` for any 0x address (others 404, the API answers 400): equity and current positions
+read on demand from `info/portfolio`, cached 5 minutes and charged to the shared 30-a-minute budget the P2 check also
+uses; past the budget, or while upstream is rate-limiting, the API answers 429 with `Retry-After` and the page still
+shows the site's own records — the address's opens and closes over 90 days and its weekly rank over 60 days. The public
+portfolio has no leverage or liquidation price, so neither column exists; notional is size × the site's latest mark,
+labelled as the site's own figure. Addresses on the perps whale pages link to the wallet page, and the perps and
+prediction-market wallet pages link to each other when the other side knows the address. Web reads and the collector
+now share one request gate per process. The sort values other than P&L and the `offset` paging follow the docs and are
+untested from here; the perps canary probe now tries each once. Page APIs `/api/perps/leaderboard` and
+`/api/perps/wallet/<address>` stay out of the contract doc, OpenAPI and MCP.
+
 ### 2026-12-18 — Perpetuals liquidation map (清算地图, Y9)
 
 Each instrument page (`/perps/<symbol>`) gains a liquidation map: every whale position of the latest round gets an
