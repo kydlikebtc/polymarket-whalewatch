@@ -1598,6 +1598,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
       "价格页是五个套餐（Free、Hobby、Pro、Business、Enterprise）的每分钟次数、历史深度、实时与否、实时流、Webhook、钱包情报和能否商用。",
       "更新日志是接口文档里的变更记录，新的在前；条款页现在是草稿。",
       "「从 Nansen 迁移」把 Nansen 下线的 12 个预测市场接口逐个列出来，旁边是本站最接近的接口和它给的是什么；没有等价的写「没有」。",
+      "试用台把接口描述里的每个端点做成一张表单：填参数、填 key（只在这个标签页的内存里，刷新就没了），点发送看状态码、耗时、响应头和 JSON；下面跟着生成同一个请求的 curl、TypeScript 和 Python 写法，代码里的 key 写成环境变量 WHALEWATCH_API_KEY。",
     ],
     steps: [
       "在价格页挑套餐：有购买按钮的点进去下单，付款到账后套餐挂到你账号下所有的 key 上；Business 和 Enterprise 请联系我们。",
@@ -1607,6 +1608,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
     tips: [
       "已有的会员 key 不受影响，没有总限速。",
       "「领免费 key」开放以后，一个账号能领一把 Free 套餐的 key：信号晚 30 分钟，每分钟 30 次。",
+      "试用台发出去的请求和你自己的程序发的一样：计进这把 key 的每分钟次数和用量，被限速一样回 429。",
     ],
     guideId: "developers",
   },

@@ -6962,6 +6962,129 @@ button.heat__group-head:focus-visible {
   font-weight: 700;
   margin-bottom: var(--s-1);
 }
+/* 接口试用台(app/developers/playground,Z11):端点选择 + key 一行,参数表单两栏(名字 | 控件),窄屏叠起来。 */
+.dev-play__top {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+.dev-play__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.dev-play__field select,
+.dev-play__field input {
+  width: 100%;
+  min-width: 0;
+}
+.dev-play__key {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+.dev-play__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.dev-play__path {
+  overflow-wrap: anywhere;
+}
+.dev-play__summary {
+  margin: var(--s-2) 0 var(--s-3);
+}
+.dev-play__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.dev-play__param {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: var(--s-1) var(--s-3);
+  align-items: start;
+}
+.dev-play__name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  min-width: 0;
+}
+.dev-play__name code {
+  font-weight: 600;
+}
+.dev-play__param .ds-input {
+  width: 100%;
+  min-width: 0;
+}
+.dev-play__desc {
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--t-sm);
+}
+.dev-play__body {
+  height: auto;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+.dev-play__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+.dev-play__status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+.dev-play__headers {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--s-3);
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+}
+.dev-play__headers > div {
+  display: contents;
+}
+.dev-play__headers dt {
+  color: var(--ww-text-muted);
+}
+.dev-play__headers dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dev-play__out {
+  max-height: 480px;
+  overflow: auto;
+}
+.dev-play__codebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+@media (max-width: 700px) {
+  .dev-play__top,
+  .dev-play__param {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dev-play__name {
+    padding-top: 0;
+  }
+  .dev-play__desc {
+    grid-column: 1;
+  }
+}
 
 /* 个人页 API 用量(app/me/ApiUsagePanel.tsx,Y30 / T22):五组堆叠,前四组用系列色,第五组(实时流)
    用「其他」的灰。图例借成交额历史的 .vol-legend。 */

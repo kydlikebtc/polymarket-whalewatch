@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — API playground (Z11)
+
+New page `/developers/playground` (tab 试用台 in the API pages' bar, linked from the overview): every operation of the
+OpenAPI table (`lib/openapi/operations.ts`) as a form. The server page folds the table into form descriptions
+(`lib/openapi/playground.ts`: path and query parameters with their enums, ranges and defaults, an example body for the
+POST) and picks real path ids from the local database (`lib/openapi/playgroundSamples.ts`: the top market, the top
+rewards market, a wallet, an event, the newest order; fixed fallbacks when a table is empty). The browser sends the
+request same-origin with the key typed into the page (cookies omitted, so the call behaves like a program's) and shows
+the status, timing, `content-type` / `cache-control` / `etag` / `retry-after` and the formatted JSON (first 60,000
+characters). The live stream is not sent from the page; its curl uses `-N`. Under the form, the same call as curl,
+TypeScript (fetch) and Python (requests), regenerated as the form changes: the key is always the environment variable
+`WHALEWATCH_API_KEY` (optional-key endpoints send it only when set), never the key typed into the page, which lives only
+in the component's state. Values are percent-encoded strictly enough to sit inside shell quotes. A unit test generates
+the three snippets for every operation (TypeScript parsed, Python checked by the acceptance kit with `ast.parse`); the
+acceptance script ran every generated curl against a local server with a developer key: 33 answered locally, the 6
+on-demand lookups that need Polymarket's Data API answered their documented upstream failure from the container, and
+every keyed endpoint refused the same call without the key; with a stand-in for the Data API and gamma in front of the
+server, all 39 answered 2xx.
+
 ### 2026-12-18 — Rewards and perps liquidations in the data API (Z10)
 
 Four read-only data endpoints over tables the Z3 and Z5 loops already fill, under the same rules as the other

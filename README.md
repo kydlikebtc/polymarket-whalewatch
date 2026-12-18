@@ -183,7 +183,7 @@ Requirements: **Node 22** (what the Docker image builds and ships on; `package.j
 npm install
 
 npm run dev            # dashboard + embedded engine → http://localhost:3000
-npm run test           # 8582 tests across 765 files, no network, ~2.5 min
+npm run test           # 8632 tests across 766 files, no network, ~2.5 min
 npm run typecheck      # tsc --noEmit
 npm run worker         # optional: run the engine as a standalone process instead
 
@@ -274,13 +274,13 @@ lib/            289 modules — upstream clients, alert engine, smart-money scor
                 Telegram/X publishing, ops health
   i18n/         bilingual dictionaries + two test gates (coverage, term conflicts)
 worker/         the engine — self-scheduling loops, embedded in Next or standalone
-app/            Next.js dashboard: 63 pages, 223 route handlers (213 under /api)
+app/            Next.js dashboard: 64 pages, 223 route handlers (213 under /api)
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
 ```
 
-Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8582 tests across 765 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
+Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8632 tests across 766 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
 State lives in one SQLite file (184 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
@@ -438,6 +438,7 @@ State lives in one SQLite file (184 tables). Most of it is **rebuildable cache**
 - [x] Perps order-book depth chart (Z8, `app/perps/PerpsDepth.tsx`, `/api/perps/depth/{symbol}`, `lib/perps/depth.ts`): each instrument's page charts upstream's hourly average resting bids and asks within ±5, ±20 or ±100 bp of the mid and the best bid–ask spread over the last 7 days, read on demand from `info/book-depth` when the page opens. Nothing is stored: 30-minute cache per instrument, one shared read for simultaneous visitors, at most 6 reads a minute site-wide through the collector's 250 ms gate; when that is spent or upstream is rate limiting, the endpoint answers 429 with Retry-After and the panel says to try again later.
 - [x] My alert record (Z9, `/me` 监控规则 tab, `/api/me/rule-record`, `lib/ruleRecord.ts`): under the rule list, one row per rule over the last 30 days: how many notifications it sent and, for large trades, smart consensus and new wallet cohorts, the median move in the alert's direction 1 hour and 24 hours later, the settled win rate, and the P&L of following each alert at the rule's stake until settlement. The inbox does not record which rule matched a notification, so each rule is matched again against the stored events with the same check the delivery step uses (order notices only for order rules, per-fill rows from rounds with order pushes on only for fill rules); a rule counts from its last save. Graded from the validation loop's `alert_outcomes`; an order chain counts once (its first fill with an alert), a growing consensus counts its first alert, cells under 10 samples show no reading. Zero upstream, cached a minute per user; hidden when the user has no rules.
 - [x] Rewards and perps liquidations in the data API (Z10, `/api/data/rewards`, `/api/data/rewards/{cid}/history`, `/api/data/perps/liquidations`, `/api/data/perps/liquidations/history`, `lib/dataRewards.ts`, `lib/perps/dataLiq.ts`): four read-only endpoints over tables the site already keeps, under the same rules as the other `/api/data/*` endpoints (key optional, depth by plan, 401 on a bad key, 60-second cache, a shared rate budget). The markets paying liquidity rewards now (the same list for every caller) and one market's daily rewards (daily only; 7 days without a key, 90 with a paid key, 400 with a developer key); perps liquidation fills, newest first and paged back with `before` (7 days without a key, 90 with one), and hourly or daily taker buys, sells and long/short liquidations per instrument or site-wide, each point saying how many hours were actually read. Every liquidation figure is a lower bound: upstream only flags the fills its insurance fund took over. OpenAPI, API reference §28 and the MCP server (0.4.1: `get_rewards`, `get_perps_liquidations`) list them; the perps pages no longer say perps data stays out of the data API.
+- [x] API playground (Z11, `/developers/playground`, `lib/openapi/playground.ts`): one form per operation of the OpenAPI table (path and query parameters, a select for every enum, an example body for the POST), sent same-origin with the key typed into the page, showing the status, timing, the cache and retry headers and the formatted JSON. Under it the same call as curl, TypeScript (fetch) and Python (requests), regenerated as the form changes, with the key always written as the environment variable `WHALEWATCH_API_KEY`. The key lives only in the component's state (not in storage or the address bar); path parameters are pre-filled with real ids from the local database. A unit test generates the three snippets for every operation; the acceptance script runs every generated curl against a local server.
 - [ ] Order-book walls (large resting orders by price level): the one item of the market-data plan left out, because watching order books live needs its own process, and this round kept one machine, one process and one SQLite file
 
 ---
