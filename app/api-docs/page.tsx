@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies, headers } from "next/headers";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -7,13 +8,23 @@ import {
 } from "../../lib/apiDocsStatus";
 import { openDb } from "../../lib/db";
 import {
+  LANG_COOKIE,
+  pickLang,
+  translate,
+  type Lang,
+  type TParams,
+} from "../../lib/i18n/core";
+import { DICT } from "../../lib/i18n/dict";
+import {
   parseInline,
   parseMarkdownDoc,
   tocOf,
   type DocBlock,
   type Inline,
 } from "../../lib/markdownDoc";
+import { OPERATIONS, WEBHOOKS } from "../../lib/openapi/operations";
 import { siteBase } from "../../lib/seo";
+import { strategyEn } from "../../lib/xComposer";
 import { PageHead, StatCard } from "../ui";
 import DocScrollSpy from "./DocScrollSpy";
 
@@ -59,6 +70,12 @@ export const metadata: Metadata = {
 };
 
 const DOC_PATH = join(process.cwd(), "docs", "api-access.md");
+
+// 页面外壳双语(T19):中文仍是唯一源,英文是字典里的值。正文 docs/api-access.md
+// 不翻 —— 英文读者靠页头、状态卡、二级标题、目录和顶上那张英文概览 + 端点表
+// (用途一列取 lib/openapi/operations.ts 的 summary,同样走字典),字段名、路径、
+// JSON 在两种语言下逐字相同。
+type T = (zh: string, params?: TParams) => string;
 
 const MISSING_DOC =
   "文档文件未随部署一起分发（docs/api-access.md）。\n" +
@@ -231,7 +248,15 @@ function CardBar({ title, note }: { title: string; note: string }) {
  * 没有主次,分格卡一眼四格,比一张要横向读的表快。原来的「你会看到」一列不
  * 丢,降成每格的副行。
  */
-function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
+function LiveStatus({
+  status,
+  t,
+  lang,
+}: {
+  status: ApiDocsStatus | null;
+  t: T;
+  lang: Lang;
+}) {
   // 全页唯一一条琥珀口径条,只在这条降级路径上出现:不读它就会把「能力全集」
   // 当成「已对外开放的东西」—— 那是会改变读数的误读,所以留;下面 §8.3 那张
   // 对照表读不到时降级成中性空态,不再叠第二条琥珀。
@@ -241,8 +266,9 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
         className="ds-callout ds-callout--warn"
         style={{ margin: "0 0 var(--s-4)" }}
       >
-        当前开放状态读不到（数据库不可用）—— 下文是能力全集，此刻开着什么请
-        联系运营者。
+        {t(
+          "当前开放状态读不到（数据库不可用）—— 下文是能力全集，此刻开着什么请联系运营者。",
+        )}
       </div>
     );
   }
@@ -255,8 +281,8 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
       style={{ overflow: "hidden", margin: "0 0 var(--s-4)" }}
     >
       <CardBar
-        title="你这把 key 现在实际收得到什么"
-        note="· 打开本页时查库生成 · 非手写快照"
+        title={t("你这把 key 现在实际收得到什么")}
+        note={t("· 打开本页时查库生成 · 非手写快照")}
       />
       <section
         className="kpi"
@@ -267,9 +293,9 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
           gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
         }}
       >
-        <StatCard label="核心端点">
+        <StatCard label={t("核心端点")}>
           <div className="kpi-value" style={{ color: "var(--ww-up)" }}>
-            运行中
+            {t("运行中")}
           </div>
           {/* 「任何有效 key 都能拿到」是订阅范围的口径,不是这格的读数 ——
               它在正文 §4 里,这里只列名字。 */}
@@ -278,36 +304,40 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
         <StatCard label="strategies">
           <div className="kpi-value">
             {strategies.length > 0
-              ? `${strategies.length} 档对外发布`
-              : "无档位对外发布"}
+              ? t("{n} 档对外发布", { n: strategies.length })
+              : t("无档位对外发布")}
           </div>
           <div className="kpi-sub">
             {strategies.length > 0
-              ? strategies.map((s) => s.name).join(" · ")
-              : "空结构 · 形状不变，不必判空"}
+              ? strategies
+                  .map((s) => (lang === "en" ? strategyEn(s.name) : s.name))
+                  .join(" · ")
+              : t("空结构 · 形状不变，不必判空")}
           </div>
         </StatCard>
         <StatCard label="bus[] sourceType">
           <div className="kpi-value">
-            {on.length > 0 ? on.map((b) => b.type).join(" · ") : "均未开启"}
+            {on.length > 0 ? on.map((b) => b.type).join(" · ") : t("均未开启")}
           </div>
           <div className="kpi-sub">
             {off.length > 0
-              ? `${off.map((b) => b.type).join(" · ")} 未开启 —— 该类型不出现在数组里`
-              : "全部开启 —— bus[] 会出现全部 sourceType"}
+              ? t("{types} 未开启 —— 该类型不出现在数组里", {
+                  types: off.map((b) => b.type).join(" · "),
+                })
+              : t("全部开启 —— bus[] 会出现全部 sourceType")}
           </div>
         </StatCard>
-        <StatCard label="存证链最新一条">
+        <StatCard label={t("存证链最新一条")}>
           <div
             className="kpi-value"
             style={digestDay != null ? { color: "var(--ww-link)" } : undefined}
           >
-            {digestDay ?? "尚未生成"}
+            {digestDay ?? t("尚未生成")}
           </div>
           <div className="kpi-sub">
             {digestDay != null
-              ? "见 /api/record 的 digest"
-              : "需已发布信号 + 公开频道配置"}
+              ? t("见 /api/record 的 digest")
+              : t("需已发布信号 + 公开频道配置")}
           </div>
         </StatCard>
       </section>
@@ -316,15 +346,24 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
 }
 
 /** 文档 §8.3 里 ```strategy_ids 围栏块的替身:本部署此刻真实的 id↔档名。 */
-function LiveStrategyIds({ status }: { status: ApiDocsStatus | null }) {
+function LiveStrategyIds({
+  status,
+  t,
+  lang,
+}: {
+  status: ApiDocsStatus | null;
+  t: T;
+  lang: Lang;
+}) {
   // 读不到时用中性空态而不是第二条琥珀条 —— 库不可用这件事上面
   // LiveStatus 已经用琥珀说过一次,这里只给出路(去哪儿拿对照)。
   if (!status) {
     return (
       <div className="ds-empty" style={{ margin: "0 0 var(--s-4)" }}>
-        对照表读不到（数据库不可用）—— 认档用{" "}
-        <code className="doc-code">code</code>，或调{" "}
-        <code className="doc-code">/api/record</code>（公开）拿当下对照。
+        {t("对照表读不到（数据库不可用）—— 认档用")}{" "}
+        <code className="doc-code">code</code>
+        {t("，或调")} <code className="doc-code">/api/record</code>
+        {t("（公开）拿当下对照。")}
       </div>
     );
   }
@@ -335,10 +374,14 @@ function LiveStrategyIds({ status }: { status: ApiDocsStatus | null }) {
         className="ds-card"
         style={{ overflow: "hidden", margin: "0 0 var(--s-4)" }}
       >
-        <CardBar title="strategies[].id ↔ 档名" note="· 打开本页时查库生成" />
+        <CardBar
+          title={t("strategies[].id ↔ 档名")}
+          note={t("· 打开本页时查库生成")}
+        />
         <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
-          当前没有档位对外发布，故无对照；strategies 是空结构，形状不变，
-          不必判空。
+          {t(
+            "当前没有档位对外发布，故无对照；strategies 是空结构，形状不变，不必判空。",
+          )}
         </div>
       </div>
     );
@@ -348,7 +391,10 @@ function LiveStrategyIds({ status }: { status: ApiDocsStatus | null }) {
       className="ds-card"
       style={{ overflow: "hidden", margin: "0 0 var(--s-4)" }}
     >
-      <CardBar title="strategies[].id ↔ 档名" note="· 打开本页时查库生成" />
+      <CardBar
+        title={t("strategies[].id ↔ 档名")}
+        note={t("· 打开本页时查库生成")}
+      />
       <div
         className="ds-table-wrap"
         style={{
@@ -361,24 +407,24 @@ function LiveStrategyIds({ status }: { status: ApiDocsStatus | null }) {
         <table className="ds-table">
           <thead>
             <tr>
-              <th style={{ width: 120 }}>本部署 id</th>
-              <th style={{ width: 200 }}>code · 认档用它</th>
-              <th>档名</th>
+              <th style={{ width: 120 }}>{t("本部署 id")}</th>
+              <th style={{ width: 200 }}>{t("code · 认档用它")}</th>
+              <th>{t("档位名")}</th>
             </tr>
           </thead>
           <tbody>
             {status.strategies.map((s) => (
               <tr key={s.id}>
-                <td data-label="本部署 id">{s.id}</td>
+                <td data-label={t("本部署 id")}>{s.id}</td>
                 <td data-label="code">
                   {s.code ? (
                     <code className="doc-code">{s.code}</code>
                   ) : (
-                    <span className="faint">—（未登记）</span>
+                    <span className="faint">{t("—（未登记）")}</span>
                   )}
                 </td>
-                <td className="cell-wrap" data-label="档名">
-                  {s.name}
+                <td className="cell-wrap" data-label={t("档位名")}>
+                  {lang === "en" ? strategyEn(s.name) : s.name}
                 </td>
               </tr>
             ))}
@@ -388,8 +434,9 @@ function LiveStrategyIds({ status }: { status: ApiDocsStatus | null }) {
       {/* 一行:只留会改变读数的两条(表只含已发布档 / id 是本部署私有)。
           「id 为什么会漂」那段推理没删,它就在下面 §8.3 的正文里。 */}
       <div className="note-strip">
-        只列已对外发布的档；左列 id <strong>只对本部署有效</strong>
-        ，硬编码请用 code（为什么见 §8.3）。
+        {t("只列已对外发布的档；左列 id ")}
+        <strong>{t("只对本部署有效")}</strong>
+        {t("，硬编码请用 code（为什么见 §8.3）。")}
       </div>
     </div>
   );
@@ -399,17 +446,21 @@ function Block({
   block,
   id,
   status,
+  t,
+  lang,
 }: {
   block: DocBlock;
   id: string;
   status: ApiDocsStatus | null;
+  t: T;
+  lang: Lang;
 }) {
   // ```status / ```strategy_ids 是占位符,不是代码 —— 换成实时表格。
   if (block.kind === "code" && block.lang === "status") {
-    return <LiveStatus status={status} />;
+    return <LiveStatus lang={lang} status={status} t={t} />;
   }
   if (block.kind === "code" && block.lang === "strategy_ids") {
-    return <LiveStrategyIds status={status} />;
+    return <LiveStrategyIds lang={lang} status={status} t={t} />;
   }
   switch (block.kind) {
     case "heading": {
@@ -426,7 +477,10 @@ function Block({
       }
       // 标题里的 `GET /api/x` 展开成端点头(徽章 + 路径),正文里的不展开 ——
       // 句子中间塞一颗 48px 徽章会把行高撑出台阶。
-      const inner = renderInline(block.text, id, { endpoint: true });
+      // 二级标题(§1…§25)走字典:英文读者靠它们和左栏目录在中文正文里认路。
+      // 锚点仍取中文原文生成的 id,两种语言下链接一致。
+      const text = block.level === 2 ? t(block.text) : block.text;
+      const inner = renderInline(text, id, { endpoint: true });
       if (block.level === 2) return <h2 id={block.id}>{inner}</h2>;
       if (block.level === 3) return <h3 id={block.id}>{inner}</h3>;
       return <h4 id={block.id}>{inner}</h4>;
@@ -521,13 +575,136 @@ function Block({
   }
 }
 
-export default function ApiDocsPage() {
+const AUTH_LABEL: Record<"key" | "optional" | "public", string> = {
+  key: "要 key",
+  optional: "key 可选",
+  public: "公开",
+};
+
+/**
+ * 英文页顶上的概览:正文是中文,英文读者先在这里拿到接入要点和端点清单。
+ * 只在英文下渲染,但文字仍以中文为源(字典取英文),和全站同一条纪律。
+ * 端点表直接读 OPERATIONS / WEBHOOKS —— 与 openapi.json 同一份清单,
+ * 新增端点不用回来改这里;用途一列缺译时字典测试会拦。
+ */
+function EnglishOverview({ t }: { t: T }) {
+  return (
+    <section
+      className="ds-card"
+      style={{ overflow: "hidden", margin: "0 0 var(--s-5)" }}
+    >
+      <CardBar title={t("英文读者先看这里")} note={t("· 下方完整参考是中文")} />
+      <div style={{ padding: "var(--s-3) var(--s-4) 0" }}>
+        <p>
+          {t(
+            "下方完整参考以中文写成（docs/api-access.md 是唯一的源）。字段名、路径、参数和 JSON 在两种语言下逐字相同；二级标题和左栏目录已译成英文，可以按它们跳到对应小节。",
+          )}
+        </p>
+        <ul>
+          <li>
+            {t("鉴权：请求头")} <code className="doc-code">x-feed-token</code>{" "}
+            {t("或")} <code className="doc-code">authorization: Bearer</code>
+            {t("，key 以 wlk_ 开头。缺失、错误或已吊销回 401。")}
+          </li>
+          <li>
+            {t(
+              "Tier：realtime 实时，可挂 Webhook 推送；delayed 整个 feed 按当前时间往前平移一段（字段不删减）。",
+            )}
+          </li>
+          <li>
+            {t(
+              "数据接口（/api/data/*）key 可带可不带：不带按免费档给，带了就必须有效。",
+            )}
+          </li>
+          <li>
+            {t(
+              "要直接生成客户端，用页头的 OpenAPI 3.1 按钮：和下表是同一份清单。",
+            )}
+          </li>
+        </ul>
+      </div>
+      <div
+        className="ds-table-wrap"
+        style={{ border: 0, borderRadius: 0, boxShadow: "none", margin: 0 }}
+      >
+        <table className="ds-table">
+          <thead>
+            <tr>
+              <th>{t("端点")}</th>
+              <th>{t("用途")}</th>
+              <th style={{ width: 110 }}>{t("鉴权")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {OPERATIONS.map((op) => (
+              <tr key={op.operationId}>
+                <td className="col-block" data-label={t("端点")}>
+                  <a
+                    href={`#${op.anchor}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "var(--s-2)",
+                    }}
+                  >
+                    <MethodBadge method="GET" />
+                    <span
+                      style={{
+                        fontFamily: "var(--ww-font-mono)",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {op.path}
+                    </span>
+                  </a>
+                </td>
+                <td className="cell-wrap col-block" data-label={t("用途")}>
+                  {t(op.summary)}
+                </td>
+                <td data-label={t("鉴权")}>{t(AUTH_LABEL[op.auth])}</td>
+              </tr>
+            ))}
+            {WEBHOOKS.map((w) => (
+              <tr key={w.name}>
+                <td className="col-block" data-label={t("端点")}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "var(--s-2)",
+                    }}
+                  >
+                    <MethodBadge method="POST" />
+                    <span style={{ fontFamily: "var(--ww-font-mono)" }}>
+                      {t("<你的端点>")}
+                    </span>
+                  </span>
+                </td>
+                <td className="cell-wrap col-block" data-label={t("用途")}>
+                  {t(w.summary)}
+                </td>
+                <td data-label={t("鉴权")}>{t("HMAC 签名")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export default async function ApiDocsPage() {
+  const lang = pickLang(
+    (await cookies()).get(LANG_COOKIE)?.value,
+    (await headers()).get("accept-language"),
+  );
+  const t: T = (zh, params) => translate(DICT, lang, zh, params);
   let md: string;
   try {
     md = readFileSync(DOC_PATH, "utf8");
   } catch {
     // 容器里没带上 docs 时给出可操作的提示,而不是一个空白页。
-    md = MISSING_DOC;
+    md = t(MISSING_DOC);
   }
   const blocks = parseMarkdownDoc(md);
   const toc = tocOf(blocks);
@@ -565,16 +742,20 @@ export default function ApiDocsPage() {
           原来的小标「API 参考手册 · 订阅方接入」与描述同义,删掉(2026-10-30)。
           基址是这页最常被复制的一行,收进灰底名称标签(不是状态色)。 */}
       <PageHead
-        title="Signals API 接入文档"
-        desc="持有 API key 的订阅方按本文接入：鉴权、tier、字段契约与失败语义。"
+        title={t("Signals API 接入文档")}
+        desc={t(
+          "持有 API key 的订阅方按本文接入：鉴权、tier、字段契约与失败语义。",
+        )}
         actions={
           <>
-            <span className="ds-tag">基址 {siteBase()}</span>
+            <span className="ds-tag">
+              {t("基址 {base}", { base: siteBase() })}
+            </span>
             {/* 机读版(第二轮 N5):拿去直接生成客户端;讲解仍以本页为准。 */}
             <a
               className="ds-btn ds-btn--sm"
               href="/api-docs/openapi.json"
-              title="机读版接口描述,可直接生成客户端"
+              title={t("机读版接口描述,可直接生成客户端")}
             >
               OpenAPI 3.1
             </a>
@@ -584,22 +765,22 @@ export default function ApiDocsPage() {
       <div className="doc-layout">
         <nav
           className="ds-card doc-toc"
-          aria-label="目录"
+          aria-label={t("目录")}
           style={{
             background: "var(--ww-surface-muted)",
             padding: "var(--s-4) 0",
           }}
         >
           <div className="ds-label" style={{ padding: "0 12px var(--s-2)" }}>
-            章节
+            {t("章节")}
           </div>
           <ol>
-            {toc.map((t) => (
-              <li key={t.id}>
+            {toc.map((item) => (
+              <li key={item.id}>
                 {/* 目录项走纯文本:标题原文带反引号(§3 的 `realtime`、§5 的
                     `GET /api/signals`),裸着渲染就是一串 ` 字符。 */}
-                <a href={`#${t.id}`} style={{ padding: "6px 12px" }}>
-                  {plainLabel(t.text) ?? t.text}
+                <a href={`#${item.id}`} style={{ padding: "6px 12px" }}>
+                  {plainLabel(t(item.text)) ?? t(item.text)}
                 </a>
               </li>
             ))}
@@ -610,7 +791,7 @@ export default function ApiDocsPage() {
                 className="ds-label"
                 style={{ padding: "14px 12px var(--s-2)" }}
               >
-                端点
+                {t("端点")}
               </div>
               <ol>
                 {endpoints.map((e) => (
@@ -632,7 +813,7 @@ export default function ApiDocsPage() {
                           overflowWrap: "anywhere",
                         }}
                       >
-                        {e.label}
+                        {t(e.label)}
                       </span>
                     </a>
                   </li>
@@ -644,8 +825,16 @@ export default function ApiDocsPage() {
           <DocScrollSpy ids={spyIds} />
         </nav>
         <article className="ds-card doc-prose">
+          {lang === "en" ? <EnglishOverview t={t} /> : null}
           {blocks.map((block, n) => (
-            <Block block={block} id={`b${n}`} key={`b${n}`} status={status} />
+            <Block
+              block={block}
+              id={`b${n}`}
+              key={`b${n}`}
+              lang={lang}
+              status={status}
+              t={t}
+            />
           ))}
         </article>
       </div>

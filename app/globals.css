@@ -3443,6 +3443,9 @@ tr:hover .copy-btn,
   font-size: 15px;
   line-height: 1.75;
   min-width: 0;
+  /* 「$25,000、$50,000、…」一串在换行规则里没有断点（、和 $ 之间不许断），
+     390px 下把整页撑到 549px；只在放不下时才断。 */
+  overflow-wrap: anywhere;
 }
 .doc-prose > *:first-child {
   margin-top: 0;
