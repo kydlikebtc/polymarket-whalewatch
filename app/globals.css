@@ -8191,6 +8191,55 @@ button.heat__group-head:focus-visible {
   font-size: var(--t-sm);
 }
 
+/* 钱包分组的视图（Y17 / T40）：个人页的分组和公开分享页共用。 */
+.group-view__h {
+  font-size: var(--t-md);
+  margin: var(--s-4) 0 var(--s-2);
+}
+.group-view__trades,
+.group-view__wallets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.group-view__trades li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  padding: var(--s-1) 0;
+  border-bottom: 1px solid var(--ww-border);
+  font-size: var(--t-sm);
+}
+.group-view__wallets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s-1) var(--s-4);
+  font-size: var(--t-sm);
+}
+.group-view__wallets li {
+  display: flex;
+  gap: var(--s-2);
+}
+.wallet-groups__item {
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  padding: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.wallet-groups__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.wallet-groups__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin: var(--s-2) 0;
+}
+
 /* 复盘区的比分时间轴（Y14 / T39）：比分变化和大单按时间排成一列。 */
 .score-tl {
   border-top: 1px solid var(--ww-border);
