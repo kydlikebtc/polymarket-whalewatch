@@ -8191,6 +8191,32 @@ button.heat__group-head:focus-visible {
   font-size: var(--t-sm);
 }
 
+/* /manage「AI 解读」预览卡（Y18 / T41）。解读按纯文本显示；核对没过的划掉。 */
+.ai-explain__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ai-explain__row {
+  border-top: 1px solid var(--ww-border);
+  padding: var(--s-3) 0;
+}
+.ai-explain__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+}
+.ai-explain__text {
+  margin: var(--s-2) 0 var(--s-1);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.ai-explain__text--dropped {
+  color: var(--ww-text-muted);
+  text-decoration: line-through;
+}
+
 /* 钱包分组的视图（Y17 / T40）：个人页的分组和公开分享页共用。 */
 .group-view__h {
   font-size: var(--t-md);

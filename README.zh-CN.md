@@ -267,7 +267,7 @@ lib/            289 个模块 —— 上游客户端、告警引擎、聪明钱�
                 Telegram/X 播报、运维健康
   i18n/         双语词典 + 两道测试闸（覆盖率、术语冲突）
 worker/         引擎 —— 一组自己排期的循环，可嵌入 Next 或独立运行
-app/            Next.js 看板：61 个页面、211 个路由处理器（其中 201 个在 /api 下）
+app/            Next.js 看板：61 个页面、212 个路由处理器（其中 202 个在 /api 下）
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           接口契约、设计与实现文档、截图  → docs/README.md
@@ -275,7 +275,7 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 
 技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。712 个文件共 8132 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
 
-状态全部落在一个 SQLite 文件里（177 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
+状态全部落在一个 SQLite 文件里（178 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
 
 ---
 

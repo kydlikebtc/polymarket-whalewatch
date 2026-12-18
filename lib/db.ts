@@ -23,6 +23,7 @@ import { initializeNewMarketsSchema } from "./newMarketsSchema";
 import { initializeHolderCommentsSchema } from "./holderCommentsSchema";
 import { initializeSportsScoresSchema } from "./sportsScoresSchema";
 import { initializeWalletGroupsSchema } from "./walletGroupsSchema";
+import { initializeAiExplainSchema } from "./aiExplainSchema";
 import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
@@ -1456,6 +1457,8 @@ export function openDb(path = "data.sqlite") {
   initializeSportsScoresSchema(db);
   // 钱包关注夹(Y17 / T40,lib/walletGroups.ts):用户自建的钱包分组,每人 5 组、每组 50 个钱包。
   initializeWalletGroupsSchema(db);
+  // AI 解读(Y18 / T41,lib/aiExplain.ts):每次调模型一行,90 天。没有 ANTHROPIC_API_KEY 时表是空的。
+  initializeAiExplainSchema(db);
   // 指数(Y27 / T16,lib/indices.ts):四个指数每天定稿一行,永久保留。
   initializeIndicesSchema(db);
   // 事件复盘(Y28 / T18,lib/eventRecap.ts):大事件结算满 24 小时后定稿一页,永久保留。
