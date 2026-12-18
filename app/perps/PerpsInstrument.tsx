@@ -8,7 +8,16 @@ import {
   type PerpsPositionRow,
   type PerpsRange,
 } from "../../lib/perps/board";
+import {
+  LIQ_BIN,
+  LIQ_BINS_EACH_SIDE,
+  LIQ_DEFAULT_MAX_LEV,
+  LIQ_NEAR,
+  LIQ_NEAR_N,
+  type LiqNearRow,
+} from "../../lib/perps/liquidation";
 import { PERPS_CATEGORY_LABEL } from "../../lib/perps/categories";
+import { FlowBars } from "../charts/FlowBars";
 import { TimePanes, type TimePane } from "../charts/TimePanes";
 import { lastPointIn } from "../charts/timePanesGeometry";
 import {
@@ -35,6 +44,7 @@ import {
   Tag,
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
+import { LiqCaveats } from "./LiqCaveats";
 import {
   fundingAnnualText,
   fundingRateText,
@@ -44,10 +54,17 @@ import {
 
 // 永续品种页（Y6，T27）：一个品种的读数、价格 / 未平仓 / 资金费率三格历史曲线（本站的小时表）和
 // 最近一轮大户仓位前 20。第一屏由服务端读好传进来（./[symbol]/page.tsx），换时间范围时拉
-// /api/perps/instrument/<symbol>?range=。清算地图是 T31 加的。
+// /api/perps/instrument/<symbol>?range=。清算地图（估算清算价的分布和离清算价最近的大仓位）是 T31 加的。
 
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const DEFAULT_SORT: SortState = { key: "notional", dir: "desc" };
+const LIQ_SEG_CLASSES = [
+  "liq-seg liq-seg--long",
+  "liq-seg liq-seg--short",
+] as const;
+const LIQ_TICKS = [0, 10, 20, 30, 40, 50] as const;
+const signedPct = (v: number) =>
+  `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v * 100).toFixed(Math.abs(v) < 0.1 && v !== 0 ? 1 : 0)}%`;
 
 function Change({ v }: { v: number | null }) {
   if (v == null) return <Dash />;
@@ -66,6 +83,7 @@ export function PerpsInstrumentPage({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
+  const [nearSort, setNearSort] = useState<SortState>(DEFAULT_SORT);
   const seq = useRef(0);
   const r = view.row;
 
@@ -230,6 +248,88 @@ export function PerpsInstrumentPage({
         minor: true,
         sortValue: (p) => p.leverage,
         render: (p) => num(timesText(p.leverage)),
+      },
+    ],
+    [t],
+  );
+
+  const liq = view.liquidation;
+  const liqPeriods = useMemo(
+    () =>
+      liq?.bins.map((b, i) => ({
+        t0: i,
+        t1: i + 1,
+        buy: b.longUsd + b.shortUsd,
+        sell: null,
+        stack: [b.longUsd, b.shortUsd],
+      })) ?? [],
+    [liq],
+  );
+
+  const nearColumns = useMemo<DataColumn<LiqNearRow>[]>(
+    () => [
+      {
+        key: "account",
+        label: t("账户"),
+        locked: true,
+        card: "head",
+        firstDir: "asc",
+        sortValue: (p) => p.account,
+        render: (p) => (
+          <span className="mono" title={p.account}>
+            {shortAddr(p.account)}
+          </span>
+        ),
+      },
+      {
+        key: "side",
+        label: t("方向"),
+        firstDir: "asc",
+        sortValue: (p) => p.side,
+        render: (p) => (
+          <Tag variant={p.side === "long" ? "up" : "down"}>
+            {p.side === "long" ? t("多头") : t("空头")}
+          </Tag>
+        ),
+      },
+      {
+        key: "lev",
+        label: t("杠杆"),
+        align: "right",
+        sortValue: (p) => p.leverage,
+        render: (p) => num(timesText(p.leverage)),
+      },
+      {
+        key: "entry",
+        label: t("开仓均价"),
+        align: "right",
+        minor: true,
+        sortValue: (p) => p.entryPrice,
+        render: (p) => num(perpsPriceText(p.entryPrice)),
+      },
+      {
+        key: "liq",
+        label: t("估算清算价"),
+        tip: t("按开仓价、杠杆和这个品种的最高杠杆估算，不是上游给的数。"),
+        align: "right",
+        sortValue: (p) => p.liqPrice,
+        render: (p) => num(perpsPriceText(p.liqPrice)),
+      },
+      {
+        key: "distance",
+        label: t("距标记价"),
+        tip: t("（估算清算价 − 标记价）÷ 标记价。"),
+        align: "right",
+        sortValue: (p) => Math.abs(p.distance),
+        render: (p) => num(signedPct(p.distance)),
+      },
+      {
+        key: "notional",
+        label: t("名义价值"),
+        align: "right",
+        sortValue: (p) => p.notional,
+        bar: { kind: "amount", value: (p) => p.notional },
+        render: (p) => num(usdShort(p.notional)),
       },
     ],
     [t],
@@ -402,6 +502,165 @@ export function PerpsInstrumentPage({
           />
         )}
       </Panel>
+
+      <Panel
+        title={t("清算地图（估算）")}
+        note={
+          liq
+            ? t(
+                "横轴是估算清算价离标记价 {mark} 有多远，每 {bin} 一档，上下各 {n} 档；柱高是落在这一档的大户仓位名义价值。",
+                {
+                  mark: perpsPriceText(liq.mark),
+                  bin: `${LIQ_BIN * 100}%`,
+                  n: LIQ_BINS_EACH_SIDE,
+                },
+              )
+            : undefined
+        }
+      >
+        {liq == null ? (
+          <PanelEmpty>
+            {view.positionsRound == null
+              ? t("还没读过大户仓位：采集循环每 5 分钟读一轮。")
+              : t(
+                  "最近一轮没有这个品种的大户仓位，或者读不到标记价，画不出清算地图。",
+                )}
+          </PanelEmpty>
+        ) : (
+          <>
+            {liq.counted === 0 ? (
+              <PanelEmpty>
+                {t(
+                  "最近一轮没有能估算清算价、又落在标记价上下 15% 以内的仓位。",
+                )}
+              </PanelEmpty>
+            ) : (
+              <FlowBars
+                from={0}
+                to={liqPeriods.length}
+                periods={liqPeriods}
+                oneSided
+                stackClasses={LIQ_SEG_CLASSES}
+                axis={(v) => usdShort(v)}
+                ariaLabel={t(
+                  "{name} 的估算清算分布：{n} 个仓位，名义价值 {usd}。用左右方向键逐档查看。",
+                  {
+                    name: r.display,
+                    n: count(liq.counted),
+                    usd: usdShort(liq.countedUsd),
+                  },
+                )}
+                ticks={LIQ_TICKS}
+                tickSteps={[10]}
+                tickLabel={(i) =>
+                  i === LIQ_BINS_EACH_SIDE
+                    ? t("标记价")
+                    : signedPct(liq.bins[i].lo)
+                }
+                tip={(i) => {
+                  const b = liq.bins[i];
+                  return (
+                    <>
+                      <div className="lag-tip__value">
+                        {perpsPriceText(liq.mark * (1 + b.lo))} –{" "}
+                        {perpsPriceText(liq.mark * (1 + b.hi))}
+                      </div>
+                      <div className="ds-hint">
+                        {signedPct(b.lo)} ~ {signedPct(b.hi)}
+                      </div>
+                      <div>{t("多头 {v}", { v: usdShort(b.longUsd) })}</div>
+                      <div>{t("空头 {v}", { v: usdShort(b.shortUsd) })}</div>
+                    </>
+                  );
+                }}
+              />
+            )}
+            {liq.counted > 0 ? (
+              <div className="liq-legend">
+                <span className="liq-legend__item">
+                  <span className="liq-swatch liq-swatch--long" aria-hidden />
+                  {t("多头会被强平的价位")}
+                </span>
+                <span className="liq-legend__item">
+                  <span className="liq-swatch liq-swatch--short" aria-hidden />
+                  {t("空头会被强平的价位")}
+                </span>
+              </div>
+            ) : null}
+            <div className="liq-notes">
+              <LiqCaveats />
+              <p>
+                {[
+                  t("图里有 {n} 个仓位，名义价值 {usd}。", {
+                    n: count(liq.counted),
+                    usd: usdShort(liq.countedUsd),
+                  }),
+                  liq.noLeverage > 0
+                    ? t("有 {n} 个仓位读不到杠杆，未计入。", {
+                        n: count(liq.noLeverage),
+                      })
+                    : null,
+                  liq.noEntry > 0
+                    ? t("有 {n} 个仓位读不到开仓价，未计入。", {
+                        n: count(liq.noEntry),
+                      })
+                    : null,
+                  liq.outside > 0
+                    ? t(
+                        "有 {n} 个仓位的估算清算价在标记价上下 15% 以外（{usd}），没画。",
+                        {
+                          n: count(liq.outside),
+                          usd: usdShort(liq.outsideUsd),
+                        },
+                      )
+                    : null,
+                  liq.maxLevSource === "default"
+                    ? t("这个品种读不到最高杠杆，维持保证金率按 {n} 倍算。", {
+                        n: LIQ_DEFAULT_MAX_LEV,
+                      })
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(lang === "en" ? " " : "")}
+              </p>
+            </div>
+          </>
+        )}
+      </Panel>
+
+      {liq ? (
+        <>
+          <h2 className="perps-h2">
+            {t("离清算价 {pct} 以内的大仓位", { pct: `${LIQ_NEAR * 100}%` })}
+          </h2>
+          <DataTable<LiqNearRow>
+            id="perps-liq-near"
+            ariaLabel={t("离清算价 {pct} 以内的大仓位", {
+              pct: `${LIQ_NEAR * 100}%`,
+            })}
+            columns={nearColumns}
+            rows={liq.near}
+            rowKey={(p) => `${p.account}|${p.side}`}
+            sort={nearSort}
+            onSort={setNearSort}
+            exportable={false}
+            empty={
+              <div className="ds-empty">
+                {t("没有估算清算价离标记价 {pct} 以内的仓位。", {
+                  pct: `${LIQ_NEAR * 100}%`,
+                })}
+              </div>
+            }
+            footer={
+              liq.near.length > 0 ? (
+                <div className="note-strip">
+                  {t("按名义价值取最大的 {n} 个。", { n: LIQ_NEAR_N })}
+                </div>
+              ) : undefined
+            }
+          />
+        </>
+      ) : null}
 
       <h2 className="perps-h2">
         {t("大户仓位前 {n}", { n: PERPS_TOP_POSITIONS })}

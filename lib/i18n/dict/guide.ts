@@ -1113,8 +1113,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Four numbers on top: 24-hour volume across instruments, total open interest, one day's exchange-wide fees from upstream's statistics, and the number of accounts on upstream's weekly P/L board.",
   "总表一个品种一行：标记价、1 小时和 24 小时涨跌、未平仓和 24 小时变化、24 小时成交、资金费率（每期和年化）、持多持空人数、大户多空（最近一轮大户仓位里多头、空头的名义价值合计）、标记价相对指数价的偏离。按品类分页签：加密、美股、Pre-IPO、商品、指数，上游没给品类的归「其他」。":
     "The table has one instrument per row: mark price, 1h and 24h change, open interest and its 24h change, 24h volume, funding rate (per period and annualized), long and short accounts, whales long vs short (total long and short notional in the latest round of largest positions) and the mark-to-index gap. Category tabs: crypto, US equities, Pre-IPO, commodities and index; instruments upstream gives no category go under Other.",
-  "点品种名进品种页：标记价、未平仓、资金费率三格历史曲线（近 7 天、近 30 天、全部），和最近一轮名义价值最大的 20 个大户仓位。":
-    "Click an instrument for its page: mark price, open interest and funding rate history in three panes (7 days, 30 days, all) and the 20 largest positions by notional in the latest round.",
+  "点品种名进品种页：标记价、未平仓、资金费率三格历史曲线（近 7 天、近 30 天、全部），清算地图（估算），和最近一轮名义价值最大的 20 个大户仓位。":
+    "Click an instrument for its page: mark price, open interest and funding rate history in three panes (7 days, 30 days, all), a liquidation map (estimate) and the 20 largest positions by notional in the latest round.",
   "点表头按那一列排序，默认按未平仓从大到小；品类页签写在地址里（?cat=），复制链接打开是同一张表。":
     "Click a column header to sort by it (open interest, largest first, by default); the category tab goes into the address (?cat=), so a copied link opens the same table.",
   "品种页的曲线上，鼠标放上去（或者点一下图再按左右方向键）逐小时看三个读数。":
@@ -1123,6 +1123,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "A positive funding rate means longs pay shorts; negative means shorts pay longs. Annualized = rate per period × periods per year (× 8,760 for hourly), not compounded; when the funding interval was not read it assumes hourly and is marked *.",
   "涨跌和未平仓变化是拿本站自己记下的分钟读数比的：本站开始记录不满 24 小时的品种是「—」。24 小时成交 15 分钟没读到也是「—」，不显示旧数。":
     "Changes and the open-interest change compare this site's own minute readings, so an instrument recorded for less than 24 hours shows “—”. 24-hour volume not read for 15 minutes is also “—”, never an old figure.",
+  "清算地图：每个大户仓位的估算清算价按标记价上下 15%、每 0.5% 一档堆起来，多头绿、空头红；旁边一张表列离清算价 5% 以内最大的 20 个仓位。估算公式：维持保证金率 = 0.5 ÷ 最高杠杆（按仓位所在分档，读不到按 20 倍）；多头 = 开仓价 × (1 − 1/杠杆 + 维持保证金率)，空头 = 开仓价 × (1 + 1/杠杆 − 维持保证金率)。读不到杠杆的仓位不计入，页上写有几个。这是估算；只包含每个品种的前 1,000 仓；全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
+    "Liquidation map: each whale position's estimated liquidation price is stacked into 0.5% bins within 15% either side of the mark price, longs green and shorts red; beside it, a table of the 20 largest positions within 5% of liquidation. The estimate: maintenance margin = 0.5 ÷ maximum leverage (from the risk tier the position falls in, 20× when unknown); long = entry × (1 − 1/leverage + maintenance margin), short = entry × (1 + 1/leverage − maintenance margin). Positions with no leverage reading are left out, and the page says how many. This is an estimate; it covers only the top 1,000 positions of each instrument; for cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
   "数全部来自 Polymarket 永续合约公开的行情接口。全部是研究读数，不是信号：这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
     "Everything comes from Polymarket's public perpetuals market data. All of it is research reading, not a signal: this page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
   // -------- 资金费率看板(/perps/funding,2026-12-17,Y7)。页面上的字在 perps 分片。
@@ -1147,8 +1149,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The largest perpetual positions across Polymarket and the last 24 hours of opens, adds, trims, closes and flips.",
   "顶上四个数：符合筛选的仓位数、多头和空头名义价值合计、最近一轮读于多久以前（几个品种读全）。":
     "Four numbers on top: positions matching the filters, total long and short notional, and how long ago the latest round was read (with how many instruments were read in full).",
-  "仓位表：全站各品种最近一轮的大户仓位，按名义价值从大到小，列地址、品种、方向、杠杆、开仓价（和现在的标记价）、名义价值（和合约数）、浮盈（和占名义价值的比例）。":
-    "The positions table: the latest round of largest positions across every instrument, largest notional first, with account, instrument, side, leverage, entry price (and the current mark), notional (and contracts) and unrealized P&L (and its share of notional).",
+  "仓位表：全站各品种最近一轮的大户仓位，按名义价值从大到小，列地址、品种、方向、杠杆、开仓价（和现在的标记价）、估算清算价（和离标记价多远）、名义价值（和合约数）、浮盈（和占名义价值的比例）。":
+    "The positions table: the latest round of largest positions across every instrument, largest notional first, with account, instrument, side, leverage, entry price (and the current mark), estimated liquidation price (and its distance from the mark), notional (and contracts) and unrealized P&L (and its share of notional).",
   "下面是最近 24 小时的开平仓：开仓、加仓、减仓、平仓、反手，带前后的净合约数、名义价值和那一轮的标记价。":
     "Below, the last 24 hours of opens, adds, trims, closes and flips, with net contracts before and after, notional and that round's mark price.",
   "表上面选品种、方向（多头 / 空头）和最低杠杆（≥5×、≥10×、≥20×），筛选写在地址里，复制链接打开是同一张表；事件跟着品种和方向筛选。":
