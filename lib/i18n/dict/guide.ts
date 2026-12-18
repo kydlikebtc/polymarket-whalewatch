@@ -1142,6 +1142,25 @@ export const DICT_GUIDE: Record<string, string> = {
     "Polymarket perpetuals settle funding every hour, so “per period” means per hour. Annualized = rate per period × periods per year, not compounded.",
   "热力格和曲线读本站自己记的小时表（每个整点小时记最后一次读到的费率），页上写本站记录始于哪一刻；更早的小时是空格。全部是研究读数，不是信号，不进战绩。":
     "The grid and the curve read this site's own hourly table (the last rate read in each clock hour), and the page says when that record starts; earlier hours are blank. All of it is research reading, not a signal, and none of it counts toward the record.",
+  // -------- 永续大户仓位(/perps/whales,2026-12-17,Y8)。页面上的字在 perps 分片。
+  "全站永续合约最大的仓位和最近 24 小时的开仓、加仓、减仓、平仓、反手。":
+    "The largest perpetual positions across Polymarket and the last 24 hours of opens, adds, trims, closes and flips.",
+  "顶上四个数：符合筛选的仓位数、多头和空头名义价值合计、最近一轮读于多久以前（几个品种读全）。":
+    "Four numbers on top: positions matching the filters, total long and short notional, and how long ago the latest round was read (with how many instruments were read in full).",
+  "仓位表：全站各品种最近一轮的大户仓位，按名义价值从大到小，列地址、品种、方向、杠杆、开仓价（和现在的标记价）、名义价值（和合约数）、浮盈（和占名义价值的比例）。":
+    "The positions table: the latest round of largest positions across every instrument, largest notional first, with account, instrument, side, leverage, entry price (and the current mark), notional (and contracts) and unrealized P&L (and its share of notional).",
+  "下面是最近 24 小时的开平仓：开仓、加仓、减仓、平仓、反手，带前后的净合约数、名义价值和那一轮的标记价。":
+    "Below, the last 24 hours of opens, adds, trims, closes and flips, with net contracts before and after, notional and that round's mark price.",
+  "表上面选品种、方向（多头 / 空头）和最低杠杆（≥5×、≥10×、≥20×），筛选写在地址里，复制链接打开是同一张表；事件跟着品种和方向筛选。":
+    "Pick an instrument, a side (long / short) and a minimum leverage (≥5×, ≥10×, ≥20×) above the table; the filters go into the address, so a copied link opens the same table. Events follow the instrument and side filters.",
+  "点品种名进品种页看它的价格、未平仓、资金费率曲线。":
+    "Click an instrument for its page with price, open interest and funding history.",
+  "每个品种上游只给前 1,000 仓，本站每 5 分钟读一轮。开平仓是拿相邻两轮比出来的：同一方向多了或少了 10% 以上算加仓或减仓，方向变了只算一条反手。":
+    "Upstream gives the top 1,000 positions of each instrument, and this site reads a round every 5 minutes. Opens and closes come from comparing two consecutive rounds: a change of 10% or more on the same side is an add or a trim, and a change of side is one flip.",
+  "防误报：某个品种在这一轮或上一轮没读全，这个品种这一轮不出任何事件；仓位多于 1,000 时，开仓、平仓只认名义价值 ≥ $50,000 且 ≥ 第 1,000 名两倍的仓位，免得把挤进、掉出前 1,000 当成开平仓。":
+    "Against false alarms: if an instrument was not read in full in this round or the last, it gets no events this round; when an instrument has more than 1,000 positions, opens and closes count only for positions of $50,000 or more and at least twice the 1,000th, so moving in or out of the top 1,000 is not taken for an open or a close.",
+  "只陈述动作，不推断意图。全部是研究读数，不是信号：不发告警、不进战绩，不进数据接口和 CSV。":
+    "It states moves and does not guess intent. All of it is research reading, not a signal: no alerts, no record, not in the data API or CSV.",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后自动生成的一页复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。":
     "A recap page generated after each big event settles: who won most, who lost most, whether smart money was on the right side, who got in before the news, and what this site flagged at the time.",

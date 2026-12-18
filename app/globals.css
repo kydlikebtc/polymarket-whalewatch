@@ -7990,6 +7990,26 @@ button.heat__group-head:focus-visible {
   font-weight: 600;
   color: var(--ww-text);
 }
+/* 永续大户仓位（/perps/whales，T29）：表上面一排筛选（品种下拉、方向、杠杆），窄屏折行；事件表横向可滚。 */
+.pw-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.pw-filters__inst select {
+  width: auto;
+  min-width: 120px;
+}
+.pw-events {
+  margin-top: var(--s-5);
+}
+.pw-events__scroll {
+  overflow-x: auto;
+}
+.pw-events__scroll .cat-table td {
+  white-space: nowrap;
+}
 .pf-me-instruments {
   max-height: 220px;
   overflow-y: auto;

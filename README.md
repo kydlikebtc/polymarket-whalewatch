@@ -62,7 +62,7 @@ A whale on Polymarket rarely announces themselves. They split a big position int
 | ⏳  | **Endgame yield**        | What a nearly decided market still pays, annualised; neg-risk sets that sum away from $1              |
 | 🐋  | **Whale rankings**       | The smart-money pool beside Polymarket's four profit boards, fill-size tiers and whale hours          |
 | 🔀  | **Polymarket vs Kalshi** | The same question priced on both venues, paired by title                                              |
-| 📉  | **Perpetuals**           | Every perpetual: price, OI, whales long vs short, history; funding board and funding alerts           |
+| 📉  | **Perpetuals**           | Every perpetual: price, OI, history; funding board and alerts; whale positions, opens, closes         |
 | ⏰  | **Market alerts**        | Price lines, 1h moves, volume surges and OI changes in personal rules; an overview every 4 hours      |
 | 📡  | **Data API & exports**   | Tiered history API, CSV export of the tables, chart embeds, an SSE stream of whale moves              |
 
@@ -180,7 +180,7 @@ Requirements: **Node 22** (what the Docker image builds and ships on; `package.j
 npm install
 
 npm run dev            # dashboard + embedded engine → http://localhost:3000
-npm run test           # 8066 tests across 699 files, no network, ~2 min
+npm run test           # 8084 tests across 702 files, no network, ~2 min
 npm run typecheck      # tsc --noEmit
 npm run worker         # optional: run the engine as a standalone process instead
 
@@ -271,15 +271,15 @@ lib/            289 modules — upstream clients, alert engine, smart-money scor
                 Telegram/X publishing, ops health
   i18n/         bilingual dictionaries + two test gates (coverage, term conflicts)
 worker/         the engine — self-scheduling loops, embedded in Next or standalone
-app/            Next.js dashboard: 54 pages, 189 route handlers (179 under /api)
+app/            Next.js dashboard: 55 pages, 190 route handlers (180 under /api)
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
 ```
 
-Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8066 tests across 699 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
+Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8084 tests across 702 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (162 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (164 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 

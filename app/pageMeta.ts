@@ -100,6 +100,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Funding rates of Polymarket perpetuals: the most positive and most negative rates now, every instrument hour by hour over the last 7 days, and one instrument's curve, with unread hours shown as gaps (research readings, not advice). Polymarket 永续合约资金费率:当期排行、7 天每小时热力格和单品种曲线。",
   },
+  "/perps/whales": {
+    title: "Polymarket perpetuals whale positions — 永续大户仓位",
+    description:
+      "The largest Polymarket perpetual positions across every instrument: account, side, leverage, entry, notional and unrealized P&L, filterable by instrument, side and leverage, with the last 24 hours of opens, adds, trims, closes and flips (research readings, not advice). 永续合约最大的仓位和 24 小时开平仓。",
+  },
   "/compare": {
     title: "Polymarket vs Kalshi — 跨平台价差",
     description:
