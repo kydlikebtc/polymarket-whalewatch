@@ -760,7 +760,7 @@ describe("runCanary against a fake upstream", () => {
     expect(notPass).toEqual([]);
     // 只在 PR 上跑的(optIn)不在每天这一轮里。
     const daily = PROBES.filter((p) => p.optIn == null);
-    expect(daily.length).toBe(PROBES.length - 14);
+    expect(daily.length).toBe(PROBES.length - 15);
     expect(run.probes.map((p) => p.id)).toEqual(daily.map((p) => p.id));
     expect(canaryStatus(run.probes)).toBe("pass");
     expect(run.requests).toBeGreaterThan(PROBES.length);

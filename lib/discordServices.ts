@@ -17,6 +17,7 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "每日指数", path: "/indices", mode: "link", detail: "页面入口" },
     { command: "services", label: "永续总表", path: "/perps", mode: "link", detail: "页面入口" },
     { command: "services", label: "跨平台价差", path: "/compare", mode: "link", detail: "页面入口" },
+    { command: "services", label: "新盘雷达", path: "/new", mode: "link", detail: "页面入口" },
     { command: "market", label: "市场卡", path: "/market", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
     { command: "accumulation", label: "拆单累计", path: "/accumulation", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },
     { command: "pulse", label: "市场脉搏", path: "/pulse", mode: "summary", detail: "最近完整 UTC 日汇总" },
@@ -34,12 +35,12 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "事件复盘", path: "/recap", mode: "link", detail: "页面入口" },
     { command: "help", label: "说明与术语", path: "/glossary", mode: "link", detail: "页面入口" },
     { command: "help", label: "使用指南", path: "/docs", mode: "link", detail: "页面入口" },
-    { command: "help", label: "功能说明书", path: "/guide", mode: "link", detail: "页面入口" },
     { command: "services", label: "API 与价格", path: "/developers", mode: "link", detail: "页面入口" },
     { command: "services", label: "API 与数据接入", path: "/api-docs", mode: "link", detail: "页面入口" },
     { command: "account", label: "账户、会员与监控", path: "/me", mode: "link", detail: "页面入口" },
 ] as const;
 // 系统状态(/status)2026-12-17 起不在菜单里:它早已撤出导航和站点地图(运维页,不对外推),永续总表(T27)要这一行的位置。
+// 功能说明书(/guide)2026-12-18 起同样不在菜单里:它也不在导航和站点地图里,使用指南(/docs)每一节都链到它;新盘雷达(T36)要这一行的位置。
 /**
  * The /services reply. Bot-answered services (摘要, 缓存摘要) take two lines each: the command, then the page.
  * Page entries are one line each, "label url", in a section of their own at the end: Discord cuts the reply at

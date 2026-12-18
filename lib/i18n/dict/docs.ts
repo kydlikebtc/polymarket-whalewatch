@@ -1415,4 +1415,23 @@ export const DICT_DOCS: Record<string, string> = {
     "An empty “Ladder inversions” table is normal: market makers close an inversion quickly. The “Implied distribution” on an event page draws the same ladder readings.",
   "「阶梯倒挂」：同一个问题问了几个门槛的事件里，盘口价格倒着、扣过手续费还剩钱的那几对。":
     "“Ladder inversions”: in events that ask one question at several levels, the pairs whose book prices are the wrong way round with money left after fees.",
+  // -------- 新盘雷达(/new,2026-12-18,Y13 T36)。页面上的字在 newMarkets 分片。
+  "Polymarket 新上线的市场：上线后谁先进场、首批大单多大、第一小时价格怎么走。":
+    "Markets that just went live on Polymarket: who got in first after launch, how big the first big trades were, and how the price moved in the first hour.",
+  "顶上四格：新盘数、有首批大单的、实时推送的状态、个人提醒入口。":
+    "Four boxes on top: new markets, those with first big trades, the live feed's status, and the way to your own alert.",
+  "新盘表：新的在前，每个新盘的首批大单、新钱包 / 钱包数、第一小时的价格小图、现价和 24 小时成交。":
+    "The new-markets table, newest first: each new market's first big trades, new wallets / wallets, a small first-hour price chart, the current price and 24h volume.",
+  "先看「只看有大单的」，找上线不久就有人重仓的新盘。":
+    "Start with \"With big trades only\" to find new markets someone bet big on soon after launch.",
+  "点市场名进市场卡看完整成交和持有人；想收通知就去个人页打开「新盘首批大单提醒」。":
+    "Click a market for its market card with all trades and holders; to get notified, switch on the new-market alert on your account page.",
+  "新盘的上线时刻是本站收到推送的时刻；短周期涨跌盘不列。":
+    "A new market's launch time is when this site received it from the feed; short up/down markets are not listed.",
+  "首批大单只算本站告警门槛以上的成交，新钱包数是下限。":
+    "First big trades count only trades above this site's alert floor, and the new-wallet count is a lower bound.",
+  "推送默认关，由运营者在管理页打开。":
+    "Alerts start switched off; the operator turns them on in the admin page.",
+  "刚上线的新市场有谁先进场？第一批大单是谁打的？":
+    "Who got into a market that just went live? Who placed the first big trades?",
 };

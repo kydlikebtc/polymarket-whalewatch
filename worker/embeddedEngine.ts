@@ -71,6 +71,13 @@ import {
   SMALL_MIN_USD,
 } from "../lib/marketDaily";
 import { createUpdownRunner } from "../lib/updown/loop";
+import { LoopTimer } from "../lib/loopTimer";
+import { createNewMarketsRunner } from "../lib/newMarkets";
+import {
+  newMarketAlertLogLine,
+  recordNewMarketAlertRun,
+  runNewMarketAlertPass,
+} from "../lib/newMarketAlerts";
 import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
 import { cheapLogLine, maybeRunCheapPass } from "../lib/cheapPositions";
 import { runComboPass } from "../lib/comboFills";
@@ -1407,10 +1414,15 @@ export function startAlertEngine(): void {
     } catch (e) {
       console.error("[engine] settlement watch failed", e);
     }
-    setTimeout(settlementWatchLoop, SETTLEMENT_WATCH_TICK_MS);
   }
+  // 新盘雷达(T36)收到 market_resolved、这个市场在表里还没结算时会叫醒它(LoopTimer:正在跑不叫醒,
+  // 两轮开始至少隔 2 分钟);平时仍是每 10 分钟一轮。
+  const settlementWatchTimer = new LoopTimer(settlementWatchLoop, {
+    minGapMs: 120_000,
+    nextMs: () => SETTLEMENT_WATCH_TICK_MS,
+  });
   // 280s 首跑:排在持仓信号验证(260s)之后,持仓快照(200s)多半已经拍完第一张。
-  setTimeout(settlementWatchLoop, 280_000);
+  settlementWatchTimer.start(280_000);
 
   // --- 大赢家出现记录(个人规则的大赢家事件,第二轮 N1,2026-11-04) -----------------
   // 每 5 分钟看一眼:有生效的规则订了「大赢家」、距上次取超过 30 分钟,才取一次「今天 ·
@@ -1734,9 +1746,53 @@ export function startAlertEngine(): void {
     } catch (e) {
       console.error("[engine] settlement wipe-out failed", e);
     }
-    setTimeout(wipeoutLoop, untilNextWipeoutPass());
   }
-  setTimeout(wipeoutLoop, untilNextWipeoutPass(130_000));
+  // 新盘雷达(T36)收到累计成交够门槛的市场结算时叫醒它(3 分钟后,两轮开始至少隔 5 分钟);平时仍按 10 分钟的格。
+  const wipeoutTimer = new LoopTimer(wipeoutLoop, {
+    minGapMs: 300_000,
+    nextMs: () => untilNextWipeoutPass(),
+  });
+  wipeoutTimer.start(untilNextWipeoutPass(130_000));
+
+  // --- 新盘雷达(Y13,T36,2026-12-18) ------------------------------------------
+  // 单独一条市场 WebSocket,打开扩展事件(lib/newMarkets.ts):new_market 记进 new_markets 并订它一小时的报价
+  // (第一小时的价格路径),market_resolved 把结算进度表里的这个市场改成现在查、叫醒上面两个循环。连接的任何
+  // 失败只记在它自己的状态里(config new_markets_ws,每分钟写一次),不碰成交采集。NEW_MARKETS_WS=0 关掉这条连接。
+  // 「新盘首批大单」提醒每 5 分钟看一次新进的大单告警(lib/newMarketAlerts.ts,站点开关默认关,关着只挪游标)。
+  // **刻意不打心跳**:只是展示和研究读数。
+  if (process.env.NEW_MARKETS_WS !== "0") {
+    const newMarkets = createNewMarketsRunner(db, {
+      wakeSettlement: (ms) => settlementWatchTimer.wake(ms),
+      wakeWipeout: (ms) => wipeoutTimer.wake(ms),
+    });
+    // 90s 首连:行情快照第一轮(20s 起)写完 market_latest,种子资产才有。
+    setTimeout(() => {
+      try {
+        newMarkets.start();
+      } catch (e) {
+        console.error("[engine] new-markets start failed", e);
+      }
+    }, 90_000);
+    setInterval(() => {
+      try {
+        newMarkets.tick(Math.floor(Date.now() / 1000));
+      } catch (e) {
+        console.error("[engine] new-markets tick failed", e);
+      }
+    }, 60_000);
+  }
+  function newMarketAlertLoop() {
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const r = runNewMarketAlertPass(db, nowSec);
+      recordNewMarketAlertRun(db, r, nowSec);
+      if (!r.skipped && (r.notices > 0 || r.hits > 0)) console.log(newMarketAlertLogLine(r));
+    } catch (e) {
+      console.error("[engine] new-market alert pass failed", e);
+    }
+    setTimeout(newMarketAlertLoop, 5 * 60_000);
+  }
+  setTimeout(newMarketAlertLoop, 150_000);
 
   // --- 尾盘年化与加总偏离(Coinglass 方向第三期 ④,2026-11-11) ---------------------
   // /yield 两张表要的两样上游读数,每 10 分钟一轮(lib/yieldSweep.ts):

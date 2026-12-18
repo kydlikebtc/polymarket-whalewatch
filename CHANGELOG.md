@@ -38,6 +38,31 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — New markets radar (新盘雷达, Y13)
+
+New page `/new`: markets that just went live on Polymarket and who got in first. The engine opens one more market
+WebSocket (its own connection, not the up/down recorder's) subscribed to one or two low-traffic seed assets with
+`custom_feature_enabled: true` and `initial_dump: false`. Each `new_market` is stored in `new_markets` (kept 90 days) with
+the moment the site saw it; short up/down markets (5m/15m/hourly/4h, over a thousand a day) are only counted. The first
+outcome of each stored market is subscribed for an hour (at most 100 at a time) and its mid between best bid and best ask
+(spread ≤ 10¢, else the last trade) is kept per minute as the first-hour price path. Each `market_resolved` records the
+result, sets the market's next check in `settlement_watch` to now and wakes the resolution tracker, and, for markets with
+$100,000+ lifetime volume, wakes the wipe-out pass 3 minutes later (both loops now run on `lib/loopTimer.ts`: never woken
+while running, at least 2 / 5 minutes between starts). Same PING / silent-close / backoff rules as the recorder; any
+failure only counts in the connection's own status (`config new_markets_ws`, shown on the new /manage 「新盘雷达」 card)
+and never touches trade collection; `NEW_MARKETS_WS=0` turns the connection off. The page lists each new market's earliest
+big trades (large/smart alerts within 24 h of launch, smart money and new wallets tagged), new wallets among the wallets
+behind them (a lower bound), the first-hour sparkline (falling back to the snapshot's 5-minute line), the current price
+and 24 h volume; 24 or 6 hours, all or with big trades only. Page API `/api/new-markets`.
+The alert 「新盘首批大单」: paid members set a minimum per trade (default $10,000); checked every 5 minutes over alerts after
+a cursor, one message per user per pass, one alert per new market per user. Site switch `new_market_alerts` defaults off
+(GATES row, manual; while off the pass only moves the cursor, and queued alerts are not delivered); own rule table
+`new_market_alert_rules` as T28/T30/T35. APIs `/api/me/new-market-alerts`, `/api/admin/new-market-alerts`.
+The fields follow the docs page read 12-18; this container cannot reach the WebSocket host and the GitHub runner is down,
+so the PR-only canary probe `ws-market-features` (`CANARY_NEW_MARKETS_PASS`) is the first live check — including whether
+`new_market` arrives regardless of the subscribed assets. The Discord services menu drops 功能说明书 (/guide, outside the
+nav and sitemap, linked from every /docs section) to make room for the page.
+
 ### 2026-12-18 — Ladder pages and the ladder inversion alert (阶梯盘页面, Y12)
 
 T34's ladder readings become visible. Event pages that are ladders get an "隐含分布" block per family: range ladders as

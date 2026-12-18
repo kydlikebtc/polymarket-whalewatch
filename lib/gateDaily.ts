@@ -30,6 +30,11 @@ import { loadCrosscheckReport } from "./settlementCrosscheck";
 import { falseCheckText, readFalseCheckStatus } from "./perps/falseCheck";
 import { getPerpsWhaleAlerts, readPerpsWhaleStatus } from "./perps/whaleAlerts";
 import {
+  getNewMarketAlerts,
+  newMarketAlertGateText,
+  readNewMarketAlertStatus,
+} from "./newMarketAlerts";
+import {
   getLadderAlerts,
   ladderAlertGateText,
   readLadderAlertStatus,
@@ -419,6 +424,17 @@ function readLadderAlerts(ctx: GateCtx): GateResult {
     verdict: "ready",
     state,
     text: ladderAlertGateText(s),
+    reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
+  };
+}
+
+function readNewMarketAlerts(ctx: GateCtx): GateResult {
+  const state: GateState = getNewMarketAlerts(ctx.db) ? "on" : "off";
+  const s = readNewMarketAlertStatus(ctx.db, ctx.nowSec);
+  return {
+    verdict: "ready",
+    state,
+    text: newMarketAlertGateText(s),
     reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
   };
 }
@@ -853,6 +869,22 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: true,
     read: readLadderAlerts,
+  },
+  {
+    id: "new_market_alerts",
+    kind: "switch",
+    label: "新盘首批大单提醒",
+    changes:
+      "个人页「监控规则」可以开新盘首批大单提醒：新盘上线 24 小时内出现够用户门槛的大单就通知，同一个新盘一人一次",
+    basis:
+      "运营者决定：只读本站的大单告警和新盘表，不多打上游；新盘来自市场 WebSocket（按文档，运行器探针确认字段）",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readNewMarketAlerts,
   },
   {
     id: "index_fresh_public",
