@@ -263,9 +263,9 @@ beforeEach(() => {
 });
 
 describe("清单", () => {
-  it("16 个开关和决定加一行研究读数，编号唯一", () => {
-    expect(GATES).toHaveLength(17);
-    expect(GATES.filter((g) => g.kind !== "research")).toHaveLength(16);
+  it("17 个开关和决定加一行研究读数，编号唯一", () => {
+    expect(GATES).toHaveLength(18);
+    expect(GATES.filter((g) => g.kind !== "research")).toHaveLength(17);
     expect(new Set(GATES.map((g) => g.id)).size).toBe(GATES.length);
   });
 });
@@ -452,13 +452,13 @@ describe("一天一次、存表、消息", () => {
   it("同一天重跑不重算；消息不超过 Telegram 的 4,096 字", () => {
     const db = openDb(":memory:");
     const run = maybeComputeGateDaily(db, DAY0 + 600, {});
-    expect(run?.rows).toHaveLength(17);
+    expect(run?.rows).toHaveLength(18);
     expect(maybeComputeGateDaily(db, DAY0 + 3_600, {})).toBeNull();
     const stored = readGateDaily(db);
     expect(stored?.day).toBe("2026-12-17");
     expect(stored?.rows.map((r) => r.id)).toEqual(GATES.map((g) => g.id));
     const section = renderGateSection(stored);
-    expect(section.split("\n")).toHaveLength(18);
+    expect(section.split("\n")).toHaveLength(19);
     expect(section.length).toBeLessThan(4_096);
     expect(section).toContain("合单推送：可以开");
     expect(section).toContain("对冲腿那一行：读数齐了");

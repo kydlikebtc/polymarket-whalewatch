@@ -198,6 +198,7 @@ import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
 import { freezeWeeklyReports } from "../lib/weeklyArchive";
+import { freezeIndices, freezeLogLine } from "../lib/indices";
 import { createBackupState, maybeDailyBackup } from "../lib/dbBackup";
 import { evaluateHealth } from "../lib/health";
 import { runDeliveryCycle, type DeliveryChannel } from "../lib/signalDelivery";
@@ -2513,6 +2514,15 @@ export function startAlertEngine(): void {
           if (frozen > 0) console.log(`[weeklyArchive] 冻结了 ${frozen} 周的周报`);
         } catch (e) {
           console.error("[weeklyArchive] 冻结失败", e);
+        }
+        // 指数定稿(Y27,T16,lib/indices.ts):前一天的数在 UTC 00:20 定稿(结算清零额 08:10),首次运行
+        // 从数据最早的那天回填(一轮最多 120 天、20 秒)。平时只读四个游标就返回;出错只打日志。
+        try {
+          const r = freezeIndices(db, Math.floor(Date.now() / 1000));
+          if (r.rows > 0 || r.more || Object.values(r.byIndex).some((b) => b.days > 0))
+            console.log(freezeLogLine(r));
+        } catch (e) {
+          console.error("[indices] 定稿失败", e);
         }
         runTgContentCycle({
           db,

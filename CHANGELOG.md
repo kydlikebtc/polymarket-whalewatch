@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Four daily indices, engine and admin card (指数引擎, Y27)
+
+Four indices are computed once per UTC day and frozen into the new permanent table `index_daily` (157 tables);
+a frozen row is never rewritten, and a day that cannot be read gets no row rather than a zero. 聪明钱买入占比:
+smart-money taker buys over buys plus sells, site-wide from `series_flow_hour` and per category from the smart
+bucket of `series_flow_1h` (markets outside the snapshot dictionary and short-window markets count only
+site-wide). 鲸鱼净流入: buys minus sells of $10k-plus taker fills. Both need all 24 hours whole and final. 结算清零额:
+the losing side's top-100 holder cost of markets settled that day, a lower bound, frozen at 08:10 UTC the next day
+because settled markets are read for hours afterwards. 新钱包押冷门数: large and smart-money buys at 20¢ or less from
+new or short-history wallets, the same cut as the 事件前异常押注 card (its query is now shared). The rest freeze at
+00:20 UTC from the engine's 30-second loop; the first run backfills from the earliest data, up to 120 days a round.
+The name 聪明钱多空比 from the brainstorm became 聪明钱买入占比, because Yes sides of different markets cannot be
+added. New card under 信号健康度 and `/api/admin/indices`; switch `index_fresh_public` (default off, a manual row in
+the switch table) gates the fresh-wallet count for the public pages that come next. Refinements to the phase-2
+plan are in `docs/plans/2026-12-17-y-series-phase2.md`.
+
 ### 2026-12-17 — My positions check-up (我的持仓体检, Y16)
 
 New 我的持仓 tab on `/me`: a signed-in user pastes up to three wallet addresses (public data only, no signature;

@@ -573,6 +573,7 @@ describe("PERMANENT_TABLES", () => {
       "order_outcomes",
       "order_params",
       "weekly_reports",
+      "index_daily",
       "switch_log",
       "perps_instruments",
       "perps_stats_day",

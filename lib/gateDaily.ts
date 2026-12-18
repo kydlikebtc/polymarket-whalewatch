@@ -2,6 +2,7 @@ import type { DB } from "./db";
 import { listDiscordRoutes } from "./discordConfig";
 import { freshLongshotReport } from "./freshLongshots";
 import { getHedgeTagPush, sampleHedgeTags } from "./hedgeLegs";
+import { getIndexFreshPublic, readIndexStatus } from "./indices";
 import {
   getVerdictPush,
   readVerdictRecord,
@@ -387,6 +388,21 @@ function readMyPositionExit(ctx: GateCtx): GateResult {
   return { verdict: "ready", state, text: positionExitGateText(s), reading };
 }
 
+function readIndexFresh(ctx: GateCtx): GateResult {
+  const state: GateState = getIndexFreshPublic(ctx.db) ? "on" : "off";
+  const line = readIndexStatus(ctx.db, ctx.nowSec).lines.find(
+    (l) => l.id === "fresh_longshot_bets_v1",
+  );
+  const days = line?.recent.filter((d) => d.value != null).length ?? 0;
+  const reading = { rows: line?.rows ?? 0, recentDays: days };
+  return {
+    verdict: "ready",
+    state,
+    text: `已定稿 ${line?.rows ?? 0} 天，最近 14 天有 ${days} 天`,
+    reading,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 要人看的几项
 
@@ -697,6 +713,20 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: true,
     read: readMyPositionExit,
+  },
+  {
+    id: "index_fresh_public",
+    kind: "switch",
+    label: "新钱包押冷门数公开",
+    changes: "指数页、站点地图和数据接口里出现「新钱包押冷门数」",
+    basis: "运营者决定：管理页上看过几周的走势，确认这个计数不会被读成点名",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readIndexFresh,
   },
   {
     id: "hedge_tag",
