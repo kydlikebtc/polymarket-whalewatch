@@ -38,6 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Prediction-market ↔ perpetuals links (预测盘和永续联动, Y11)
+
+Prediction-market event pages whose title names an asset that also trades as a Polymarket perpetual get a strip
+"同一标的的永续" with the perp's mark price and funding rate (per period and annualized); perp instrument pages get
+"相关的预测盘事件", up to 12 events. Pairs come from title keywords in three classes — crypto (Bitcoin/BTC, Ethereum/ETH,
+Solana/SOL with a price word), macro (oil, gold but not medals or Golden Gloves, the S&P, with a price word) and Pre-IPO
+(the company name with a listing word, only for instruments marked Pre-IPO) — against events in the latest market
+snapshot and perps that are not delisted. An admin card on /manage (信号健康度 → 预测盘和永续配对) lists every pair and
+lets an admin add or remove one by hand (config `perps_pairs_override`, changes logged in `config_history`); a removal
+beats the rule, and a hand-added pair shows only while both sides exist. The same card reports how many perps whale
+accounts (latest positions round ∪ latest weekly board) also appear in the prediction wallet table and the smart-money
+pool, as counts and ratios only: the same address is not proof of the same person. New page API `/api/perps/pairs` and
+admin API `/api/admin/perps-pairs`; no new table, no upstream calls.
+
 ### 2026-12-18 — Perpetuals leaderboard and wallet pages (永续排行榜、永续钱包页, Y10)
 
 New page `/perps/leaderboard` (nav 资金 → 永续排行榜): the official Polymarket perpetuals leaderboard for day, week,

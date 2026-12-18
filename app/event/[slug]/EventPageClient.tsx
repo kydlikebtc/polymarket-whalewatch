@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { EventPerpsStrip } from "../../perps/PerpsPairStrip";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -991,6 +992,8 @@ export default function EventPageClient() {
       {data && !missing && (
         <>
           <Kpis data={data} />
+          {/* 同一标的的永续（Y11 / T33）：没有配对就不画。 */}
+          <EventPerpsStrip eventSlug={data.slug} />
           {/* 结果走势(图表化 V9):事件在了再读,gamma 事件行这时是热的。 */}
           <EventTrendSection slug={data.slug} locale={locale} />
           <MarketsSection data={data} />

@@ -265,7 +265,7 @@ lib/            289 个模块 —— 上游客户端、告警引擎、聪明钱�
                 Telegram/X 播报、运维健康
   i18n/         双语词典 + 两道测试闸（覆盖率、术语冲突）
 worker/         引擎 —— 一组自己排期的循环，可嵌入 Next 或独立运行
-app/            Next.js 看板：58 个页面、195 个路由处理器（其中 185 个在 /api 下）
+app/            Next.js 看板：58 个页面、197 个路由处理器（其中 187 个在 /api 下）
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           接口契约、设计与实现文档、截图  → docs/README.md

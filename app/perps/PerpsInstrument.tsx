@@ -44,7 +44,9 @@ import {
   Tag,
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
+import type { PairEvent } from "../../lib/perps/pairs";
 import { LiqCaveats } from "./LiqCaveats";
+import { PerpEventsStrip } from "./PerpsPairStrip";
 import { PerpsAddr } from "./PerpsAddr";
 import {
   fundingAnnualText,
@@ -73,8 +75,11 @@ function Change({ v }: { v: number | null }) {
 
 export function PerpsInstrumentPage({
   initial,
+  pairedEvents = [],
 }: {
   initial: PerpsInstrumentView;
+  /** 相关的预测盘事件（T33）；没有就不出链接条。 */
+  pairedEvents?: readonly PairEvent[];
 }) {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
@@ -378,6 +383,8 @@ export function PerpsInstrumentPage({
       {error ? (
         <LoadError error={error} onRetry={() => void load(range)} />
       ) : null}
+
+      <PerpEventsStrip events={pairedEvents} />
 
       <section className="kpi kpi--four" style={{ marginBottom: "var(--s-5)" }}>
         <StatCard label={t("标记价")}>
