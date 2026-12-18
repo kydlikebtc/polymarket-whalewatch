@@ -90,6 +90,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Markets that just went live on Polymarket, seen on the live market feed, with the first big trades after launch, the new wallets that came in and each market's first-hour price path (research readings, not advice). Polymarket 新上线的市场：首批大单、进场的新钱包、第一小时的价格。",
   },
+  "/voices": {
+    title: "Holder comments — 持仓者发言",
+    description:
+      "What Polymarket holders say themselves: comments from smart money and large holders on the busiest markets, with each author's position, shown as plain text (third-party content, not this site's views). 持有人自己怎么说：聪明钱和大额持有人在 Polymarket 评论区的发言。",
+  },
   "/wipeouts": {
     title: "Settlement wipe-outs — 结算清零",
     description:

@@ -231,6 +231,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/new",
       },
       {
+        want: "重仓这个市场的人自己在评论区怎么说？",
+        label: "持仓者发言",
+        href: "/voices",
+      },
+      {
         want: "有人在下串关（组合单）吗？押了什么？",
         label: "组合单雷达",
         href: "/combos",
@@ -1206,6 +1211,31 @@ export const DOCS_SECTIONS: DocsSection[] = [
       "战绩太长被截断时，胜率和 ROI 显示「—」，判决降为「样本不可判」，不会给你一个错的数。",
     ],
     guideId: "selftest",
+  },
+  {
+    id: "voices",
+    group: "smart",
+    title: "持仓者发言",
+    href: "/voices",
+    lead: "持有人自己怎么说：Polymarket 评论区里聪明钱和大额持有人的发言，和他们手里的仓位放在一起看。",
+    what: [
+      "顶上四格：发言条数、聪明钱发言、发言的钱包数、评论区读取的状态。",
+      "发言流：新的在前，每条带作者、聪明钱标记、作者持仓、时间、正文和市场；市场卡上也有这个市场的几条。",
+    ],
+    steps: [
+      "先切「只看聪明钱」或「≥ $100K」，看重仓的人怎么说。",
+      "点作者进钱包页核对他的战绩和仓位；想收通知就去个人页打开「持仓者发言提醒」。",
+    ],
+    tips: [
+      "这是第三方写的内容，不代表本站观点，只按纯文本显示，链接都去掉了。",
+      "持仓是本站读到时折的美元，作者之后可能已经加仓或卖出。",
+      "推送默认关，由运营者在管理页打开。",
+    ],
+    links: [
+      { label: "鲸鱼排行", href: "/whales" },
+      { label: "监控规则与通知", href: "/me?tab=monitoring" },
+    ],
+    guideId: "voices",
   },
   {
     id: "wallet",

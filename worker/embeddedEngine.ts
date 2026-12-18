@@ -78,6 +78,17 @@ import {
   recordNewMarketAlertRun,
   runNewMarketAlertPass,
 } from "../lib/newMarketAlerts";
+import {
+  HC_STEP_SEC,
+  holderCommentsLogLine,
+  holderCommentsNeedsWarn,
+  runHolderCommentsPass,
+} from "../lib/holderComments";
+import {
+  holderCommentAlertLogLine,
+  recordHolderCommentAlertRun,
+  runHolderCommentAlertPass,
+} from "../lib/holderCommentAlerts";
 import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
 import { cheapLogLine, maybeRunCheapPass } from "../lib/cheapPositions";
 import { runComboPass } from "../lib/comboFills";
@@ -1964,6 +1975,50 @@ export function startAlertEngine(): void {
     setTimeout(mmInventoryLoop, untilNextMmPass());
   }
   setTimeout(mmInventoryLoop, untilNextMmPass(150_000));
+
+  // --- 持仓者发言(Y15 / T37,2026-12-18) --------------------------------------------------
+  // 未平仓量前 50 的市场所在的事件,每小时读一次 Polymarket 评论区(gamma /comments,带持仓、只要持有人),
+  // 作者在聪明钱池里或持仓 ≥ $1,000 的留下(lib/holderComments.ts)。每 10 分钟一轮,一轮最多 25 个这一小时
+  // 还没读的事件,和做市商库存同一个节奏。每轮之后跑一次「持仓者发言」个人提醒(站点开关默认关,关着只挪游标)。
+  //
+  // 排在每个 10 分钟格的第 420 秒:做市商库存(第 390 秒)用的是 Data API,这里是 gamma;链上读数(第 450 秒)
+  // 用的是 Polygon 节点。首轮等到启动 170 秒之后。**刻意不打心跳**:只是展示读数,读不到不影响别的。
+  // HOLDER_COMMENTS=0 关掉整条循环。
+  if (process.env.HOLDER_COMMENTS !== "0") {
+    const HC_OFFSET_MS = 420_000;
+    const untilNextHcPass = (notBeforeMs = 0) => {
+      const step = HC_STEP_SEC * 1000;
+      const ms = Date.now() % step;
+      let wait =
+        ms < HC_OFFSET_MS ? HC_OFFSET_MS - ms : step - ms + HC_OFFSET_MS;
+      while (wait < notBeforeMs) wait += step;
+      return wait;
+    };
+    let lastHcLogHour = -1;
+    const holderCommentsLoop = async () => {
+      try {
+        const r = await runHolderCommentsPass(db);
+        if (holderCommentsNeedsWarn(r)) {
+          console.warn(holderCommentsLogLine(r));
+        } else if (r.stored > 0 && r.hour !== lastHcLogHour) {
+          lastHcLogHour = r.hour;
+          console.log(holderCommentsLogLine(r));
+        }
+      } catch (e) {
+        console.error("[engine] holder comments pass failed", e);
+      }
+      try {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const a = runHolderCommentAlertPass(db, nowSec);
+        recordHolderCommentAlertRun(db, a, nowSec);
+        if (!a.skipped && a.notices > 0) console.log(holderCommentAlertLogLine(a));
+      } catch (e) {
+        console.error("[engine] holder comment alert pass failed", e);
+      }
+      setTimeout(holderCommentsLoop, untilNextHcPass());
+    };
+    setTimeout(holderCommentsLoop, untilNextHcPass(170_000));
+  }
 
   // --- 疑似同一人的链上读数(下一轮脑暴 W18,2026-12-11) ---------------------------------
   // 每 10 分钟一轮,按 Polygon 节点的调用预算(一轮最多 60 次、2 分钟)读一批候选钱包的第一笔入金是谁打

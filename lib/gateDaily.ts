@@ -30,6 +30,11 @@ import { loadCrosscheckReport } from "./settlementCrosscheck";
 import { falseCheckText, readFalseCheckStatus } from "./perps/falseCheck";
 import { getPerpsWhaleAlerts, readPerpsWhaleStatus } from "./perps/whaleAlerts";
 import {
+  getHolderCommentAlerts,
+  holderCommentAlertGateText,
+  readHolderCommentAlertStatus,
+} from "./holderCommentAlerts";
+import {
   getNewMarketAlerts,
   newMarketAlertGateText,
   readNewMarketAlertStatus,
@@ -435,6 +440,17 @@ function readNewMarketAlerts(ctx: GateCtx): GateResult {
     verdict: "ready",
     state,
     text: newMarketAlertGateText(s),
+    reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
+  };
+}
+
+function readHolderCommentAlerts(ctx: GateCtx): GateResult {
+  const state: GateState = getHolderCommentAlerts(ctx.db) ? "on" : "off";
+  const s = readHolderCommentAlertStatus(ctx.db, ctx.nowSec);
+  return {
+    verdict: "ready",
+    state,
+    text: holderCommentAlertGateText(s),
     reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
   };
 }
@@ -885,6 +901,22 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: true,
     read: readNewMarketAlerts,
+  },
+  {
+    id: "holder_comment_alerts",
+    kind: "switch",
+    label: "持仓者发言提醒",
+    changes:
+      "个人页「监控规则」可以开持仓者发言提醒：本站读到的 Polymarket 评论里，作者持仓够用户门槛（或在聪明钱池里）就通知",
+    basis:
+      "运营者决定：只读本站存下的评论表，不多打上游；评论是第三方内容，消息里按纯文本引用并写明出处",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readHolderCommentAlerts,
   },
   {
     id: "index_fresh_public",

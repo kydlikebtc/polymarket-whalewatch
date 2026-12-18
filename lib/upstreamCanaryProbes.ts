@@ -158,6 +158,7 @@ import {
 } from "./perps/client";
 import { judgeGateP1, runPerpsRound } from "./perps/collect";
 import { parseLadderNumber, parseLadders } from "./ladder";
+import { fetchEventComments } from "./holderComments";
 import { readUpstreamStatus } from "./upstreamStatus";
 import { fetchFirstActivityTs } from "./walletAge";
 import { fetchRecentTrades } from "./walletProfile";
@@ -4849,6 +4850,50 @@ const gammaLadderProbe: Probe = {
   },
 };
 
+/**
+ * 持仓者发言（Y15，T37，lib/holderComments.ts）：gamma /comments 按事件数字 id 读、带持仓（get_positions）、只要持有人
+ * （holders_only）。12-18 实读：作者交易钱包在 profile.proxyWallet，持仓是 profile.positions[{tokenId, positionSize}]，
+ * positionSize 是 6 位小数的整数字符串。问评论最多的一个开着的事件，看这些还在不在。
+ */
+const gammaCommentsProbe: Probe = {
+  id: "gamma-comments",
+  group: "gamma",
+  label: "GET /comments · 持仓者发言（按事件、带持仓、只要持有人）",
+  async run(c) {
+    const { rows } = await fetchGammaPage(
+      "events",
+      { closed: "false", order: "commentCount", ascending: "false", limit: 5 },
+      { label: "canary", timeoutMs: 30_000 },
+    );
+    const ev = rows.find((r) => Number(r.id) > 0);
+    if (!ev) {
+      c.expectRows(0, "事件", { strict: false });
+      return;
+    }
+    const comments = await fetchEventComments(Number(ev.id), undefined, 20);
+    c.expectRows(comments.length, "评论", { match: "/comments" });
+    c.requireKeys(c.firstRow("/comments"), ["id", "body", "createdAt", "profile"], "评论行");
+    if (comments.length === 0) return;
+    const withWallet = comments.filter((x) => x.wallet != null).length;
+    const withPos = comments.filter((x) => x.positions.length > 0).length;
+    const first = c.firstRow("/comments");
+    const profile = first && typeof first.profile === "object" && first.profile ? (first.profile as Record<string, unknown>) : null;
+    const rawPos = Array.isArray(profile?.positions) ? (profile!.positions as unknown[]) : [];
+    const sizeShape = rawPos.length
+      ? rawPos.every((p) => typeof (p as { positionSize?: unknown })?.positionSize === "string" && /^\d+$/.test((p as { positionSize: string }).positionSize))
+      : null;
+    c.info(
+      `事件 ${String(ev.slug ?? ev.id)}（评论 ${String(ev.commentCount ?? "?")} 条）最新 ${comments.length} 条：带交易钱包 ${withWallet} 条，带持仓 ${withPos} 条`,
+    );
+    if (withWallet === 0)
+      c.fail("comments_no_wallet", "评论一条都没有 profile.proxyWallet：认不出作者是哪个交易钱包，持仓者发言没法筛");
+    if (withPos === 0)
+      c.warn("comments_no_positions", "holders_only=true 读到的评论一条都没带持仓：get_positions 可能不起作用了，只剩聪明钱作者能留下");
+    if (sizeShape === false)
+      c.warn("comments_size_shape", "positionSize 不再是整数字符串：本站按 6 位小数的整数读股数，要改");
+  },
+};
+
 export const PROBES: Probe[] = [
   tradesProbe,
   tradesMarketProbe,
@@ -4921,6 +4966,7 @@ export const PROBES: Probe[] = [
   // 只在 CANARY_PERPS_PASS=1 时跑(永续采集的 PR 上)。
   perpsLoopProbe,
   gammaLadderProbe,
+  gammaCommentsProbe,
   // 只在 CANARY_NEW_MARKETS_PASS=1 时跑(新盘雷达的 PR 上)。
   wsMarketFeaturesProbe,
 ];

@@ -267,6 +267,9 @@ function currentRecipient(db: DB, userId: number, channel: DeliveryChannel, even
   } else if ((event.kind as string) === "new_market_whale") {
     // 新盘首批大单(Y13 T36,lib/newMarketAlerts.ts):规则在 new_market_alert_rules;站点开关关掉后已排队的也不发。
     if (!configOn(db, "new_market_alerts") || !ownRuleAllows(db, "new_market_alert_rules", userId, channel)) return null;
+  } else if ((event.kind as string) === "holder_comment") {
+    // 持仓者发言(Y15 T37,lib/holderCommentAlerts.ts):规则在 holder_comment_alert_rules;站点开关关掉后已排队的也不发。
+    if (!configOn(db, "holder_comment_alerts") || !ownRuleAllows(db, "holder_comment_alert_rules", userId, channel)) return null;
   } else if ((event.kind as string) === "perps_whale") {
     // 永续大户动作(Y8 T30,lib/perps/whaleAlerts.ts):规则在 perps_whale_rules;站点开关关掉后已排队的也不发。
     if (!perpsWhaleSwitchOn(db) || !ownRuleAllows(db, "perps_whale_rules", userId, channel)) return null;
@@ -286,7 +289,7 @@ function perpsWhaleSwitchOn(db: DB): boolean {
 function configOn(db: DB, key: string): boolean {
   try { return (db.prepare("SELECT value FROM config WHERE key=?").get(key) as { value: string } | undefined)?.value === "1"; } catch { return false; }
 }
-function ownRuleAllows(db: DB, table: "position_exit_rules" | "perps_funding_rules" | "perps_whale_rules" | "ladder_alert_rules" | "new_market_alert_rules", userId: number, channel: DeliveryChannel): boolean {
+function ownRuleAllows(db: DB, table: "position_exit_rules" | "perps_funding_rules" | "perps_whale_rules" | "ladder_alert_rules" | "new_market_alert_rules" | "holder_comment_alert_rules", userId: number, channel: DeliveryChannel): boolean {
   try {
     const r = db.prepare(`SELECT channels, active FROM ${table} WHERE user_id=?`).get(userId) as { channels: string; active: number } | undefined;
     if (!r || r.active !== 1) return false;

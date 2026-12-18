@@ -1244,4 +1244,21 @@ export const DICT_GUIDE: Record<string, string> = {
     "The first-hour price is the first outcome's mid between best bid and best ask each minute (the last trade when the spread is over 10¢), for up to 100 new markets at a time; missed ones are filled from the market snapshot's 5-minute line, and with neither it shows \"—\".",
   "同一条推送里的 market_resolved（市场结算）会让持仓榜的结算进度和结算清零记录早一点去查，口径不变。全部是研究读数，不是信号：不进战绩。":
     "The market_resolved events in the same feed make the holdings resolution tracker and the settlement wipe-out record check sooner, with the same rules. All of it is research reading, not a signal: not in the record.",
+  // -------- 持仓者发言(/voices,2026-12-18,Y15 T37)。页面上的字在 voices 分片。
+  "持有人自己怎么说：Polymarket 评论区里聪明钱和大额持有人的发言。":
+    "What holders say themselves: comments from smart money and large holders in Polymarket's comment section.",
+  "顶上四格：所选时间窗里存下的发言条数、其中聪明钱的、发言的钱包数、评论区上次读到的时刻。":
+    "Four boxes on top: how many comments were kept in the chosen window, how many came from smart money, how many wallets commented, and when the comment section was last read.",
+  "发言流：新的在前，每条写作者（Polymarket 上公开的名字，没公开就是缩写的地址）、聪明钱标记、作者在这个市场的持仓、多久以前、正文和所在的市场。":
+    "The comment stream, newest first: each shows the author (their public Polymarket name, or a shortened address when the name is not public), a smart-money tag, the author's position in that market, how long ago, the text and the market.",
+  "选时间窗（24 小时 / 7 天 / 30 天）、只看聪明钱、作者持仓下限（不限 / $10K / $100K）。筛选写在地址里，页面每 60 秒自己刷新。":
+    "Pick the window (24 hours / 7 days / 30 days), smart money only, and a minimum author position (any / $10K / $100K). Filters live in the address, and the page refreshes itself every 60 seconds.",
+  "点作者打开本站的钱包页，点市场名打开市场卡；市场卡上也有一块「持仓者发言」，列这个市场最近 30 天的 5 条。想收通知：在个人页「监控规则」里打开「持仓者发言提醒」，设作者持仓门槛（默认 $10,000）或只看聪明钱。付费档可用，站点开关默认关。":
+    "Click an author to open this site's wallet page and a market name to open the market card; the market card also has a “Holder comments” block with up to 5 comments from the last 30 days. For notifications, switch on “Holder comment alerts” under Monitoring on your account page and set a minimum author position (default $10,000) or smart money only. Paid plans; the site switch is off by default.",
+  "来自 Polymarket 评论区，不代表本站观点。本站每小时读一次未平仓量前 50 的市场所在事件的评论（只要持有人的、带持仓），评论只按纯文本显示，链接全部去掉。":
+    "From Polymarket's comment section; not this site's views. Every hour this site reads the comments (holders only, with positions) on the events behind the top 50 markets by open interest; comments are shown as plain text only and every link is removed.",
+  "只留作者在聪明钱池里、或在这个事件的某个市场持仓不少于 $1,000 的；去掉太短的（不到 12 个字）、带链接的、和之前重复的、被举报 3 次以上的；正文最多 500 字。":
+    "Only comments whose author is in the smart-money pool or holds at least $1,000 in one of the event's markets are kept; too-short ones (under 12 characters), ones with links, repeats and ones reported 3 or more times are dropped; text is kept up to 500 characters.",
+  "持仓是本站读到时按行情快照价格折的美元，不是现在的；作者的交易钱包取 Polymarket 资料里的代理钱包。只陈述读数，不推断意图，不进战绩。":
+    "Positions are valued in dollars at the market snapshot's price when this site read them, not now; the author's trading wallet is the proxy wallet on their Polymarket profile. Readings only, no guess at intent, not in the record.",
 };

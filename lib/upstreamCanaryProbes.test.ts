@@ -299,6 +299,10 @@ function gammaRows(
         ],
       };
     }
+    // 持仓者发言探针：按评论数排序、不带 slug → 一个评论多的事件。
+    if (q.getAll("slug").length === 0 && q.get("order") === "commentCount") {
+      return { rows: [{ id: "77", slug: "busy-event", title: "Busy event", commentCount: 2127 }] };
+    }
     return {
       rows: q.getAll("slug").map((slug) => {
         // 任何涨跌 slug 都答(不和 NOW 对齐):测试跑过 5 分钟边界也不会找不到。
@@ -339,6 +343,30 @@ function gammaRows(
   return { rows: ids.map((id) => OPEN_MARKETS[id]).filter((m) => m != null) };
 }
 
+// 持仓者发言(gamma /comments,12-18 实读的形状):一页裸数组,从新到旧。
+const COMMENTS = [
+  {
+    id: "3374483",
+    body: "Holding yes, the polls moved this week.",
+    parentEntityType: "Event",
+    parentEntityID: 77,
+    userAddress: "0x" + "d0".repeat(20),
+    createdAt: iso(NOW - 600),
+    updatedAt: iso(NOW - 590),
+    profile: {
+      name: "nicolas",
+      pseudonym: "Grateful-Ore",
+      displayUsernamePublic: true,
+      proxyWallet: "0x" + "f2".repeat(20),
+      baseAddress: "0x" + "d0".repeat(20),
+      positions: [{ tokenId: "901", positionSize: "7457921579" }],
+    },
+    reactions: [],
+    reportCount: 0,
+    reactionCount: 1,
+  },
+];
+
 // 结算说明(gamma /market-clarifications):一页裸数组,从新到旧。
 const CLARIFY_MARKET_ID = 12345;
 const CLARIFICATIONS = [902, 901].map((id) => ({
@@ -362,6 +390,8 @@ const CLARIFICATIONS = [902, 901].map((id) => ({
 
 function gammaRoute(url: URL): unknown {
   if (url.pathname === "/market-clarifications") return CLARIFICATIONS;
+  // 持仓者发言（T37）：按事件读，带持仓。
+  if (url.pathname === "/comments") return url.searchParams.get("parent_entity_type") === "Event" ? COMMENTS : [];
   const m = /^\/(markets|events)(\/keyset)?$/.exec(url.pathname);
   if (!m) return undefined;
   const kind = m[1] as "markets" | "events";

@@ -38,6 +38,27 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Holder comments (持仓者发言, Y15)
+
+New page `/voices` and a market-card block: what holders say themselves. Every 10 minutes (the market-maker inventory
+cadence) the engine reads up to 25 events per pass, each once an hour: the events behind the top 50 fresh, non-short
+markets by open interest. Comments come from gamma `GET /comments?parent_entity_type=Event&parent_entity_id=…&get_positions=true&holders_only=true`
+(read live 12-18: comments hang on events — asking by market answers 4xx — the author's trading wallet is
+`profile.proxyWallet`, positions are `profile.positions[{tokenId, positionSize}]` with `positionSize` a 6-decimal integer
+string). Event numeric ids are looked up by slug on gamma `/events/keyset` and cached in `holder_comment_events`. A comment
+is kept when its author is in the smart-money pool or holds at least $1,000 in one of the event's markets (shares × the
+snapshot price; it hangs on the author's largest market); dropped when under 12 characters, carrying a link, repeating a
+stored text (any author, 90 days), reported 3+ times, or without a trading wallet; text is cleaned and cut at 500
+characters. Table `holder_comments` (90 days). Comments are third-party content: rendered only as React text nodes, links
+stripped again on read, and both the page and the card say 「来自 Polymarket 评论区，不代表本站观点」. Page APIs
+`/api/voices`, `/api/market/{conditionId}/voices`. `HOLDER_COMMENTS=0` turns the loop off.
+The alert 「持仓者发言」: paid members set a minimum author position (default $10,000) or smart money only; after each
+pass over comments stored after a cursor, one message per user per pass (up to 5 quoted as plain text, Discord copy
+escaped). Site switch `holder_comment_alerts` defaults off (GATES row, manual); own rule table
+`holder_comment_alert_rules`. APIs `/api/me/holder-comment-alerts`, `/api/admin/holder-comment-alerts` (/manage card
+「持仓者发言」). Daily canary probe `gamma-comments`; route registered in `lib/upstreamRoutes.ts`. The Discord services
+reply drops the /disagreement line (`inMenu: false`; the command still answers and /consensus stays listed) to make room.
+
 ### 2026-12-18 — New markets radar (新盘雷达, Y13)
 
 New page `/new`: markets that just went live on Polymarket and who got in first. The engine opens one more market

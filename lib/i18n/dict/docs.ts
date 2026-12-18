@@ -1434,4 +1434,21 @@ export const DICT_DOCS: Record<string, string> = {
     "Alerts start switched off; the operator turns them on in the admin page.",
   "刚上线的新市场有谁先进场？第一批大单是谁打的？":
     "Who got into a market that just went live? Who placed the first big trades?",
+  // -------- 持仓者发言(/voices,2026-12-18,Y15 T37)。页面上的字在 voices 分片。
+  "重仓这个市场的人自己在评论区怎么说？":
+    "What do people with big positions in this market say in the comments?",
+  "持有人自己怎么说：Polymarket 评论区里聪明钱和大额持有人的发言，和他们手里的仓位放在一起看。":
+    "What holders say themselves: comments from smart money and large holders in Polymarket's comment section, shown beside the positions they hold.",
+  "顶上四格：发言条数、聪明钱发言、发言的钱包数、评论区读取的状态。":
+    "Four boxes on top: comments, smart-money comments, commenting wallets, and the status of the comment reads.",
+  "发言流：新的在前，每条带作者、聪明钱标记、作者持仓、时间、正文和市场；市场卡上也有这个市场的几条。":
+    "The comment stream, newest first, each with the author, a smart-money tag, the author's position, the time, the text and the market; the market card shows a few for its market too.",
+  "先切「只看聪明钱」或「≥ $100K」，看重仓的人怎么说。":
+    "Start with “Smart money only” or “≥ $100K” to see what the heavy holders say.",
+  "点作者进钱包页核对他的战绩和仓位；想收通知就去个人页打开「持仓者发言提醒」。":
+    "Click an author to check their record and positions on the wallet page; for notifications, switch on “Holder comment alerts” on your account page.",
+  "这是第三方写的内容，不代表本站观点，只按纯文本显示，链接都去掉了。":
+    "This is third-party content, not this site's views, shown as plain text with every link removed.",
+  "持仓是本站读到时折的美元，作者之后可能已经加仓或卖出。":
+    "Positions are dollar values when this site read them; the author may have added or sold since.",
 };

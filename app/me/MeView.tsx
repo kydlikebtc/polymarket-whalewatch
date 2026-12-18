@@ -9,6 +9,7 @@ import { ApiUsagePanel } from "./ApiUsagePanel";
 import { MyPositionsPanel } from "./MyPositionsPanel";
 import { LadderAlertPanel } from "./LadderAlertPanel";
 import { NewMarketAlertPanel } from "./NewMarketAlertPanel";
+import { HolderCommentAlertPanel } from "./HolderCommentAlertPanel";
 import { PerpsFundingPanel } from "./PerpsFundingPanel";
 import { PerpsWhalePanel } from "./PerpsWhalePanel";
 import { SavedScreensPanel } from "./SavedScreensPanel";
@@ -384,6 +385,7 @@ export default function MeView({
       {activeTab === "monitoring" && <PerpsWhalePanel />}
       {activeTab === "monitoring" && <LadderAlertPanel />}
       {activeTab === "monitoring" && <NewMarketAlertPanel />}
+      {activeTab === "monitoring" && <HolderCommentAlertPanel />}
       {activeTab === "positions" && <MyPositionsPanel />}
       {activeTab === "screens" && <SavedScreensPanel />}
 

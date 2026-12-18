@@ -40,7 +40,7 @@ describe("/api/admin/gate-daily", () => {
     const body = await res.json();
     expect(body.day).toBeNull();
     expect(body.rows).toEqual([]);
-    expect(body.gates).toHaveLength(24);
+    expect(body.gates).toHaveLength(25);
     expect(body.gates[0]).not.toHaveProperty("read");
     expect(body.lastChanges).toEqual({});
   });
@@ -56,13 +56,13 @@ describe("/api/admin/gate-daily", () => {
       await GET(new Request(URL_, { headers: ADMIN }))
     ).json();
     expect(body.day).toBe("2026-12-17");
-    expect(body.rows).toHaveLength(24);
+    expect(body.rows).toHaveLength(25);
     expect(body.rows[0]).toHaveProperty("word");
     expect(body.history[0].day).toBe("2026-12-17");
     const one = await (
       await GET(new Request(`${URL_}?day=2026-12-17`, { headers: ADMIN }))
     ).json();
-    expect(one.rows).toHaveLength(24);
+    expect(one.rows).toHaveLength(25);
     expect(
       (await GET(new Request(`${URL_}?day=bad`, { headers: ADMIN }))).status,
     ).toBe(400);

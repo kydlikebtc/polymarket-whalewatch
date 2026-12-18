@@ -8159,3 +8159,34 @@ button.heat__group-head:focus-visible {
     max-width: 200px;
   }
 }
+
+/* 持仓者发言（/voices、市场卡，T37）：评论是第三方纯文本，保留换行、长串在任意处断开。 */
+.voice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.voice-list--page {
+  padding: var(--s-3) var(--s-4);
+}
+.voice + .voice {
+  border-top: 1px solid var(--ww-border);
+  padding-top: var(--s-3);
+}
+.voice__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  font-size: var(--t-sm);
+}
+.voice__body {
+  margin: var(--s-1) 0 0;
+  color: var(--ww-text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.voice__market {
+  margin-top: var(--s-1);
+  font-size: var(--t-sm);
+}
