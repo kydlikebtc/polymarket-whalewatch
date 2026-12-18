@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Ladder readings (阶梯盘读数, Y12)
+
+The 10-minute yield loop now also reads "ladder" events — one question asked at several thresholds or ranges ("BTC above
+↑ 90,000 / ↑ 95,000 / ↑ 100,000", "<82,000 / 82,000-84,000 / >100,000"). Rungs are parsed from gamma's
+`groupItemTitle` only (`groupItemThreshold` is a display-order index, not the value); an event can hold an up family, a
+down family and a range family, each needs at least three rungs, duplicate thresholds drop both rows and overlapping
+ranges skip the ladder. For each ladder the loop stores the implied median (range: the bin where the cumulative mid
+crosses 50%; threshold: interpolated where the curve crosses 50%, or "below/above every rung"), the same median 24 h
+ago from `oneDayPriceChange`, the range sum's distance from 100%, and book inversions: a dearer-in-logic rung whose best
+bid exceeds a cheaper rung's best ask by more than both taker fees (fee unknown → counted separately, never as an
+inversion). Neg-risk range ladders reuse the rows the neg-risk sum step already fetched; up to 60 non-neg-risk events
+with ≥ 2 markets in the snapshot are read in chunks of 10. Table `ladder_latest` (one row per event and family, deleted
+after 2 h without a read), a line on /manage 数据序列, and canary probe `gamma-ladder` that warns if the title format,
+the threshold field or the quotes change. Display-only, no page yet (Y12's page and alert follow).
+
 ### 2026-12-18 — Prediction-market ↔ perpetuals links (预测盘和永续联动, Y11)
 
 Prediction-market event pages whose title names an asset that also trades as a Polymarket perpetual get a strip

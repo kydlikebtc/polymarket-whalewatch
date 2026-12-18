@@ -11,10 +11,12 @@ import {
   fetchMarketMeta,
   fetchNegRiskFlags,
   parseGammaTs,
+  gammaNumber,
   type MarketMeta,
 } from "./gamma";
 import {
   fetchGammaPage,
+  isRow,
   KEYSET_MAX_LIMIT,
   keysetUrl,
   legacyUrl,
@@ -155,6 +157,7 @@ import {
   type PerpsFetcher,
 } from "./perps/client";
 import { judgeGateP1, runPerpsRound } from "./perps/collect";
+import { parseLadderNumber, parseLadders } from "./ladder";
 import { readUpstreamStatus } from "./upstreamStatus";
 import { fetchFirstActivityTs } from "./walletAge";
 import { fetchRecentTrades } from "./walletProfile";
@@ -4612,6 +4615,67 @@ const chainFillsHourProbe: Probe = {
   },
 };
 
+
+/**
+ * 阶梯盘（Y12，T34，lib/ladder.ts）：门槛只在 groupItemTitle 里、groupItemThreshold 是展示顺序、没有 groupItemRange、
+ * 每格带 bestBid / bestAsk —— 这是 12-18 读三个事件看到的形状（docs/plans/2026-12-18-y-series-phase5.md）。
+ * 按 24h 成交问前 40 个进行中的事件，看这些还对不对，并说出读成了几条阶梯（区间、向上、向下）和几条倒挂。
+ */
+const gammaLadderProbe: Probe = {
+  id: "gamma-ladder",
+  group: "gamma",
+  label: "GET /events/keyset · 阶梯盘的档位字段（区间盘、阈值盘）",
+  async run(c) {
+    const { rows } = await fetchGammaPage(
+      "events",
+      { closed: "false", order: "volume24hr", ascending: "false", limit: 40 },
+      { label: "canary", timeoutMs: 30_000 },
+    );
+    c.expectRows(rows.length, "事件", { strict: false });
+    if (rows.length === 0) return;
+    const kinds = { range: 0, up: 0, down: 0 };
+    let inversions = 0;
+    let withRange = 0;
+    let thresholdLooksLikeValue = 0;
+    let quoted = 0;
+    let rungs = 0;
+    const sample: string[] = [];
+    for (const ev of rows) {
+      const markets = Array.isArray(ev.markets) ? ev.markets.filter(isRow) : [];
+      if (markets.some((m) => "groupItemRange" in m)) withRange++;
+      const ls = parseLadders(ev);
+      for (const l of ls) {
+        kinds[l.kind]++;
+        inversions += l.inversions.length;
+        rungs += l.rungs.length;
+        quoted += l.rungs.filter((r) => r.bid != null && r.ask != null).length;
+        if (sample.length < 3)
+          sample.push(`${String(ev.slug)}（${l.kind}，${l.rungs.length} 格，中位数 ${l.median ?? "—"}）`);
+        // groupItemThreshold 如果等于解析出的门槛，说明它改成了门槛值（本站目前按标题读，不受影响，但要知道）。
+        for (const m of markets) {
+          const t = gammaNumber(m.groupItemThreshold);
+          const title = typeof m.groupItemTitle === "string" ? m.groupItemTitle : "";
+          const x = parseLadderNumber(title.replace(/^[↑↓<>≥≤]\s*/, ""));
+          if (t != null && x != null && t === x && x > 100) thresholdLooksLikeValue++;
+        }
+      }
+    }
+    const total = kinds.range + kinds.up + kinds.down;
+    c.info(
+      `前 ${rows.length} 个事件读成阶梯 ${total} 条（区间 ${kinds.range}、向上 ${kinds.up}、向下 ${kinds.down}），${rungs} 格里 ${quoted} 格有买一卖一，盘口倒挂 ${inversions} 对` +
+        (sample.length ? `；例：${sample.join("、")}` : ""),
+    );
+    if (total === 0)
+      c.warn("ladder_none", "前 40 个事件一条阶梯都没读成：groupItemTitle 的写法可能变了");
+    if (withRange > 0)
+      c.warn("ladder_range_key", `${withRange} 个事件出现了 groupItemRange：档位字段的形状变了，看一眼要不要改用它`);
+    if (thresholdLooksLikeValue > 0)
+      c.warn("ladder_threshold_value", `${thresholdLooksLikeValue} 格的 groupItemThreshold 等于标题里的门槛：它可能不再是展示顺序`);
+    if (rungs > 0 && quoted === 0)
+      c.warn("ladder_no_quotes", "阶梯的格一格都没有 bestBid / bestAsk：倒挂没法按盘口算");
+  },
+};
+
 export const PROBES: Probe[] = [
   tradesProbe,
   tradesMarketProbe,
@@ -4683,6 +4747,7 @@ export const PROBES: Probe[] = [
   chainFillsHourProbe,
   // 只在 CANARY_PERPS_PASS=1 时跑(永续采集的 PR 上)。
   perpsLoopProbe,
+  gammaLadderProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮

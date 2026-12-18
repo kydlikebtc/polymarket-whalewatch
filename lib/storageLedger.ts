@@ -310,6 +310,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "永续采集（每小时清一次）",
   },
   {
+    table: "ladder_latest",
+    column: "read_at",
+    unit: "sec",
+    keepDays: 1,
+    archive: false,
+    what: "阶梯盘读数（T34）：事件 × 组只留最新一轮，两小时没再读到的删掉；随时能从 gamma 重读",
+    prunedBy: "收益循环（每 10 分钟）",
+  },
+  {
     table: "perps_false_checks",
     column: "sampled_at",
     unit: "sec",

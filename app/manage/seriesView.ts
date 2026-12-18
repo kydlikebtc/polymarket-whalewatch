@@ -209,7 +209,7 @@ export function wipeoutLine(
 
 /** 尾盘年化与加总偏离那条循环(/yield)最近一轮读了多少。 */
 export function yieldLine(r: SeriesStatus["yieldRun"], nowSec: number): string {
-  const head = "尾盘年化与加总偏离（/yield 的两张表，每 10 分钟一轮）：";
+  const head = "尾盘年化、加总偏离和阶梯盘（/yield，每 10 分钟一轮）：";
   if (r == null) {
     return `${head}还没跑过。引擎启动后十来分钟内跑第一轮。`;
   }
@@ -228,6 +228,11 @@ export function yieldLine(r: SeriesStatus["yieldRun"], nowSec: number): string {
         (r.emptyBooks > 0 ? `（${count(r.emptyBooks)} 个没人挂卖单）` : "") +
         (r.bookFailed > 0 ? `，${count(r.bookFailed)} 个没读到` : "") +
         (r.noToken > 0 ? `，${count(r.noToken)} 个没有 token` : "");
+  const ladders =
+    r.ladderEvents + r.ladderShared === 0
+      ? "阶梯盘没有要读的事件"
+      : `阶梯盘 ${count(r.ladders)} 条（另外问的事件读到 ${count(r.ladderRead)} / ${count(r.ladderEvents)} 个，借用加总那一步的 ${count(r.ladderShared)} 个），盘口倒挂 ${count(r.ladderInversions)} 对` +
+        (r.ladderFailed > 0 ? `，${count(r.ladderFailed)} 批没读到` : "");
   const late = r.timedOut ? "；超过 4 分半没读完，后面的这一轮没读" : "";
   const ok =
     r.lastOkAt == null
@@ -235,7 +240,7 @@ export function yieldLine(r: SeriesStatus["yieldRun"], nowSec: number): string {
       : r.lastOkAt !== r.startedAt
         ? `这一轮一样都没读到，上一次跑成是 ${utcStamp(r.lastOkAt)} UTC。`
         : "";
-  return `${head}${when}；${sums}；${books}${late}。${ok}`;
+  return `${head}${when}；${sums}；${books}；${ladders}${late}。${ok}`;
 }
 
 const BOARD_NAME: Record<string, string> = {

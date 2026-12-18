@@ -6,6 +6,13 @@ import {
   type NegRiskDeps,
 } from "./negRiskSums";
 import {
+  LADDER_LABEL,
+  pickLadderEvents,
+  readLadders,
+  type LadderDeps,
+} from "./ladderSweep";
+import type { GammaRow } from "./gammaClient";
+import {
   readTailBooks,
   TAIL_BOOK_LABEL,
   type TailBooksDeps,
@@ -29,7 +36,11 @@ export const YIELD_BUDGET_MS = 270_000;
 /** 跑成过,但这么久没再跑成一轮(每 10 分钟一轮,等于连着三轮没成):页面和运营页说停了。 */
 export const YIELD_STALE_AFTER_SEC = 40 * 60;
 /** 这几个标签的上游调用数在 /manage 的行情快照卡上。 */
-export const YIELD_LABELS = [NEG_SUM_LABEL, TAIL_BOOK_LABEL] as const;
+export const YIELD_LABELS = [
+  NEG_SUM_LABEL,
+  TAIL_BOOK_LABEL,
+  LADDER_LABEL,
+] as const;
 
 export interface YieldRun {
   startedAt: number;
@@ -45,6 +56,13 @@ export interface YieldRun {
   emptyBooks: number;
   bookFailed: number;
   noToken: number;
+  /** 阶梯盘（T34）：另外问的事件、读到的、借用加总那一步的、成了几条阶梯、几条倒挂、没读到的批数。 */
+  ladderEvents: number;
+  ladderRead: number;
+  ladderShared: number;
+  ladders: number;
+  ladderInversions: number;
+  ladderFailed: number;
   /** 时间到了,有一步没读完。 */
   timedOut: boolean;
   /** 第一个报错(只给运营页看)。 */
@@ -58,6 +76,7 @@ export interface YieldDeps {
   nowMs?: () => number;
   sums?: Pick<NegRiskDeps, "fetcher" | "pause">;
   books?: Pick<TailBooksDeps, "fetchBook" | "pause">;
+  ladders?: Pick<LadderDeps, "fetcher" | "pause">;
 }
 
 const num = (v: unknown): number =>
@@ -83,6 +102,12 @@ export function readYieldRun(db: DB): YieldRun | null {
       emptyBooks: num(r.emptyBooks),
       bookFailed: num(r.bookFailed),
       noToken: num(r.noToken),
+      ladderEvents: num(r.ladderEvents),
+      ladderRead: num(r.ladderRead),
+      ladderShared: num(r.ladderShared),
+      ladders: num(r.ladders),
+      ladderInversions: num(r.ladderInversions),
+      ladderFailed: num(r.ladderFailed),
       timedOut: r.timedOut === true,
       error: typeof r.error === "string" ? r.error : null,
       lastOkAt:
@@ -118,6 +143,12 @@ export async function runYieldPass(
     emptyBooks: 0,
     bookFailed: 0,
     noToken: 0,
+    ladderEvents: 0,
+    ladderRead: 0,
+    ladderShared: 0,
+    ladders: 0,
+    ladderInversions: 0,
+    ladderFailed: 0,
     timedOut: false,
     error: null,
     lastOkAt: prior?.lastOkAt ?? null,
@@ -126,10 +157,13 @@ export async function runYieldPass(
     run.error ??= (e instanceof Error ? e.message : String(e)).slice(0, 300);
   };
 
+  // 加总那一步读到的负风险事件行留给阶梯盘（第三步）用，不再问一次 gamma。
+  const shared: { slugs: readonly string[]; rows: readonly GammaRow[] }[] = [];
   try {
     const slugs = pickNegRiskEvents(db, startedAt);
     const s = await readNegRiskSums(db, slugs, {
       ...deps.sums,
+      onRows: (sl, rows) => shared.push({ slugs: sl, rows }),
       nowSec: clock,
       nowMs,
       deadlineMs,
@@ -162,6 +196,25 @@ export async function runYieldPass(
     note(e);
   }
 
+  try {
+    const l = await readLadders(db, pickLadderEvents(db, startedAt), shared, {
+      ...deps.ladders,
+      nowSec: clock,
+      nowMs,
+      deadlineMs,
+    });
+    run.ladderEvents = l.events;
+    run.ladderRead = l.read;
+    run.ladderShared = l.shared;
+    run.ladders = l.ladders;
+    run.ladderInversions = l.inversions;
+    run.ladderFailed = l.failed;
+    run.timedOut ||= l.timedOut;
+    if (l.error) note(`ladders: ${l.error}`);
+  } catch (e) {
+    note(e);
+  }
+
   run.ms = Math.max(0, nowMs() - startedMs);
   if (run.eventsRead > 0 || run.books > 0) run.lastOkAt = startedAt;
   try {
@@ -184,6 +237,8 @@ export function yieldLogLine(r: YieldRun): string {
     (r.emptyBooks ? ` (${r.emptyBooks} empty)` : "") +
     (r.bookFailed ? `, ${r.bookFailed} failed` : "") +
     (r.noToken ? `, ${r.noToken} without token` : "") +
+    ` · ladders ${r.ladders} (${r.ladderInversions} inversions; ${r.ladderRead}/${r.ladderEvents} events + ${r.ladderShared} shared)` +
+    (r.ladderFailed ? `, ${r.ladderFailed} ladder chunks failed` : "") +
     (r.timedOut ? " · out of time" : "") +
     ` · ${(r.ms / 1000).toFixed(1)}s` +
     (r.error ? ` · ${r.error}` : "")
@@ -197,6 +252,7 @@ export function yieldLogLine(r: YieldRun): string {
 export function yieldNeedsWarn(r: YieldRun): boolean {
   return (
     r.sumFailed > 0 ||
+    r.ladderFailed > 0 ||
     r.timedOut ||
     (r.candidates > 0 && r.bookFailed * 10 >= r.candidates) ||
     (r.error != null && r.books === 0 && r.eventsRead === 0)
