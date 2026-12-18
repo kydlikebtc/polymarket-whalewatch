@@ -8190,3 +8190,52 @@ button.heat__group-head:focus-visible {
   margin-top: var(--s-1);
   font-size: var(--t-sm);
 }
+
+/* 复盘区的比分时间轴（Y14 / T39）：比分变化和大单按时间排成一列。 */
+.score-tl {
+  border-top: 1px solid var(--ww-border);
+  padding: var(--s-3) var(--s-4);
+}
+.score-tl__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-2);
+}
+.score-tl__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.score-tl__row {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  gap: var(--s-3);
+  padding: var(--s-1) 0;
+  border-bottom: 1px solid var(--ww-border);
+  font-size: var(--t-sm);
+}
+.score-tl__row--score {
+  background: var(--ww-surface-muted);
+}
+.score-tl__time {
+  color: var(--ww-text-muted);
+}
+.score-tl__trade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+}
+.score-tl__note {
+  margin-top: var(--s-2);
+}
+@media (max-width: 520px) {
+  .score-tl__row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

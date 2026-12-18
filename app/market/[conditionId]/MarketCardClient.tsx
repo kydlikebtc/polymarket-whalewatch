@@ -23,6 +23,7 @@ import { BookSection } from "./BookSection";
 import { ClarificationsNote } from "./ClarificationsNote";
 import { MmSkewNote } from "./MmSkewNote";
 import { HolderCommentsNote } from "./HolderCommentsNote";
+import { ScoreTimeline } from "./ScoreTimeline";
 import { CostDistributionBlock } from "./CostDistribution";
 import { HolderConcentration } from "./HolderConcentration";
 import { KlineView, useMarketKline } from "./KlineView";
@@ -1632,6 +1633,7 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
             </div>
           </>
         )}
+        <ScoreTimeline conditionId={conditionId} />
       </div>
     </section>
   );
