@@ -191,9 +191,20 @@ export default function PerpsLiquidationsPage() {
             </ul>
           </CaveatChip>
         }
-        desc={t(
-          "Polymarket 永续成交流水里上游标了爆仓的成交：全站多空爆仓、各品种近 24 小时的排行、最新爆仓，和 ≥ $50,000 的大额成交。",
-        )}
+        desc={
+          <>
+            {t(
+              "Polymarket 永续成交流水里上游标了爆仓的成交：全站多空爆仓、各品种近 24 小时的排行、最新爆仓，和 ≥ $50,000 的大额成交。",
+            )}{" "}
+            {view?.pushOpen ? (
+              <Link href="/me?tab=monitoring#perps-liq">
+                {t("爆仓提醒开着：在个人页设提醒")} →
+              </Link>
+            ) : view ? (
+              t("爆仓提醒还没开放。")
+            ) : null}
+          </>
+        }
         actions={
           <RefreshControl
             updatedAt={updatedAt}

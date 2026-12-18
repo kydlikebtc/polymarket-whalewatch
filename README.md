@@ -183,7 +183,7 @@ Requirements: **Node 22** (what the Docker image builds and ships on; `package.j
 npm install
 
 npm run dev            # dashboard + embedded engine → http://localhost:3000
-npm run test           # 8487 tests across 754 files, no network, ~2.5 min
+npm run test           # 8513 tests across 758 files, no network, ~2.5 min
 npm run typecheck      # tsc --noEmit
 npm run worker         # optional: run the engine as a standalone process instead
 
@@ -274,13 +274,13 @@ lib/            289 modules — upstream clients, alert engine, smart-money scor
                 Telegram/X publishing, ops health
   i18n/         bilingual dictionaries + two test gates (coverage, term conflicts)
 worker/         the engine — self-scheduling loops, embedded in Next or standalone
-app/            Next.js dashboard: 63 pages, 215 route handlers (205 under /api)
+app/            Next.js dashboard: 63 pages, 217 route handlers (207 under /api)
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
 ```
 
-Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8487 tests across 754 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
+Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8513 tests across 758 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
 State lives in one SQLite file (184 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
@@ -434,6 +434,7 @@ State lives in one SQLite file (184 tables). Most of it is **rebuildable cache**
 - [x] Liquidity rewards (Z3, Z4, `/rewards`, `/api/rewards`, `/api/market/{conditionId}/rewards`, `lib/rewards.ts`, `lib/rewardsBooks.ts`, `lib/rewardsEstimate.ts`, `lib/rewardsBoard.ts`): the CLOB rewards list read every 30 minutes into `rewards_latest` and `rewards_day` (400 days); after each round the books of the 200 highest-paying markets are read in batches of 50 through `POST /books` (token 0 only, the other side is its mirror) and scored with the official formula into `rewards_latest.book_*`, the rank correlation with upstream's competitiveness on the top 100 decides whether the estimate is shown (config `rewards_estimate_check`, 0.6 or more on 30 markets or more, at most 100 minutes old), and up to 100 events a round get their category. The estimate itself is worked out at read time.
 - [x] Perps trades and liquidations (Z5, `lib/perps/trades.ts`): every 2 minutes the perps collector reads `info/trades` forward from the last millisecond it read (`sort=asc`, following `cursor`; at most 5 pages an instrument and 30 requests a round; the 8 instruments with the most 24-hour volume every round, the others every 10 minutes) into `perps_liquidations` (the fills upstream flags as liquidations, which covers only the insurance-fund backstop, so a lower bound; 90 days), `perps_big_trades` ($50,000 and up; 90 days) and `perps_trade_hour` (taker buys and sells, trade count, long and short liquidations per instrument and hour; 400 days). Settlement rows are left out; the last millisecond's trade ids are kept so a re-read never counts a trade twice. The page is `/perps/liquidations` (Z6).
 - [x] Perps liquidations page (Z6, `/perps/liquidations`, `/api/perps/liquidations`, `lib/perps/liqBoard.ts`): read only from the local tables Z5 fills: longs and shorts liquidated over the last 24 hours and 7 days, the count and the largest; 7 days of bars with longs up and shorts down, 1, 4 or 24 hours each in the visitor's time zone, drawn lighter where a bar is still running or not fully read; each instrument's last 24 hours, with instruments not read for 15 minutes flagged; the latest 50 liquidations; and fills of $50,000 and up, filterable by instrument, taker side, size ($50K to $1M) and 24 hours or 7 days, 100 a page. Each instrument page gets 「实际爆仓（近 24 小时）」 under the estimated liquidation map. Titled and footnoted as liquidations flagged upstream (the insurance-fund backstop only, a lower bound); where nothing was read it says so (「还没有记录」, `—`), never 0. Not in the record, the data API or CSV.
+- [x] Perps liquidation alerts (Z7, `lib/perps/liqAlerts.ts`, `lib/perps/liqChannel.ts`): after each trades round, liquidations on one instrument and side less than 60 seconds apart form a run. A run reaching $250,000, or $1,000,000 on one instrument and side within 5 minutes (both amounts set on /manage), is recorded in `perps_liq_alerts` (90 days) with a 15-minute cooldown per instrument and side by trade time, and goes to Telegram targets that tick 「永续爆仓」 (one message a round, at most 10 runs, largest first) and to Discord routes of kind `perps_liquidation`. Paid users can set their own alert on /me (minimum per run, instruments, the side liquidated, channels; `perps_liq_rules`, their own 15-minute cooldown, at most 10 a round). Alerts give the trade times in UTC; the busiest instruments are read every 2 minutes, the rest every 10. The site switch `perps_liq_alerts` is off by default: while off, the cursor (`perps_liquidations.seen_at`, the round a liquidation was read in) just moves on and nothing is sent; liquidations traded before it opened are never sent, and queued notices and Discord jobs are dropped once it is off. Gate: a week of production trade data and a look at the /manage dry run (what the current amounts would have sent over the last 7 days).
 - [ ] Order-book walls (large resting orders by price level): the one item of the market-data plan left out, because watching order books live needs its own process, and this round kept one machine, one process and one SQLite file
 
 ---

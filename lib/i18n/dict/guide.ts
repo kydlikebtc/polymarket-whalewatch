@@ -1303,6 +1303,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The large-fills table can be filtered by instrument, side (taker buy / taker sell), minimum notional ($50K, $100K, $250K, $1M) and window (24 hours / 7 days), 100 fills a page; the filters go into the address, so a copied link opens the same page. The numbers, the chart and the two liquidation tables above do not follow these filters.",
   "点品种名进品种页，估算的清算地图和实际爆仓放在一起看。":
     "Click an instrument to open its page, where the estimated liquidation map and actual liquidations sit together.",
+  "想在爆仓时收到通知：在个人页「监控规则」里打开「永续爆仓提醒」，设一串合计至少多少（默认 $250,000）、品种和被强平的一方；同一品种同一方向相隔 60 秒以内的爆仓连成一串，15 分钟最多一条。付费档可用，站点开关默认关。":
+    "To be told about liquidations, switch on the perps liquidation alert under Monitoring on your account page, with a minimum per run ($250,000 by default), instruments and the side liquidated; liquidations on one instrument and side less than 60 seconds apart form one run, with at most one alert every 15 minutes. Paid tier only, and the site switch starts off.",
   "上游只给保险基金接管（backstop）的成交打爆仓标记，盘口上的普通强平和自动减仓没有标记，所以每个爆仓数都是下限。被强平的是哪边按成交价对标记价判断：低于标记价是多头，高于是空头。":
     "Upstream flags only fills taken over by the insurance fund (backstop) as liquidations; ordinary liquidations on the book and auto-deleveraging carry no flag, so every liquidation figure is a lower bound. The liquidated side is read from the fill price against the mark: below the mark is a long, above is a short.",
   "11-13 起爆仓按每块不超过 $10 万分批平，一次大爆仓是一串小成交，笔数会显得多。":

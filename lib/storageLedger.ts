@@ -344,6 +344,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "永续采集（每小时清一次）",
   },
   {
+    table: "perps_liq_alerts",
+    column: "created_at",
+    unit: "sec",
+    keepDays: PERPS_TRADES_KEEP_DAYS,
+    archive: false,
+    what: "频道发过的永续爆仓提醒（Z7）：一次触发一行，同一品种同一方向的冷却从这里读",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
     table: "perps_big_trades",
     column: "ts",
     unit: "sec",
@@ -756,6 +765,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
   {
     table: "perps_whale_rules",
     what: "用户的永续「大户动作提醒」设置",
+    why: "一人一条，账户删掉时一起删，不随时间增长",
+  },
+  {
+    table: "perps_liq_rules",
+    what: "用户的永续「爆仓提醒」设置（Z7）",
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
   {

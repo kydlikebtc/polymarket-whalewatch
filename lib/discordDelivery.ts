@@ -12,6 +12,7 @@ import { markOrderDelayedSince, planDelayedOrderDiscord, planOrderDiscord, proce
 import type { OrderQuoteReader } from "./orders/quotes";
 import { isShadowParams } from "./shadowStrategy";
 import { getPerpsWhaleAlerts } from "./perps/whaleChannel";
+import { getPerpsLiqAlerts } from "./perps/liqSwitch";
 function state(db: DB, key: string): number { return Number((db.prepare("SELECT value FROM discord_state WHERE key=?").get(key) as {
     value: string;
 } | undefined)?.value ?? 0); }
@@ -55,6 +56,9 @@ function authorized(db: DB, job: Job, event: DiscordEvent, now: number): Discord
         return null;
     // 永续大户动作(Y8 T30):开关关掉以后,已经排进队的也不发。
     if (event.kind === "perps_whale" && !getPerpsWhaleAlerts(db))
+        return null;
+    // 永续爆仓(Z7):同上。
+    if (event.kind === "perps_liquidation" && !getPerpsLiqAlerts(db))
         return null;
     if (event.strategyId) {
         const strategy = db.prepare("SELECT push_enabled, params_json FROM follow_strategies WHERE id=?").get(event.strategyId) as {

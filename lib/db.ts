@@ -25,6 +25,7 @@ import { initializeSportsScoresSchema } from "./sportsScoresSchema";
 import { initializeWalletGroupsSchema } from "./walletGroupsSchema";
 import { initializeAiExplainSchema } from "./aiExplainSchema";
 import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
+import { initializePerpsLiqSchema } from "./perps/liqSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
 import { initializeOnboardingSchema } from "./onboarding";
@@ -1449,6 +1450,8 @@ export function openDb(path = "data.sqlite") {
   // 永续资金费率提醒(Y7 / T28,lib/perps/funding.ts):一人一条,账户删掉时触发器一起删。
   initializePerpsFundingSchema(db);
   initializePerpsWhaleSchema(db);
+  // 永续爆仓提醒(Z7,lib/perps/liqAlerts.ts):频道发过的提醒 90 天,个人规则一人一条。
+  initializePerpsLiqSchema(db);
   initializePerpsBoardSchema(db);
   initializeLadderSchema(db);
   // 新盘雷达(Y13 / T36,lib/newMarkets.ts):WebSocket 推来的新盘 90 天,「新盘首批大单」提醒一人一条。

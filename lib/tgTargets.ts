@@ -57,6 +57,7 @@ export type TgKind =
   | "moves"
   | "overview"
   | "perps_whale"
+  | "perps_liquidation"
   | "ops";
 
 export type TgKinds = Record<TgKind, boolean>;
@@ -82,6 +83,8 @@ export const DEFAULT_TG_KINDS: TgKinds = {
   // 永续大户动作(2026-12-17,Y8 T30,lib/perps/whaleAlerts):同一条纪律,默认关;站点开关 perps_whale_alerts
   // 也开着才发。
   perps_whale: false,
+  // 永续爆仓(2026-12-18,Z7,lib/perps/liqAlerts):同一条纪律,默认关;站点开关 perps_liq_alerts 也开着才发。
+  perps_liquidation: false,
   ops: false,
 };
 
@@ -153,6 +156,11 @@ export const TG_KINDS: { kind: TgKind; label: string; hint: string }[] = [
     kind: "perps_whale",
     label: "① 🐋 永续大户动作(事件)",
     hint: "Polymarket 永续合约大户的开仓、加仓、减仓、平仓、反手:每 5 分钟一轮,名义价值 ≥ $250k 的前 10 条合成一条。站点开关 perps_whale_alerts 也要开着;行情读数,不是信号;默认关",
+  },
+  {
+    kind: "perps_liquidation",
+    label: "① 💥 永续爆仓(事件)",
+    hint: "Polymarket 永续合约上游标出的爆仓(保险基金接管的那部分,是下限):同一品种同一方向一串合计 ≥ $250k 或 5 分钟合计 ≥ $1M 就记一条,15 分钟冷却,每轮(2 分钟)合成一条。站点开关 perps_liq_alerts 也要开着;行情读数,不是信号;默认关",
   },
   {
     kind: "ops",

@@ -187,6 +187,12 @@ describe("readPerpsLiquidations", () => {
     expect(v.big).toEqual({ matched: 0, usd: 0, rows: [] });
     expect(v.lagging).toEqual([]);
     expect(v.lastReadAt).toBeNull();
+    // 爆仓提醒（Z7）开没开只是页面上的一句话。
+    expect(v.pushOpen).toBe(false);
+    db.prepare(
+      "INSERT INTO config (key, value) VALUES ('perps_liq_alerts', '1')",
+    ).run();
+    expect(readPerpsLiquidations(db, NOW, F).pushOpen).toBe(true);
   });
 
   it("adds up the 24-hour and 7-day totals from the liquidation rows, and the ranking to the 24-hour totals", () => {

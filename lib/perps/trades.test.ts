@@ -315,7 +315,7 @@ describe("runPerpsTradesRound", () => {
     expect(r.liqUsd).toBeCloseTo(45414 * 0.0011, 9);
     expect(calls[1].searchParams.get("cursor")).toBe(BTC_TRADES_CURSOR);
 
-    // 爆仓一行：主动方和被强平方向都是多头（成交价低于标记价）。
+    // 爆仓一行：主动方和被强平方向都是多头（成交价低于标记价）；seen_at 是这一轮开始的时刻（Z7 的游标按它走）。
     expect(db.prepare("SELECT * FROM perps_liquidations").all()).toEqual([
       {
         trade_id: 6334965051443643,
@@ -329,6 +329,7 @@ describe("runPerpsTradesRound", () => {
         notional: 45414 * 0.0011,
         mark: 45882.6,
         method: "backstop",
+        seen_at: nowMs / 1000,
       },
     ]);
     // ≥ $50,000 的 10 笔，一笔不多一笔不少。

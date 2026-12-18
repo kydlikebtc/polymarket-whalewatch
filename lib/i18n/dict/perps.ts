@@ -514,6 +514,10 @@ export const DICT_PERPS: Record<string, string> = {
     "This site has read this instrument's trades since {time}, less than 24 hours.",
   "成交读于 {ago}。": "Trades read {ago}.",
   全站爆仓和大额成交: "All liquidations and large fills",
+
+  // ---- 爆仓页的提醒那一句（Z7）
+  "爆仓提醒开着：在个人页设提醒": "Liquidation alerts are on: set one on your account page",
+  "爆仓提醒还没开放。": "Liquidation alerts are not open yet.",
   "还没有记录：本站还没读到这个品种的成交（每 2 到 10 分钟读一轮）。":
     "No records yet: this site has not read this instrument's trades yet (read every 2 to 10 minutes).",
   "{name} 近 24 小时每小时的实际爆仓：多头 {l}、空头 {s}。用左右方向键逐小时查看。":

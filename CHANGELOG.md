@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perps liquidation alerts (Z7)
+
+After each trades round (`lib/perps/liqAlerts.ts`, rules and copy in `lib/perps/liqChannel.ts`), liquidations on one
+instrument and side less than 60 seconds apart are chained into a run, since liquidations have been sliced into blocks
+of at most $100K since 11-13 and a single fill almost never reaches the threshold. A run reaching $250,000, or
+$1,000,000 on one instrument and side within 5 minutes, is recorded in `perps_liq_alerts` with a 15-minute cooldown
+per instrument and side counted by trade time; a cascade that keeps going gets one alert every 15 minutes with the
+whole run so far. Both amounts are set on the new /manage card, which also shows a dry run: what the current amounts
+would have sent over the last 7 days and the largest runs. Telegram targets that tick 「永续爆仓」 get one message a
+round (at most 10 runs, largest first); Discord routes of kind `perps_liquidation` get one message a run. Paid users
+can set their own alert on /me (minimum per run, instruments, the side liquidated, channels), with their own
+cooldown and at most 10 a round. Every alert gives the trade times in UTC and says the figures are a lower bound.
+
+The site switch `perps_liq_alerts` is off by default and joins the switch board with its gate (a week of production
+trade data, then a look at the dry run). While it is off, the cursor (`perps_liquidations.seen_at`, new: the round a
+liquidation was read in) moves on and nothing is recorded or sent; liquidations traded before it was turned on are
+never sent; and queued notices and Discord jobs are dropped once it is turned off. `/perps/liquidations` says whether
+the alerts are open and links to the /me panel.
+
 ### 2026-12-18 — Perps liquidations page (Z6)
 
 `/perps/liquidations` shows what the Z5 trade tape holds, read only from local tables (`lib/perps/liqBoard.ts`,

@@ -51,8 +51,8 @@ export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fet
   const since = Math.max(first.ts, previous ? Number(previous.value) - 120 : now - 120, now - 7 * 86400);
   // 频道那一套事件,加上只给个人规则的研究读数(持仓变动、结算进度、组合单、大赢家)。大额事件分按成交和
   // 按合单两路(S22,fillStream):合单推送开着时逐笔规则记下的那些行也列,只给按成交的规则。
-  // 永续大户动作(Y8 T30)只走自己的规则表(lib/perps/whaleAlerts.ts),这里不收。
-  const channelEvents = listDiscordEvents(db, since, now, { fillStream: true }).filter(e => e.kind !== "perps_whale") as NotificationEvent[];
+  // 永续大户动作(Y8 T30)和永续爆仓(Z7)只走自己的规则表(lib/perps/whaleAlerts.ts、liqAlerts.ts),这里不收。
+  const channelEvents = listDiscordEvents(db, since, now, { fillStream: true }).filter(e => e.kind !== "perps_whale" && e.kind !== "perps_liquidation") as NotificationEvent[];
   const events: NotificationEvent[] = [...channelEvents, ...listPersonalEvents(db, since, now)];
   // 只推跟得上的钱包(下一轮脑暴 W7):有规则开了这一项才标,读的是本地的评分表。
   annotateFollowable(db, events, now);

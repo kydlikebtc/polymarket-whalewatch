@@ -248,6 +248,11 @@ import {
   runPerpsWhalePass,
 } from "../lib/perps/whaleAlerts";
 import {
+  perpsLiqLogLine,
+  recordLiqRun,
+  runPerpsLiqPass,
+} from "../lib/perps/liqAlerts";
+import {
   checkDueCloses,
   falseCheckLogLine,
   sampleCloses,
@@ -2441,11 +2446,39 @@ export function startAlertEngine(): void {
           lastTradesLogHour = hour;
           console.log(perpsTradesLogLine(r));
         }
+        await perpsLiqAfterRound();
       }
     } catch (e) {
       console.error("[engine] perps trades failed", e);
     }
     setTimeout(perpsTradesLoop, untilTradesStep());
+  }
+  // --- 永续爆仓提醒(Z7,lib/perps/liqAlerts.ts) ----------------------------------------
+  // 每轮成交流水写完以后:频道规则(一串 ≥ $250k 或 5 分钟 ≥ $1M,同一品种同一方向 15 分钟冷却)记下提醒、
+  // Telegram 发一条(勾了 perps_liquidation 的目标,默认不勾),Discord 从提醒表出事件;个人规则入队。站点开关
+  // perps_liq_alerts 默认关,关着时只把游标挪到最新。
+  async function perpsLiqAfterRound() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const pass = runPerpsLiqPass(db, nowSec);
+      let telegram: "sent" | "failed" | "none" = "none";
+      if (pass.telegram) {
+        const send = kindSender("perps_liquidation");
+        if (send) {
+          try {
+            await send(pass.telegram);
+            telegram = "sent";
+          } catch (e) {
+            telegram = "failed";
+            console.error("[engine] perps liquidation telegram failed", e);
+          }
+        }
+      }
+      recordLiqRun(db, { ...pass.result, telegram }, nowSec);
+      if (!pass.result.skipped) console.log(perpsLiqLogLine(pass.result));
+    } catch (e) {
+      console.error("[engine] perps liquidation pass failed", e);
+    }
   }
   setTimeout(perpsTradesLoop, untilTradesStep() + PERPS_TRADES_STEP_SEC * 1000);
 

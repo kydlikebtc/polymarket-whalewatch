@@ -228,16 +228,17 @@ export interface TradesWrite {
 
 /**
  * 一批新成交写进三张表（调用方保证没见过）：爆仓一行一笔，大额一行一笔，小时汇总累加。结算行跳过。在调用方的
- * 事务里跑。
+ * 事务里跑。seenAt 是这一轮开始的时刻（秒），记在爆仓行上，爆仓提醒（Z7）按它往后走。
  */
 export function writeTrades(
   db: DB,
   trades: readonly PerpsTrade[],
+  seenAt: number = Math.floor(Date.now() / 1000),
 ): TradesWrite {
   const liqIns = db.prepare(
     `INSERT OR IGNORE INTO perps_liquidations
-       (trade_id, instrument_id, ts, ts_ms, side, liq_side, price, quantity, notional, mark, method)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (trade_id, instrument_id, ts, ts_ms, side, liq_side, price, quantity, notional, mark, method, seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const bigIns = db.prepare(
     `INSERT OR IGNORE INTO perps_big_trades
@@ -307,6 +308,7 @@ export function writeTrades(
         t.notional,
         t.liq.mark,
         t.liq.method,
+        seenAt,
       );
       out.liqs += 1;
       out.liqUsd += t.notional;
@@ -550,7 +552,7 @@ export async function runPerpsTradesRound(
     if (fresh.length > 0 || (!failed && !was)) {
       const ids = [...lastIds].slice(-BOUNDARY_IDS_MAX);
       db.transaction(() => {
-        const w = writeTrades(db, fresh);
+        const w = writeTrades(db, fresh, nowSec);
         run.fresh += w.trades;
         run.liqs += w.liqs;
         run.liqUsd += w.liqUsd;

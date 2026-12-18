@@ -1489,4 +1489,6 @@ export const DICT_DOCS: Record<string, string> = {
     "Upstream flags only the liquidations the insurance fund takes over; ordinary liquidations on the book and auto-deleveraging are not included. The figures are a lower bound, not the total liquidated.",
   "一次大爆仓会被分成每块不超过 $10 万的一串成交；表上标「采集慢了」的品种，近期的数可能还没读全。":
     "One large liquidation is split into a string of fills of at most $100K each; for instruments tagged “Reading late”, recent figures may not be fully read yet.",
+  "想收通知就去个人页打开「永续爆仓提醒」：一串爆仓合计到你设的金额就提醒，提醒里写成交时刻。":
+    "To get notified, switch on the perps liquidation alert on your account page: you are alerted when a run of liquidations adds up to your amount, with the trade times in the alert.",
 };

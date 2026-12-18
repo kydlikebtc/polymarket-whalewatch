@@ -1,4 +1,5 @@
 import type { DB } from "../db";
+import { getPerpsLiqAlerts } from "./liqSwitch";
 import { hourOf } from "./store";
 import { readTradesCursor, readTradesRun, type PerpsTradeSide } from "./trades";
 
@@ -150,6 +151,8 @@ export interface PerpsLiqView {
   lagging: PerpsLagRow[];
   /** 成交那条循环最近一次读成功的时刻。 */
   lastReadAt: number | null;
+  /** 爆仓提醒（Z7，站点开关 perps_liq_alerts）开没开：只是告诉页面写哪句话，页面本身不推任何东西。 */
+  pushOpen: boolean;
 }
 
 /** 品种页路径段：symbol 小写（和 board.ts 的 perpsSlug 一样；board.ts 要读这里，这里不反过来引它）。 */
@@ -446,6 +449,7 @@ export function readPerpsLiquidations(
       .sort((a, b) => a.display.localeCompare(b.display)),
     lagging,
     lastReadAt: run?.lastOkAt ?? null,
+    pushOpen: getPerpsLiqAlerts(db),
   };
 }
 

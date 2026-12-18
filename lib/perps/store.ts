@@ -40,6 +40,9 @@ import type {
 // Z5（lib/perps/trades.ts）加三张表，按公开成交流水（info/trades）往后读：perps_liquidations（上游标了爆仓的每一笔，
 // 只有保险基金接管的那部分，90 天）、perps_big_trades（名义额 ≥ $50,000 的成交，90 天）、perps_trade_hour（品种 ×
 // 小时的主动买卖额、笔数、多空爆仓额和笔数，400 天，按读到的行累加）。
+//
+// Z7（lib/perps/liqAlerts.ts）：perps_liquidations 加 seen_at（哪一轮读到的），爆仓提醒的游标按它走；频道发过的
+// 提醒记在 perps_liq_alerts（建表在 ./liqSchema.ts，90 天，这里一起删）。
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
@@ -69,7 +72,7 @@ export function initializePerpsSchema(db: DB): void {
     CREATE INDEX IF NOT EXISTS idx_perps_events_account ON perps_events (account);
     CREATE TABLE IF NOT EXISTS perps_funding_hour (instrument_id INTEGER NOT NULL, hour INTEGER NOT NULL, rate REAL NOT NULL, PRIMARY KEY (instrument_id, hour));
     CREATE INDEX IF NOT EXISTS idx_perps_funding_hour_hour ON perps_funding_hour (hour);
-    CREATE TABLE IF NOT EXISTS perps_liquidations (trade_id INTEGER PRIMARY KEY, instrument_id INTEGER NOT NULL, ts INTEGER NOT NULL, ts_ms INTEGER NOT NULL, side TEXT NOT NULL, liq_side TEXT NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, notional REAL NOT NULL, mark REAL, method TEXT);
+    CREATE TABLE IF NOT EXISTS perps_liquidations (trade_id INTEGER PRIMARY KEY, instrument_id INTEGER NOT NULL, ts INTEGER NOT NULL, ts_ms INTEGER NOT NULL, side TEXT NOT NULL, liq_side TEXT NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, notional REAL NOT NULL, mark REAL, method TEXT, seen_at INTEGER);
     CREATE INDEX IF NOT EXISTS idx_perps_liquidations_ts ON perps_liquidations (ts);
     CREATE INDEX IF NOT EXISTS idx_perps_liquidations_inst ON perps_liquidations (instrument_id, ts);
     CREATE TABLE IF NOT EXISTS perps_big_trades (trade_id INTEGER PRIMARY KEY, instrument_id INTEGER NOT NULL, ts INTEGER NOT NULL, ts_ms INTEGER NOT NULL, side TEXT NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, notional REAL NOT NULL, liq INTEGER NOT NULL DEFAULT 0);
@@ -98,6 +101,15 @@ export function initializePerpsSchema(db: DB): void {
       "ALTER TABLE perps_stats_day ADD COLUMN week_board_accounts INTEGER",
     ).run();
   }
+  // Z7：爆仓是哪一轮读到的（那一轮开始的时刻，秒）。爆仓提醒按它往后走；加列以前的行是 NULL，永远不推。
+  if (!have("perps_liquidations").has("seen_at")) {
+    db.prepare(
+      "ALTER TABLE perps_liquidations ADD COLUMN seen_at INTEGER",
+    ).run();
+  }
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_perps_liquidations_seen ON perps_liquidations (seen_at)",
+  );
 }
 
 const INSTRUMENT_EXTRA_COLUMNS: [string, string][] = [
@@ -470,7 +482,7 @@ export function writeStatsDay(
   ).run(day, s.volume, s.openInterest, s.fees, nowSec);
 }
 
-/** 成交与爆仓（Z5）的过期行：明细 90 天，小时汇总 400 天。返回删了几行。 */
+/** 成交与爆仓（Z5）的过期行：明细和频道爆仓提醒（Z7）90 天，小时汇总 400 天。返回删了几行。 */
 export function pruneTrades(db: DB, nowSec: number): number {
   let n = 0;
   n += db
@@ -482,6 +494,14 @@ export function pruneTrades(db: DB, nowSec: number): number {
   n += db
     .prepare("DELETE FROM perps_trade_hour WHERE hour < ?")
     .run(nowSec - PERPS_TRADE_HOUR_KEEP_DAYS * 86_400).changes;
+  // 频道发过的爆仓提醒（Z7）：和明细一样 90 天。
+  try {
+    n += db
+      .prepare("DELETE FROM perps_liq_alerts WHERE created_at < ?")
+      .run(nowSec - PERPS_TRADES_KEEP_DAYS * 86_400).changes;
+  } catch {
+    // 旧库没有这张表。
+  }
   return n;
 }
 
