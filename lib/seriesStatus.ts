@@ -3,6 +3,7 @@ import {
   readPerpsRun,
   type PerpsRun,
 } from "./perps/loop";
+import { readPerpsUncategorized } from "./perps/board";
 import {
   CLARIFY_LABEL,
   CLARIFY_STALE_AFTER_SEC,
@@ -246,6 +247,8 @@ export interface SeriesStatus {
   perpsRun: PerpsRun | null;
   /** tickers 超过 10 分钟没成功(跑过才判)。 */
   perpsStale: boolean;
+  /** 没分到上游四个品类里的永续品种（T27，总表归「其他」）。 */
+  perpsUncategorized: string[];
   gateA: {
     /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
     needDays: number;
@@ -467,6 +470,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
       kalshiRun?.lastOkAt != null &&
       nowSec - kalshiRun.lastOkAt > KALSHI_STALE_AFTER_SEC,
     perpsRun,
+    perpsUncategorized: readPerpsUncategorized(db),
     perpsStale:
       perpsRun?.tickersAt != null &&
       (perpsRun.tickersOkAt == null ||

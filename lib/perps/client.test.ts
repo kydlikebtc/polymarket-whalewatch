@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   epochSec,
+  intervalSec,
+  parseInstrumentInfo,
+  parseInstrumentStat,
   fetchPerpsPositionsAll,
   fetchPerpsTickers,
   getPerpsJson,
@@ -194,5 +197,64 @@ describe("请求", () => {
       maxPages: 2,
     });
     expect(capped.truncated).toBe(true);
+  });
+});
+
+describe("T27 品种信息和 24 小时统计的解析（按文档）", () => {
+  it("结算间隔：1h / 8h / 30m / 秒数；认不出来是 null", () => {
+    expect(intervalSec("1h")).toBe(3600);
+    expect(intervalSec("8H")).toBe(28_800);
+    expect(intervalSec("30m")).toBe(1800);
+    expect(intervalSec(3600)).toBe(3600);
+    expect(intervalSec("hourly")).toBeNull();
+    expect(intervalSec(0)).toBeNull();
+    expect(intervalSec(null)).toBeNull();
+  });
+
+  it("品种信息：品类小写、分档按下限排好、坏档丢掉；没有 id 或 symbol 的整行不要", () => {
+    const i = parseInstrumentInfo({
+      instrument_id: 7,
+      symbol: "NVDA-USDC",
+      category: "Equity",
+      display_symbol: "NVDA-USD",
+      max_leverage: "10",
+      risk_tiers: [
+        { lower_bound: "500000", max_leverage: 5 },
+        { lower_bound: "0", max_leverage: 10 },
+        { lower_bound: "x", max_leverage: 3 },
+      ],
+      close_only: true,
+    })!;
+    expect(i).toMatchObject({
+      instrumentId: 7,
+      category: "equity",
+      displaySymbol: "NVDA-USD",
+      maxLeverage: 10,
+      closeOnly: true,
+      isolatedOnly: null,
+      settled: false,
+      fundingIntervalSec: null,
+    });
+    expect(i.riskTiers).toEqual([
+      { lowerBound: 0, maxLeverage: 10 },
+      { lowerBound: 500_000, maxLeverage: 5 },
+    ]);
+    expect(parseInstrumentInfo({ symbol: "X" })).toBeNull();
+    expect(parseInstrumentInfo({ instrument_id: 1 })).toBeNull();
+  });
+
+  it("24 小时统计：open_price 为 0 当没有；成交额读不到是 null", () => {
+    expect(
+      parseInstrumentStat({ instrument_id: 1, volume: "5", open_price: "0" }),
+    ).toEqual({
+      instrumentId: 1,
+      volume24h: 5,
+      open24h: null,
+    });
+    expect(parseInstrumentStat({ instrument_id: 2 })).toEqual({
+      instrumentId: 2,
+      volume24h: null,
+      open24h: null,
+    });
   });
 });

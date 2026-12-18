@@ -1,5 +1,11 @@
 import type { DB } from "../db";
-import type { PerpsPosition, PerpsStats, PerpsTicker } from "./client";
+import type {
+  PerpsInstrumentInfo,
+  PerpsInstrumentStat,
+  PerpsPosition,
+  PerpsStats,
+  PerpsTicker,
+} from "./client";
 
 // 永续采集的五张表（Y5，T7，2026-12-17）。只采集，不做页面、不推送。
 //
@@ -11,6 +17,12 @@ import type { PerpsPosition, PerpsStats, PerpsTicker } from "./client";
 // | perps_stats_day   | 全站一天的成交额、未平仓、费 | 每天            | 永久                 |
 //
 // 未平仓的美元值 = 合约数 × 标记价，写入时算好。读不到的格子存 NULL，不存 0。
+//
+// T27（Y6）给 perps_instruments 补了两组列，各自的写入互不覆盖（tickers 每分钟只改行情那几列）：
+//   - 品种信息（info/instruments，每天一次）：category、display_symbol、base_asset、max_leverage、
+//     risk_tiers（JSON）、funding_interval_sec、isolated_only、close_only、settled、info_at；
+//   - 24 小时统计（info/statistics，每轮仓位一次）：volume_24h、open_24h、stats_at。
+// perps_stats_day 补 week_board_accounts：那天读到的周盈亏榜总人数（指标条第四个数）。
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
@@ -26,7 +38,43 @@ export function initializePerpsSchema(db: DB): void {
     CREATE INDEX IF NOT EXISTS idx_perps_positions_account ON perps_positions (account);
     CREATE TABLE IF NOT EXISTS perps_stats_day (day TEXT PRIMARY KEY, volume REAL, open_interest REAL, fees REAL, read_at INTEGER NOT NULL);
   `);
+  // 稳态库上只读：先看有没有，没有才 ALTER（lib/db.ts「初始化器不抢写锁」）。
+  const have = (table: string) =>
+    new Set(
+      (
+        db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+      ).map((c) => c.name),
+    );
+  const inst = have("perps_instruments");
+  for (const [col, type] of INSTRUMENT_EXTRA_COLUMNS) {
+    if (!inst.has(col)) {
+      db.prepare(
+        `ALTER TABLE perps_instruments ADD COLUMN ${col} ${type}`,
+      ).run();
+    }
+  }
+  if (!have("perps_stats_day").has("week_board_accounts")) {
+    db.prepare(
+      "ALTER TABLE perps_stats_day ADD COLUMN week_board_accounts INTEGER",
+    ).run();
+  }
 }
+
+const INSTRUMENT_EXTRA_COLUMNS: [string, string][] = [
+  ["category", "TEXT"],
+  ["display_symbol", "TEXT"],
+  ["base_asset", "TEXT"],
+  ["max_leverage", "REAL"],
+  ["risk_tiers", "TEXT"],
+  ["funding_interval_sec", "INTEGER"],
+  ["isolated_only", "INTEGER"],
+  ["close_only", "INTEGER"],
+  ["settled", "INTEGER"],
+  ["info_at", "INTEGER"],
+  ["volume_24h", "REAL"],
+  ["open_24h", "REAL"],
+  ["stats_at", "INTEGER"],
+];
 
 const minuteOf = (sec: number) => Math.floor(sec / 60) * 60;
 export const hourOf = (sec: number) => Math.floor(sec / 3600) * 3600;
@@ -39,8 +87,13 @@ export function writeTickers(
 ): number {
   const minute = minuteOf(nowSec);
   const up = db.prepare(
-    `INSERT OR REPLACE INTO perps_instruments (instrument_id, symbol, index_price, mark_price, last_price, mid_price, open_interest, oi_usd, long_count, short_count, funding_rate, next_funding, at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    // 只改行情这几列：品种信息和 24 小时统计各有各的写入，不能每分钟被抹掉（T27）。
+    `INSERT INTO perps_instruments (instrument_id, symbol, index_price, mark_price, last_price, mid_price, open_interest, oi_usd, long_count, short_count, funding_rate, next_funding, at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(instrument_id) DO UPDATE SET symbol = excluded.symbol, index_price = excluded.index_price, mark_price = excluded.mark_price,
+       last_price = excluded.last_price, mid_price = excluded.mid_price, open_interest = excluded.open_interest, oi_usd = excluded.oi_usd,
+       long_count = excluded.long_count, short_count = excluded.short_count, funding_rate = excluded.funding_rate,
+       next_funding = excluded.next_funding, at = excluded.at, updated_at = excluded.updated_at`,
   );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO perps_series_1m (instrument_id, minute, mark_price, oi_usd, funding_rate, long_count, short_count) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -176,6 +229,82 @@ export function writePositionsRound(
   return n;
 }
 
+/**
+ * 品种信息（每天一次）。只更新已经在 tickers 里出现过的品种：品种表的行由 tickers 建，信息接口多出来的
+ * （比如已下架、tickers 不再给的）不建行。返回更新了几个。
+ */
+export function writeInstrumentInfo(
+  db: DB,
+  infos: readonly PerpsInstrumentInfo[],
+  nowSec: number,
+): number {
+  const up = db.prepare(
+    `UPDATE perps_instruments SET category = ?, display_symbol = ?, base_asset = ?, max_leverage = ?, risk_tiers = ?,
+       funding_interval_sec = ?, isolated_only = ?, close_only = ?, settled = ?, info_at = ?
+     WHERE instrument_id = ?`,
+  );
+  const bit = (b: boolean | null) => (b == null ? null : b ? 1 : 0);
+  let n = 0;
+  db.transaction(() => {
+    for (const i of infos) {
+      n += up.run(
+        i.category,
+        i.displaySymbol,
+        i.baseAsset,
+        i.maxLeverage,
+        i.riskTiers.length ? JSON.stringify(i.riskTiers) : null,
+        i.fundingIntervalSec,
+        bit(i.isolatedOnly),
+        bit(i.closeOnly),
+        i.settled ? 1 : 0,
+        nowSec,
+        i.instrumentId,
+      ).changes;
+    }
+  })();
+  return n;
+}
+
+/**
+ * 24 小时统计（每轮仓位一次）。这一次没读到的品种把旧值清成 NULL：页面上宁可显示横线，也不显示
+ * 几小时前的 24 小时成交额。
+ */
+export function writeInstrumentStats(
+  db: DB,
+  stats: readonly PerpsInstrumentStat[],
+  nowSec: number,
+): number {
+  const byId = new Map(stats.map((x) => [x.instrumentId, x]));
+  const ids = db
+    .prepare("SELECT instrument_id FROM perps_instruments")
+    .all() as { instrument_id: number }[];
+  const up = db.prepare(
+    "UPDATE perps_instruments SET volume_24h = ?, open_24h = ?, stats_at = ? WHERE instrument_id = ?",
+  );
+  let n = 0;
+  db.transaction(() => {
+    for (const { instrument_id } of ids) {
+      const x = byId.get(instrument_id);
+      up.run(x?.volume24h ?? null, x?.open24h ?? null, nowSec, instrument_id);
+      if (x) n++;
+    }
+  })();
+  return n;
+}
+
+/** 那天读到的周盈亏榜总人数。那天的统计行还没有时先建一行（成交额等为空）。 */
+export function writeWeekBoardAccounts(
+  db: DB,
+  day: string,
+  total: number | null,
+  nowSec: number,
+): void {
+  db.prepare(
+    `INSERT INTO perps_stats_day (day, read_at, week_board_accounts) VALUES (?, ?, ?)
+     ON CONFLICT(day) DO UPDATE SET week_board_accounts = excluded.week_board_accounts`,
+  ).run(day, nowSec, total);
+}
+
 export function writeStatsDay(
   db: DB,
   day: string,
@@ -183,7 +312,8 @@ export function writeStatsDay(
   nowSec: number,
 ): void {
   db.prepare(
-    "INSERT OR REPLACE INTO perps_stats_day (day, volume, open_interest, fees, read_at) VALUES (?, ?, ?, ?, ?)",
+    `INSERT INTO perps_stats_day (day, volume, open_interest, fees, read_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(day) DO UPDATE SET volume = excluded.volume, open_interest = excluded.open_interest, fees = excluded.fees, read_at = excluded.read_at`,
   ).run(day, s.volume, s.openInterest, s.fees, nowSec);
 }
 

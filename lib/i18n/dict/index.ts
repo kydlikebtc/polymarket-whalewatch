@@ -44,6 +44,7 @@ import { DICT_RECAP } from "./recap";
 import { DICT_RECORD_PAGE } from "./recordPage";
 import { DICT_API_DOCS } from "./apiDocs";
 import { DICT_DEVELOPERS } from "./developers";
+import { DICT_PERPS } from "./perps";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -90,4 +91,5 @@ export const DICT: Record<string, string> = {
   ...DICT_RECORD_PAGE,
   ...DICT_API_DOCS,
   ...DICT_DEVELOPERS,
+  ...DICT_PERPS,
 };

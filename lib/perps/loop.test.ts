@@ -77,6 +77,37 @@ function fake(opts: { down?: boolean; rateLimit?: () => boolean } = {}) {
     }
     if (route === "exchange-stats")
       return json({ volume: "100", open_interest: "50", fees: "1.5" });
+    // T27：三个按文档写的接口（字段照 docs.polymarket.com 的说明）。
+    if (route === "instruments")
+      return json([
+        {
+          instrument_id: 1,
+          symbol: "BTC-USD",
+          category: "crypto",
+          base_asset: "BTC",
+          funding_interval: "1h",
+          max_leverage: 50,
+          risk_tiers: [
+            { lower_bound: "1000000", max_leverage: 20 },
+            { lower_bound: "0", max_leverage: 50 },
+          ],
+          isolated_only: false,
+          close_only: false,
+        },
+        { instrument_id: 2, symbol: "ETH-USD", category: "crypto" },
+        {
+          instrument_id: 9,
+          symbol: "OLD-USD",
+          settlement: { price: "1" },
+        },
+      ]);
+    if (route === "statistics")
+      return json([
+        { instrument_id: 1, volume: "123456.5", open_price: "95" },
+        { instrument_id: 2, volume: "10", open_price: "0" },
+      ]);
+    if (route === "leaderboard")
+      return json({ window: "week", sort_by: "pnl", total: 4321, entries: [] });
     return json({}, 404);
   };
   return { calls, fetcher };
@@ -174,7 +205,73 @@ describe("PerpsCollector", () => {
       positionRows: 4,
       positionInstruments: 2,
       positionsFailed: 0,
-      positionsRequests: 2,
+      // 24 小时统计一次 + 两个品种各一页
+      positionsRequests: 3,
+    });
+  });
+
+  it("T27：品种信息和周榜人数每天一次，24 小时统计每轮一次；每分钟的行情不抹掉它们", async () => {
+    const db = openDb(":memory:");
+    const c = clockAt();
+    const { calls, fetcher } = fake();
+    const col = new PerpsCollector(db, { fetcher, gapMs: 0, clockMs: c.now });
+    await col.tick();
+    await col.positions();
+    for (let i = 0; i < 3; i++) {
+      c.add(60);
+      await col.tick();
+    }
+    expect(calls.filter((u) => u.includes("/instruments"))).toHaveLength(1);
+    expect(calls.filter((u) => u.includes("/leaderboard"))).toHaveLength(1);
+    const btc = db
+      .prepare("SELECT * FROM perps_instruments WHERE instrument_id = 1")
+      .get() as Record<string, unknown>;
+    expect(btc).toMatchObject({
+      category: "crypto",
+      base_asset: "BTC",
+      max_leverage: 50,
+      funding_interval_sec: 3600,
+      isolated_only: 0,
+      close_only: 0,
+      settled: 0,
+      volume_24h: 123456.5,
+      open_24h: 95,
+    });
+    expect(JSON.parse(btc.risk_tiers as string)).toEqual([
+      { lowerBound: 0, maxLeverage: 50 },
+      { lowerBound: 1_000_000, maxLeverage: 20 },
+    ]);
+    const eth = db
+      .prepare(
+        "SELECT open_24h, volume_24h, funding_interval_sec FROM perps_instruments WHERE instrument_id = 2",
+      )
+      .get();
+    // open_price "0" = 窗口里没有 K 线 → 空；结算间隔没给 → 空
+    expect(eth).toEqual({
+      open_24h: null,
+      volume_24h: 10,
+      funding_interval_sec: null,
+    });
+    // 信息接口多出来的已下架品种不建行
+    expect(n(db, "perps_instruments")).toBe(2);
+    expect(
+      db
+        .prepare(
+          "SELECT week_board_accounts FROM perps_stats_day WHERE day = '2026-12-17'",
+        )
+        .get(),
+    ).toEqual({ week_board_accounts: 4321 });
+    // 昨天的统计行另有一行，互不覆盖
+    expect(
+      db
+        .prepare(
+          "SELECT volume, week_board_accounts FROM perps_stats_day WHERE day = '2026-12-16'",
+        )
+        .get(),
+    ).toEqual({ volume: 100, week_board_accounts: null });
+    expect(readPerpsRun(db)).toMatchObject({
+      infoDay: "2026-12-17",
+      boardDay: "2026-12-17",
     });
   });
 
@@ -230,6 +327,9 @@ describe("PerpsCollector", () => {
     expect(line).toContain("过期了");
     expect(line).toContain("2 个品种");
     expect(perpsLine(null, false, 0)).toContain("还没跑过");
+    expect(
+      perpsLine(st.perpsRun, false, c.now() / 1000, ["NEW-USD"]),
+    ).toContain("1 个品种没分类（总表归「其他」）：NEW-USD");
   });
 });
 

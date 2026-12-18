@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Perpetuals board and instrument pages (永续总表, Y6)
+
+New page `/perps` (nav 资金 → 永续总表): every Polymarket perpetual in one table with mark price, 1h and 24h change,
+open interest and its 24h change, 24h volume, funding per period and annualized (rate × periods per year, from the
+instrument's funding interval; hourly assumed and marked * when unread), long and short accounts, whales long vs short
+(latest round of largest positions) and the mark-to-index gap, with category tabs (crypto, US equities, Pre-IPO,
+commodities, index, other). Four figures on top: 24h volume, total open interest, one day's exchange fees and the
+number of accounts on upstream's weekly P/L board. Each instrument has a page `/perps/<symbol>` with mark price, open
+interest and funding history in three panes (7 days, 30 days, all) and the 20 largest positions; unknown or delisted
+symbols are a 404. Changes are computed from this site's own minute readings, so they read `—` for the first 24
+hours. The collector now also reads, per the official API docs and not yet probed from here, instrument info and the
+weekly board total once a day and 24h statistics each positions round. Perpetuals data stays on the page: no alerts,
+no data API, no CSV. The Pre-IPO list is empty until a real instrument list can be checked; the /manage 行情快照 card
+lists instruments that fall under Other. /status left the Discord services menu to make room (it was already out of
+the nav and sitemap).
+
 ### 2026-12-17 — MCP 0.4.0 and the Nansen migration page (Y30)
 
 The MCP server gains `get_wallets_intel`, its first tool that sends a POST: up to 100 wallets per call against

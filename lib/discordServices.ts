@@ -15,6 +15,7 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "资金流向", path: "/flow", mode: "link", detail: "页面入口" },
     { command: "services", label: "结算清零", path: "/wipeouts", mode: "link", detail: "页面入口" },
     { command: "services", label: "每日指数", path: "/indices", mode: "link", detail: "页面入口" },
+    { command: "services", label: "永续总表", path: "/perps", mode: "link", detail: "页面入口" },
     { command: "services", label: "跨平台价差", path: "/compare", mode: "link", detail: "页面入口" },
     { command: "market", label: "市场卡", path: "/market", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
     { command: "accumulation", label: "拆单累计", path: "/accumulation", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },
@@ -37,8 +38,8 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "API 与价格", path: "/developers", mode: "link", detail: "页面入口" },
     { command: "services", label: "API 与数据接入", path: "/api-docs", mode: "link", detail: "页面入口" },
     { command: "account", label: "账户、会员与监控", path: "/me", mode: "link", detail: "页面入口" },
-    { command: "services", label: "系统状态", path: "/status", mode: "link", detail: "页面入口" },
 ] as const;
+// 系统状态(/status)2026-12-17 起不在菜单里:它早已撤出导航和站点地图(运维页,不对外推),永续总表(T27)要这一行的位置。
 /**
  * The /services reply. Bot-answered services (摘要, 缓存摘要) take two lines each: the command, then the page.
  * Page entries are one line each, "label url", in a section of their own at the end: Discord cuts the reply at

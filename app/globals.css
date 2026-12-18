@@ -7940,3 +7940,11 @@ button.heat__group-head:focus-visible {
 .save-screen__error {
   color: var(--ww-text);
 }
+
+/* 永续品种页（Y6，T27）：大户仓位表上面的小标题。 */
+.perps-h2 {
+  margin: var(--s-6) 0 var(--s-2);
+  font-size: var(--t-lg);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+}

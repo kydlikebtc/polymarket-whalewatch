@@ -8,6 +8,7 @@ import {
 import { publicIndexDefs } from "../lib/indexBoard";
 import { listWeeklyArchives, weekSlug } from "../lib/weeklyArchive";
 import { recapSlugs } from "../lib/eventRecap";
+import { perpsSlugs } from "../lib/perps/board";
 
 // 站点地图从活库生成(质量门见 lib/seo):构建期没有生产库,必须请求时算。
 export const dynamic = "force-dynamic";
@@ -39,6 +40,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/wipeouts", priority: 0.6 },
   // 指数(Y27):每天定稿的几个读数;每个公开指数的 /indices/<短名> 在下面按定义列。
   { path: "/indices", priority: 0.7 },
+  // 永续总表(Y6):Polymarket 永续合约的全部品种;每个品种的 /perps/<symbol> 在下面按品种表列。
+  { path: "/perps", priority: 0.6 },
   // 跨平台价差(Coinglass 方向第五期 G18):同一件事在 Polymarket 和 Kalshi 上的价。
   { path: "/compare", priority: 0.6 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。
@@ -76,6 +79,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const weeks = listWeeklyArchives(db);
   const indices = publicIndexDefs(db);
   const recaps = recapSlugs(db);
+  const perps = perpsSlugs(db);
   return [
     ...STATIC_PAGES.map((p) => ({
       url: `${base}${p.path === "/" ? "" : p.path}` || base,
@@ -97,6 +101,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${base}/indices/${d.slug}`,
       changeFrequency: "daily" as const,
       priority: 0.6,
+    })),
+    // 永续品种页:已下架的不列。
+    ...perps.map((slug) => ({
+      url: `${base}/perps/${slug}`,
+      changeFrequency: "hourly" as const,
+      priority: 0.4,
     })),
     // 复盘定稿后不再变。
     ...recaps.map((r) => ({

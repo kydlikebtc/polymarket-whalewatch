@@ -401,6 +401,7 @@ export function perpsLine(
   r: SeriesStatus["perpsRun"],
   stale: boolean,
   nowSec: number,
+  uncategorized: readonly string[] = [],
 ): string {
   const head = "永续采集（每分钟行情、每 5 分钟大户仓位，只采集不对外）：";
   if (r == null) return `${head}还没跑过。引擎启动后两三分钟内跑第一轮。`;
@@ -417,6 +418,13 @@ export function perpsLine(
           ? `，${count(r.positionsFailed)} 个品种没读到`
           : "");
   const stats = r.statsDay ? `；全站统计读到 ${r.statsDay}` : "";
+  // T27：品种信息每天一次、24 小时统计每轮一次；没分到上游四个品类里的品种在总表上归「其他」。
+  const info =
+    (r.infoDay ? `；品种信息读到 ${r.infoDay}` : "；品种信息还没读到") +
+    (r.statsOkAt != null ? `，24 小时统计 ${utcStamp(r.statsOkAt)} UTC` : "") +
+    (uncategorized.length > 0
+      ? `；${count(uncategorized.length)} 个品种没分类（总表归「其他」）：${uncategorized.slice(0, 8).join("、")}${uncategorized.length > 8 ? " 等" : ""}`
+      : "");
   const back =
     r.backoffSec > 0
       ? `；被限流，退避 ${durationText(r.backoffSec * 1000)}，${utcStamp(r.nextAllowedAt)} UTC 之后再读`
@@ -426,5 +434,5 @@ export function perpsLine(
       ? `；最近的报错：${r.lastError}`
       : "";
   const staleNote = stale ? "。行情已经超过 10 分钟没读到，过期了。" : "。";
-  return `${head}${tick}；${pos}${stats}${back}${err}${staleNote}`;
+  return `${head}${tick}；${pos}${stats}${info}${back}${err}${staleNote}`;
 }

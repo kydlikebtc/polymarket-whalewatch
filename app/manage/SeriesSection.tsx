@@ -386,7 +386,12 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           ...(status.perpsStale ? { color: "var(--ww-down)" } : {}),
         }}
       >
-        {perpsLine(status.perpsRun, status.perpsStale, status.nowSec)}
+        {perpsLine(
+          status.perpsRun,
+          status.perpsStale,
+          status.nowSec,
+          status.perpsUncategorized,
+        )}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
         {upstreamLine(status.upstream)}

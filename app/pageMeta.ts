@@ -90,6 +90,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "What Polymarket settlement wiped out: in every market of $100,000 or more that resolved, how much entry cost the losing side's top 100 holders lost and how many people held it to the end, by hour and day, by category, and the largest single losses. 结算的市场里押错的一边被清零了多少建仓成本、多少人,按天、按品类,和单笔最大的清零。",
   },
+  "/perps": {
+    title: "Polymarket perpetuals — 永续总表",
+    description:
+      "Every Polymarket perpetual on one page: mark price, 1h and 24h change, open interest, 24h volume, funding per period and annualized, long and short accounts, whales' long and short notional and the mark-to-index gap (research readings, not advice). Polymarket 永续合约的全部品种:价格、涨跌、未平仓、资金费率和大户多空。",
+  },
   "/compare": {
     title: "Polymarket vs Kalshi — 跨平台价差",
     description:

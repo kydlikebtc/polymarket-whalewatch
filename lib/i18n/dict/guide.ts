@@ -1106,6 +1106,25 @@ export const DICT_GUIDE: Record<string, string> = {
     "A day with no value was not read in full (a clock hour of flow missing, say) or had nothing to count; it is not zero and the chart breaks there. The two flow indices start on 2026-11-10, when this site began recording flow.",
   "数据按 CC BY 4.0 公开，引用请署名 WhaleWatch 并附页面链接。全部是研究读数，不是信号：不发告警、不进战绩，也不是买卖建议。":
     "The data is public under CC BY 4.0: credit WhaleWatch with a link to the page when you cite it. All of it is research reading, not a signal: no alerts, no record, not trading advice.",
+  // -------- 永续总表(/perps,2026-12-17,Y6)。页面上的字在 perps 分片。
+  "Polymarket 永续合约的全部品种一页看完：价格、涨跌、未平仓、资金费率和大户多空。":
+    "Every Polymarket perpetual on one page: price, change, open interest, funding and whales long vs short.",
+  "顶上四个数：各品种 24 小时成交合计、未平仓合计、上游全站统计的一天手续费、上游本周盈亏榜上的账户数。":
+    "Four numbers on top: 24-hour volume across instruments, total open interest, one day's exchange-wide fees from upstream's statistics, and the number of accounts on upstream's weekly P/L board.",
+  "总表一个品种一行：标记价、1 小时和 24 小时涨跌、未平仓和 24 小时变化、24 小时成交、资金费率（每期和年化）、持多持空人数、大户多空（最近一轮大户仓位里多头、空头的名义价值合计）、标记价相对指数价的偏离。按品类分页签：加密、美股、Pre-IPO、商品、指数，上游没给品类的归「其他」。":
+    "The table has one instrument per row: mark price, 1h and 24h change, open interest and its 24h change, 24h volume, funding rate (per period and annualized), long and short accounts, whales long vs short (total long and short notional in the latest round of largest positions) and the mark-to-index gap. Category tabs: crypto, US equities, Pre-IPO, commodities and index; instruments upstream gives no category go under Other.",
+  "点品种名进品种页：标记价、未平仓、资金费率三格历史曲线（近 7 天、近 30 天、全部），和最近一轮名义价值最大的 20 个大户仓位。":
+    "Click an instrument for its page: mark price, open interest and funding rate history in three panes (7 days, 30 days, all) and the 20 largest positions by notional in the latest round.",
+  "点表头按那一列排序，默认按未平仓从大到小；品类页签写在地址里（?cat=），复制链接打开是同一张表。":
+    "Click a column header to sort by it (open interest, largest first, by default); the category tab goes into the address (?cat=), so a copied link opens the same table.",
+  "品种页的曲线上，鼠标放上去（或者点一下图再按左右方向键）逐小时看三个读数。":
+    "On an instrument's chart, hover (or tap the chart and use the arrow keys) to read the three values hour by hour.",
+  "资金费率正的是多头付给空头，负的是空头付给多头。年化 = 每期费率 × 一年的期数（每小时一期就是 × 8,760），不算复利；没读到结算间隔的按每小时一期算，标 *。":
+    "A positive funding rate means longs pay shorts; negative means shorts pay longs. Annualized = rate per period × periods per year (× 8,760 for hourly), not compounded; when the funding interval was not read it assumes hourly and is marked *.",
+  "涨跌和未平仓变化是拿本站自己记下的分钟读数比的：本站开始记录不满 24 小时的品种是「—」。24 小时成交 15 分钟没读到也是「—」，不显示旧数。":
+    "Changes and the open-interest change compare this site's own minute readings, so an instrument recorded for less than 24 hours shows “—”. 24-hour volume not read for 15 minutes is also “—”, never an old figure.",
+  "数全部来自 Polymarket 永续合约公开的行情接口。全部是研究读数，不是信号：这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
+    "Everything comes from Polymarket's public perpetuals market data. All of it is research reading, not a signal: this page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后自动生成的一页复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。":
     "A recap page generated after each big event settles: who won most, who lost most, whether smart money was on the right side, who got in before the news, and what this site flagged at the time.",
