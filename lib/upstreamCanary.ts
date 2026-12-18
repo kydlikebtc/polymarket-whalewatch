@@ -32,7 +32,8 @@ export type ProbeGroup =
   | "chain"
   | "docs"
   | "kalshi"
-  | "perps";
+  | "perps"
+  | "sports";
 
 export interface Finding {
   severity: Severity;
@@ -672,6 +673,7 @@ const GROUP_LABEL: Record<ProbeGroup, string> = {
   docs: "官方变更日志",
   kalshi: "Kalshi",
   perps: "Polymarket 永续",
+  sports: "Polymarket 比分推送",
 };
 
 const STATUS_LABEL: Record<ProbeStatus, string> = {

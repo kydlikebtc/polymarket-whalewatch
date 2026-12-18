@@ -158,7 +158,8 @@ import {
 } from "./perps/client";
 import { judgeGateP1, runPerpsRound } from "./perps/collect";
 import { parseLadderNumber, parseLadders } from "./ladder";
-import { fetchEventComments } from "./holderComments";
+import { fetchEventComments, fetchEventIds } from "./holderComments";
+import { SPORTS_WS_URL, parseSportsMessage } from "./sportsScores";
 import { readUpstreamStatus } from "./upstreamStatus";
 import { fetchFirstActivityTs } from "./walletAge";
 import { fetchRecentTrades } from "./walletProfile";
@@ -4576,6 +4577,158 @@ const wsMarketFeaturesProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Y16 比分流(T38,只在 PR 上跑)
+//
+// 比分推送 wss://sports-api.polymarket.com/ws(docs.polymarket.com,2026-12-18 读):不用订阅,连上就推所有进行中
+// 的比赛;服务器每 5 秒发 ping,10 秒内不回 pong 就断。两页文档的字段不一样(一页是 slug,一页的例子是 gameId),
+// 开发环境连不上这台主机,录制器(lib/sportsScores.ts)两种都认、只录 slug 对得上本站事件的。ws-sports 收 30 秒,
+// 数消息、看 slug / gameId / score 在不在,再拿前 20 个 slug 去 gamma 按事件 slug 查,看对得上几个。
+// 只在 CANARY_SPORTS_PASS=1 时跑(没比赛的时段一条都没有,天天跑会天天报提醒)。
+export const SPORTS_PASS_ENV = "CANARY_SPORTS_PASS";
+/** ws-sports 收多久。 */
+export const SPORTS_LISTEN_MS = 30_000;
+
+export interface SportsWsSummary {
+  messages: number;
+  parsed: number;
+  withSlug: number;
+  withGameId: number;
+  withScore: number;
+  slugs: string[];
+  leagues: Record<string, number>;
+  sample: unknown;
+}
+
+/** 一串比分帧的样子。纯函数。ping / pong 不算消息。 */
+export function analyzeSportsFrames(frames: readonly unknown[]): SportsWsSummary {
+  const out: SportsWsSummary = {
+    messages: 0,
+    parsed: 0,
+    withSlug: 0,
+    withGameId: 0,
+    withScore: 0,
+    slugs: [],
+    leagues: {},
+    sample: null,
+  };
+  for (const f of frames) {
+    for (const m of Array.isArray(f) ? f : [f]) {
+      if (typeof m === "string" && /^(ping|pong)$/i.test(m.trim())) continue;
+      out.messages++;
+      const u = parseSportsMessage(m);
+      if (!u) continue;
+      out.parsed++;
+      if (u.slug) {
+        out.withSlug++;
+        if (!out.slugs.includes(u.slug)) out.slugs.push(u.slug);
+      }
+      if (u.gameId != null) out.withGameId++;
+      if (u.score != null) out.withScore++;
+      const lg = u.league ?? "?";
+      out.leagues[lg] = (out.leagues[lg] ?? 0) + 1;
+      if (out.sample == null && asObj(m)) out.sample = clipSample(asObj(m)!);
+    }
+  }
+  return out;
+}
+
+const wsSportsProbe: Probe = {
+  id: "ws-sports",
+  group: "sports",
+  label: "WSS sports-api /ws · 比分推送的字段和 slug 对不对得上 gamma 事件(只在 PR 上跑)",
+  optIn: SPORTS_PASS_ENV,
+  timeoutMs: 90_000,
+  async run(c) {
+    c.info(`连上就收,不发订阅;回 pong;收 ${SPORTS_LISTEN_MS / 1000} 秒`);
+    const frames: unknown[] = [];
+    const ex: Exchange = {
+      method: "WS",
+      rawUrl: SPORTS_WS_URL,
+      url: displayUrl(SPORTS_WS_URL),
+      status: null,
+      error: null,
+      ms: 0,
+      notices: [],
+      rawRows: null,
+      firstRow: null,
+    };
+    c.exchanges.push(ex);
+    let pings = 0;
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      let ws: WsLike | null = null;
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        if (ws) {
+          ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+          try {
+            ws.close();
+          } catch {
+            // 已经关了
+          }
+        }
+        resolve();
+      };
+      void c.env.pause(SPORTS_LISTEN_MS).then(done);
+      try {
+        ws = c.env.wsFactory(SPORTS_WS_URL);
+      } catch (e) {
+        c.fail("ws_connect", `连不上:${errorMessage(e)}`);
+        done();
+        return;
+      }
+      ws.onopen = () => {
+        ex.status = 101;
+      };
+      ws.onmessage = (ev) => {
+        const s = typeof ev.data === "string" ? ev.data : String(ev.data);
+        if (/^ping$/i.test(s.trim())) {
+          pings++;
+          try {
+            ws?.send("pong");
+          } catch {
+            // 连接没了,等 onclose
+          }
+          return;
+        }
+        try {
+          frames.push(JSON.parse(s));
+        } catch {
+          frames.push(s);
+        }
+      };
+      ws.onerror = () => {
+        c.fail("ws_error", "连接出错");
+        done();
+      };
+      ws.onclose = () => done();
+    });
+    ex.ms = Math.round(performance.now() - started);
+    const s = analyzeSportsFrames(frames);
+    ex.rawRows = s.messages;
+    c.info(
+      `${Math.round(ex.ms / 1000)} 秒收到 ${s.messages} 条消息、${pings} 次 ping;认得出的 ${s.parsed} 条:带 slug ${s.withSlug}、带 gameId ${s.withGameId}、带 score ${s.withScore};联赛 ${JSON.stringify(s.leagues)}`,
+    );
+    if (s.sample) c.info(`样本:${JSON.stringify(s.sample).slice(0, 700)}`);
+    if (s.messages === 0) {
+      c.warn("sports_silent", "这段时间一条比分都没收到:可能只是没有进行中的比赛,换个有比赛的时段再跑一次");
+      return;
+    }
+    if (s.parsed === 0) c.fail("sports_unparsed", "收到了消息但一条都认不出(没有 slug 也没有 gameId):字段名和文档不一样");
+    if (s.parsed > 0 && s.withSlug === 0)
+      c.fail("sports_no_slug", "认得出的消息都没有 slug:录制器只按 slug 对本站事件,一条都录不上");
+    if (s.parsed > 0 && s.withScore === 0) c.warn("sports_no_score", "认得出的消息都没有 score");
+    if (s.slugs.length === 0) return;
+    const ids = await fetchEventIds(s.slugs.slice(0, 20));
+    const hit = [...ids.values()].filter((v) => v != null).length;
+    c.info(`前 ${ids.size} 个 slug 在 gamma 按事件 slug 查到 ${hit} 个`);
+    if (ids.size > 0 && hit === 0)
+      c.warn("sports_slug_mismatch", "比分 slug 在 gamma 一个事件都对不上:录制器按事件 slug 匹配会全落空,要换对法");
+  },
+};
+
 // ------------------------------------------------------------- Y5 永续一轮采集(关口 P1)
 
 export const PERPS_PASS_ENV = "CANARY_PERPS_PASS";
@@ -4969,6 +5122,8 @@ export const PROBES: Probe[] = [
   gammaCommentsProbe,
   // 只在 CANARY_NEW_MARKETS_PASS=1 时跑(新盘雷达的 PR 上)。
   wsMarketFeaturesProbe,
+  // 只在 CANARY_SPORTS_PASS=1 时跑(比分流的 PR 上)。
+  wsSportsProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮

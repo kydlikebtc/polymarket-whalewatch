@@ -47,6 +47,7 @@ import {
 import { WIPEOUT_LOSER_KEEP_DAYS } from "./settleWipeout";
 import { NEW_MARKETS_KEEP_DAYS } from "./newMarkets";
 import { HC_KEEP_DAYS } from "./holderComments";
+import { SPORTS_KEEP_DAYS } from "./sportsScores";
 import { diskFreeRatio, diskLow } from "./storageRules";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import { LAG_KEEP_SEC } from "./upstreamLag";
@@ -337,6 +338,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "Polymarket 评论区里持有人的发言（T37）：作者在聪明钱池里或持仓 ≥ $1,000，去掉短的、带链接的、重复的",
     prunedBy: "持仓者发言循环（每 10 分钟）",
+  },
+  {
+    table: "sports_scores",
+    column: "ts",
+    unit: "sec",
+    keepDays: SPORTS_KEEP_DAYS,
+    archive: false,
+    what: "比分推送里对得上本站事件的比赛（T38）：只在比分或状态变了时一行；官方说明仅供参考、可能延迟",
+    prunedBy: "比分连接（每小时清一次）",
   },
   {
     table: "perps_false_checks",

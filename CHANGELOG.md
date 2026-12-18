@@ -38,6 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Sports score recorder (比分流录制, Y14)
+
+The engine opens one more WebSocket, to Polymarket's sports feed `wss://sports-api.polymarket.com/ws` (no subscription;
+the server pings every 5 s and the engine answers `pong`), and stores a game's score timeline in `sports_scores` (kept 30
+days): one row when a game is first seen and one each time the score or the state (`status`, `live`, `ended`, `period`)
+changes — the clock (`elapsed`) alone writes nothing. Only games whose `slug` matches an event slug the site knows (seen in
+the market snapshot within two days, or in the new-markets table) are recorded; the rest are only counted, with up to five
+examples in the status (`config sports_scores_ws`). The two official pages disagree on the identifier (`slug` vs
+`gameId`); both are parsed. Polymarket says the scores are informational only and may be delayed or wrong, so every place
+that shows them carries that sentence (`SPORTS_CAVEAT`). Display only: nothing here feeds a signal, record, score or push.
+Built from the docs, not tested live (the host is unreachable from development and the runner is down): PR-only canary
+probe `ws-sports` (`CANARY_SPORTS_PASS`) listens for 30 s and checks fields and how many slugs match gamma events. Route
+registered in `lib/upstreamRoutes.ts`. `SPORTS_SCORES=0` turns the connection off.
+
 ### 2026-12-18 — Holder comments (持仓者发言, Y15)
 
 New page `/voices` and a market-card block: what holders say themselves. Every 10 minutes (the market-maker inventory

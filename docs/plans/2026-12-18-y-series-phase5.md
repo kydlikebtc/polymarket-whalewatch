@@ -86,3 +86,12 @@ T35–T44 在做到之前各自再读一遍上游，写进这份文件的新小�
 - 显示：只按纯文本显示（React 文本节点，不用 innerHTML），展示前再去一次链接；作者显示 Polymarket 公开的名字（`displayUsernamePublic` 为假时只显示缩写的钱包地址），不显示头像。页面和市场卡都写「来自 Polymarket 评论区，不代表本站观点」。
 - 个人规则「持仓者发言」（`holder_comment`）：和 T28/T30/T35/T36 一样存在自己的表 `holder_comment_alert_rules`，站点开关 `holder_comment_alerts` 默认关，登记进开关总表（手动）。门槛：作者持仓（默认 $10,000，$1,000–$1,000,000），可选只看聪明钱；每轮评论循环之后看游标（`holder_comments.id`）之后新存的；一人一轮至多一条消息，最多列 5 条。
 - 表 `holder_comments` 保留 90 天；`holder_comment_events` 是事件 id 缓存，永久（几千行）。探针 `gamma-comments`（每天跑）：问一个评论数最多的开着的事件，看字段还在不在、`positionSize` 还是不是整数字符串。
+
+## T38 比分流录制（12-18 补）
+
+- 上游（docs.polymarket.com/market-data/websocket/sports 与 /api-reference/wss/sports，12-18 读）：`wss://sports-api.polymarket.com/ws`，不用订阅，连上就推所有进行中比赛的更新，一条消息一场比赛、没有外层信封；服务端每 5 秒发 `ping`，10 秒内要回 `pong`。字段 `slug`、`gameId`、`leagueAbbreviation`、`homeTeam`、`awayTeam`、`status`、`live`、`ended`、`score`（"主-客" 一个字符串）、`period`、`elapsed`、`turn`、`last_update`、`finished_timestamp`。两页文档不一致：一页只列 `slug`，另一页的例子只有 `gameId`。录制器两样都认，都没有的丢掉。官方原话：比分仅供参考，可能延迟、有错或漏掉最近的事件，不能作为交易依据；凡是用到比分的地方都带这句（`SPORTS_CAVEAT`）。
+- 对应：文档没说比赛怎么对到预测盘的事件。gamma 事件对象没有 `gameId`，体育事件的 slug 和比分 slug 是同一种写法（例 `nfl-sf-lac-2026-12-18`），所以按 slug 对 gamma 事件 slug。只录对得上本站认得的事件（行情快照两天内见过的 `event_slug`、新盘表里的）的比赛；对不上的只计数，状态里留至多 5 个例子。认得的事件每 10 分钟刷新一次。
+- 存：表 `sports_scores` 只在比分或状态（`status`、`live`、`ended`、`period`）变了时写一行，`elapsed`、`turn` 每条都变，不算；一场比赛第一次收到写一行（`change = 'first'`）。重启时按库里每场两天内的最新一行接上，不重复写。保留 30 天（每小时清一次）。
+- 连接：引擎单独开一条 WebSocket（不和行情、新盘雷达共用），30 秒什么都没收到就当断了重连，退避和涨跌盘记录器一样。状态每分钟写进 config `sports_scores_ws`（连没连上、收到多少、录了多少、对不上多少）。`SPORTS_SCORES=0` 关掉。
+- 只是展示读数：不进信号、战绩、评分和推送。本任务不加页面；T39 把比分时间轴放到市场卡上、给大单打「比分变化后」标签。
+- 未实测：开发环境连不上 sports-api，GitHub 运行器也停着（账单），这一条是「按文档，未实测」。探针 `ws-sports`（只在 PR 上跑，`CANARY_SPORTS_PASS`）连 30 秒，数消息、看 `slug` / `gameId` / `score` 在不在，再拿前 20 个 slug 去 gamma 按事件 slug 查，看对得上几个；一个都对不上就报提醒，要换对法。
