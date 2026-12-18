@@ -136,8 +136,10 @@ describe("PAGE_META 的写法", () => {
     expect(new Set(descriptions).size).toBe(descriptions.length);
   });
 
-  it("地址是一段小写路径", () => {
-    for (const [path] of entries) expect(path).toMatch(/^\/[a-z][a-z0-9-]*$/);
+  // 子页(/perps/funding,T28)也可以从这里取:每一段都是小写。
+  it("地址是一段或几段小写路径", () => {
+    for (const [path] of entries)
+      expect(path).toMatch(/^(\/[a-z][a-z0-9-]*)+$/);
   });
 });
 

@@ -156,6 +156,12 @@ import {
   settleRiskLogLine,
 } from "../lib/settleRisk";
 import {
+  FUNDING_STEP_SEC,
+  perpsFundingLogLine,
+  recordFundingRun,
+  runPerpsFundingPass,
+} from "../lib/perps/funding";
+import {
   EXIT_STEP_SEC,
   positionExitLogLine,
   recordExitRun,
@@ -2011,6 +2017,23 @@ export function startAlertEngine(): void {
   }
   // 首轮在启动 13 分钟后:持仓快照和行情快照的第一轮都已经写完。
   setTimeout(positionExitLoop, 780_000);
+
+  // --- 永续资金费率提醒(Y7,T28,lib/perps/funding.ts) --------------------------------
+  // 每小时一轮:开了提醒(perps_funding_rules)的付费用户,按各自的门槛看最新行情里每个品种的每期费率,同一个
+  // 品种 6 小时内只推一次。只读本地表,零上游。站点开关 perps_funding_alerts 默认关,关着时只记一行「没跑」。
+  function perpsFundingLoop() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const r = runPerpsFundingPass(db, nowSec);
+      recordFundingRun(db, r, nowSec);
+      if (!r.skipped) console.log(perpsFundingLogLine(r));
+    } catch (e) {
+      console.error("[engine] perps funding pass failed", e);
+    }
+    setTimeout(perpsFundingLoop, FUNDING_STEP_SEC * 1000);
+  }
+  // 首轮在启动 14 分钟后:永续采集已经跑过十几轮行情。
+  setTimeout(perpsFundingLoop, 840_000);
 
   // --- 跨平台价差(Coinglass 方向第五期 G18,2026-11-12) -----------------------------
   // /compare 要的 Kalshi 读数,每 10 分钟一轮(lib/kalshiSweep.ts):翻 Kalshi 开着的事件

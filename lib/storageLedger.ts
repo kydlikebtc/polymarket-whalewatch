@@ -609,6 +609,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     what: "用户的「聪明钱减仓」提醒设置",
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
+  {
+    table: "perps_funding_rules",
+    what: "用户的永续「资金费率提醒」设置",
+    why: "一人一条，账户删掉时一起删，不随时间增长",
+  },
 ];
 
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */

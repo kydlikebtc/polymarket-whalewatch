@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Perpetuals funding board and funding alerts (资金费率看板, Y7)
+
+New page `/perps/funding` (nav 资金 → 资金费率看板): the 10 most positive and 10 most negative perpetual funding rates
+now, with annualized rate and open interest; an instrument × hour heat grid over the last 7 days (or 48 hours), green
+for positive and red for negative, deeper for larger absolute rates up to the grid's 95th percentile, with hours this
+site did not read hatched rather than drawn as zero; and one instrument's hourly funding curve (click a name on the
+grid). The grid reads this site's own hourly table and says when that record starts. New personal alert
+`perps_funding` under 监控规则 on /me: when an instrument's funding rate per period (hourly) passes the user's
+threshold either way (default ±0.05%, 0.01–1%), optionally for up to 20 picked instruments, checked hourly, at most
+once per instrument every 6 hours, to inbox/Telegram/Discord. Paid tier only; site switch `perps_funding_alerts`
+starts off (/manage card, switch board row). The rule lives in its own one-per-user table `perps_funding_rules`
+rather than in the monitoring rules, so older code that does not know the kind simply never sees it, and a queued
+alert is dropped if the rule is gone. Page API `/api/perps/funding` (60 s cache, zero upstream). The heat grid gained
+an optional up/down tone for signed values.
+
 ### 2026-12-17 — Perpetuals board and instrument pages (永续总表, Y6)
 
 New page `/perps` (nav 资金 → 永续总表): every Polymarket perpetual in one table with mark price, 1h and 24h change,

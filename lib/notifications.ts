@@ -258,14 +258,21 @@ function currentRecipient(db: DB, userId: number, channel: DeliveryChannel, even
   // 聪明钱减仓(Y16 T15,lib/myPositions.ts):规则在 position_exit_rules,不在 watch_rules;那边开着、选了这个渠道才发。
   if ((event.kind as string) === "my_position_exit") {
     if (!positionExitAllows(db, userId, channel)) return null;
+  } else if ((event.kind as string) === "perps_funding") {
+    // 永续资金费率提醒(Y7 T28,lib/perps/funding.ts):规则在 perps_funding_rules,同样不在 watch_rules。
+    if (!ownRuleAllows(db, "perps_funding_rules", userId, channel)) return null;
   } else if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>(channel === "webpush" ? r.webPush : r.channels.includes(channel))&&matchWatchRule(r,event))) return null;
   if (channel === "webpush") return countPushDevices(db, userId) > 0 ? String(userId) : null;
   return channel === "telegram" ? user.tgChatId : getDiscordIdentity(db,userId)?.providerUserId ?? null;
 }
 /** 直接读表,不引 lib/myPositions(那边引这个文件)。表不在(旧库)当没开。 */
 function positionExitAllows(db: DB, userId: number, channel: DeliveryChannel): boolean {
+  return ownRuleAllows(db, "position_exit_rules", userId, channel);
+}
+/** 一人一条、不在 watch_rules 里的规则表(聪明钱减仓、永续资金费率):开着、选了这个渠道才发。 */
+function ownRuleAllows(db: DB, table: "position_exit_rules" | "perps_funding_rules", userId: number, channel: DeliveryChannel): boolean {
   try {
-    const r = db.prepare("SELECT channels, active FROM position_exit_rules WHERE user_id=?").get(userId) as { channels: string; active: number } | undefined;
+    const r = db.prepare(`SELECT channels, active FROM ${table} WHERE user_id=?`).get(userId) as { channels: string; active: number } | undefined;
     if (!r || r.active !== 1) return false;
     const channels = JSON.parse(r.channels) as unknown;
     return Array.isArray(channels) && channels.includes(channel);

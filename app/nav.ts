@@ -56,6 +56,7 @@ export const NAV: NavEntry[] = [
       { href: "/wipeouts", label: "结算清零" },
       { href: "/indices", label: "每日指数" },
       { href: "/perps", label: "永续总表" },
+      { href: "/perps/funding", label: "资金费率看板" },
     ],
   },
   {

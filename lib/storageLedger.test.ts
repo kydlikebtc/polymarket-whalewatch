@@ -584,6 +584,7 @@ describe("PERMANENT_TABLES", () => {
       "saved_screens",
       "user_wallets",
       "position_exit_rules",
+      "perps_funding_rules",
     ]);
     const db = openDb(":memory:");
     try {

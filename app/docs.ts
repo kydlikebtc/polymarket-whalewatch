@@ -201,6 +201,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/perps",
       },
       {
+        want: "哪些永续品种的资金费率最极端？这几天一直是多头在付钱吗？",
+        label: "资金费率看板",
+        href: "/perps/funding",
+      },
+      {
         want: "同一件事在 Kalshi 上是什么价？两边差多少？",
         label: "跨平台价差",
         href: "/compare",
@@ -831,6 +836,30 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "资金流向", href: "/flow" },
     ],
     guideId: "perps",
+  },
+  {
+    id: "perps-funding",
+    group: "money",
+    title: "资金费率看板",
+    href: "/perps/funding",
+    lead: "哪些永续品种的资金费率最极端，以及最近 7 天每小时怎么变的；可以设费率提醒。",
+    what: [
+      "正负两张排行、品种 × 小时的 7 天热力格、选中品种的费率曲线。",
+      "个人页「监控规则」里的资金费率提醒：费率绝对值过了门槛就通知你。",
+    ],
+    steps: [
+      "看排行找出现在最极端的品种；看热力格找这几天一直偏一边的品种。",
+      "点热力格左边的品种名，下面换成它的曲线；右上角可以切近 48 小时。",
+    ],
+    tips: [
+      "斜线格是本站那一小时没读到，不是 0。颜色到页上写的刻度就最深，再极端也一样深。",
+      "提醒的门槛按每小时比，正负都算；同一品种 6 小时内只通知一次。",
+    ],
+    links: [
+      { label: "永续总表", href: "/perps" },
+      { label: "监控规则与通知", href: "/me?tab=monitoring" },
+    ],
+    guideId: "perps-funding",
   },
   {
     id: "scan",

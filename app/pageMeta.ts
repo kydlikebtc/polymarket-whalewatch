@@ -95,6 +95,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Every Polymarket perpetual on one page: mark price, 1h and 24h change, open interest, 24h volume, funding per period and annualized, long and short accounts, whales' long and short notional and the mark-to-index gap (research readings, not advice). Polymarket 永续合约的全部品种:价格、涨跌、未平仓、资金费率和大户多空。",
   },
+  "/perps/funding": {
+    title: "Polymarket perpetuals funding rates — 资金费率看板",
+    description:
+      "Funding rates of Polymarket perpetuals: the most positive and most negative rates now, every instrument hour by hour over the last 7 days, and one instrument's curve, with unread hours shown as gaps (research readings, not advice). Polymarket 永续合约资金费率:当期排行、7 天每小时热力格和单品种曲线。",
+  },
   "/compare": {
     title: "Polymarket vs Kalshi — 跨平台价差",
     description:

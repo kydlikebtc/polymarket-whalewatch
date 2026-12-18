@@ -1326,6 +1326,23 @@ export const DICT_DOCS: Record<string, string> = {
     "“—” means no reading, not 0: an instrument recorded for less than 24 hours has no 24h change. Perpetuals data stays on the page, not in the data API or CSV.",
   "Polymarket 的永续合约现在什么价？资金费率多少，大户偏多还是偏空？":
     "What are Polymarket's perpetuals trading at? What is funding, and are the whales long or short?",
+  // -------- 资金费率看板(/perps/funding,2026-12-17,Y7)。页面上的字在 perps 分片。
+  "哪些永续品种的资金费率最极端，以及最近 7 天每小时怎么变的；可以设费率提醒。":
+    "Which perpetuals have the most extreme funding rates and how they moved hour by hour over the last 7 days; you can set a funding alert.",
+  "正负两张排行、品种 × 小时的 7 天热力格、选中品种的费率曲线。":
+    "Positive and negative rankings, a 7-day instrument × hour heat grid, and the picked instrument's funding curve.",
+  "个人页「监控规则」里的资金费率提醒：费率绝对值过了门槛就通知你。":
+    "The funding-rate alert under Monitoring on your account page: you are notified when the absolute rate passes your threshold.",
+  "看排行找出现在最极端的品种；看热力格找这几天一直偏一边的品种。":
+    "Use the rankings to find the most extreme instruments right now, and the grid to find ones that stayed on one side for days.",
+  "点热力格左边的品种名，下面换成它的曲线；右上角可以切近 48 小时。":
+    "Click an instrument name on the left of the grid to show its curve below; switch to the last 48 hours at the top right.",
+  "斜线格是本站那一小时没读到，不是 0。颜色到页上写的刻度就最深，再极端也一样深。":
+    "A hatched cell is an hour this site did not read, not zero. Colour is deepest at the scale shown on the page, however extreme a rate gets.",
+  "提醒的门槛按每小时比，正负都算；同一品种 6 小时内只通知一次。":
+    "The alert threshold is compared per hour, either sign; at most one alert per instrument every 6 hours.",
+  "哪些永续品种的资金费率最极端？这几天一直是多头在付钱吗？":
+    "Which perpetuals have the most extreme funding? Have longs been paying for days?",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后定稿的一页：谁赚了、谁亏了、聪明钱站对了没有、本站当时报过什么。":
     "A page frozen after each big event settles: who won, who lost, whether smart money was right, and what this site flagged at the time.",

@@ -7,6 +7,7 @@ import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
 import { ApiUsagePanel } from "./ApiUsagePanel";
 import { MyPositionsPanel } from "./MyPositionsPanel";
+import { PerpsFundingPanel } from "./PerpsFundingPanel";
 import { SavedScreensPanel } from "./SavedScreensPanel";
 import ServiceCenter from "./ServiceCenter";
 import ConnectionsPanel from "./ConnectionsPanel";
@@ -376,6 +377,7 @@ export default function MeView({
 
       {activeTab === "connections" && <ConnectionsPanel />}
       {(activeTab === "membership" || activeTab === "monitoring" || activeTab === "inbox") && <ServiceCenter section={activeTab} />}
+      {activeTab === "monitoring" && <PerpsFundingPanel />}
       {activeTab === "positions" && <MyPositionsPanel />}
       {activeTab === "screens" && <SavedScreensPanel />}
 
