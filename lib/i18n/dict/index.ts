@@ -40,6 +40,7 @@ import { DICT_VOLUME } from "./volume";
 import { DICT_COMPARE } from "./compare";
 import { DICT_OPPORTUNITIES } from "./opportunities";
 import { DICT_INDICES } from "./indices";
+import { DICT_RECAP } from "./recap";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -82,4 +83,5 @@ export const DICT: Record<string, string> = {
   ...DICT_COMPARE,
   ...DICT_OPPORTUNITIES,
   ...DICT_INDICES,
+  ...DICT_RECAP,
 };

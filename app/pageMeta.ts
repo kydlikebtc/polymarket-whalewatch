@@ -75,6 +75,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Daily indices built from this site's own Polymarket readings, each frozen once a day and never rewritten: smart-money buy share, whale net inflow, the entry cost wiped out at settlement. Chart, method, embed, CSV and API. 每天定稿一次、定稿后不再改写的几个指数：聪明钱买入占比、鲸鱼净流入、结算清零额。",
   },
+  "/recap": {
+    title: "Event recaps — 事件复盘",
+    description:
+      "A recap page for every big Polymarket event after it settles, frozen 24 hours after the last market and never rewritten: biggest winners and losers, whether smart money was on the winning side, who got in before the news, and what this site flagged at the time. 大事件结算以后的复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。",
+  },
   "/wipeouts": {
     title: "Settlement wipe-outs — 结算清零",
     description:

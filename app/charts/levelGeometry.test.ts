@@ -71,6 +71,22 @@ describe("levelGeometry", () => {
     expect(g.paths[0]).not.toContain("NaN");
   });
 
+  it("给了上限:上沿留白不超过它(价格不画到 $1 以上);线本身超过时照常留白", () => {
+    const pts = [
+      { t: 0, v: 0.4 },
+      { t: 10, v: 0.98 },
+    ];
+    expect(levelGeometry(0, 10, pts, [], { ...L, maxValue: 1 }).hi).toBe(1);
+    expect(levelGeometry(0, 10, pts, [], L).hi).toBeGreaterThan(1);
+    const over = [
+      { t: 0, v: 0.5 },
+      { t: 10, v: 1.2 },
+    ];
+    expect(
+      levelGeometry(0, 10, over, [], { ...L, maxValue: 1 }).hi,
+    ).toBeGreaterThan(1.2);
+  });
+
   it("柱:对称刻度,正的在零线上面、负的在下面,缺一头的段不画", () => {
     const g = levelGeometry(
       0,

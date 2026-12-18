@@ -199,6 +199,7 @@ import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
 import { freezeWeeklyReports } from "../lib/weeklyArchive";
 import { freezeIndices, freezeLogLine } from "../lib/indices";
+import { freezeRecaps } from "../lib/eventRecap";
 import { createBackupState, maybeDailyBackup } from "../lib/dbBackup";
 import { evaluateHealth } from "../lib/health";
 import { runDeliveryCycle, type DeliveryChannel } from "../lib/signalDelivery";
@@ -224,6 +225,7 @@ import { runSettledCycle } from "../lib/xSettled";
 import { runScorecardCycle } from "../lib/xScorecard";
 import { maybeWeeklyPost } from "../lib/xWeekly";
 import { runPulseCycle } from "../lib/xPulse";
+import { maybeRecapPost } from "../lib/xRecap";
 
 // Guarded singleton PER PROCESS: instrumentation may call this more than once
 // within a runtime, and the flag makes repeat calls no-ops. It does NOT guard
@@ -234,6 +236,10 @@ import { runPulseCycle } from "../lib/xPulse";
 // two-process setup no longer double-pushes — only consensus TTL reminders can
 // still rarely overlap; prefer running one or the other regardless.
 let started = false;
+
+// 事件复盘定稿多久看一次(Y28,T18)。
+const RECAP_CHECK_GAP_MS = 10 * 60_000;
+let lastRecapCheckAt = 0;
 
 const SECONDS_PER_DAY = 86400;
 
@@ -2368,12 +2374,23 @@ export function startAlertEngine(): void {
               ...spendCaps,
             })
           : false;
+        // 事件复盘帖(Y28,默认关):最近 3 天定稿的复盘,一轮至多一帖,一天至多 2 帖,配复盘图、不带链接。
+        const recapPosted = kinds.recap
+          ? await maybeRecapPost({
+              db,
+              client: xClient,
+              ogOrigin: cfg.xOgOrigin,
+              budgetUsd: params.budgetUsd,
+              template: templates.recap,
+              ...spendCaps,
+            })
+          : false;
         // 账号活跃度打点(/manage 据此显示「最近发帖」)。只对库里的授权
         // 账号打点 —— env 回退模式没有对应的行。
         if (
           creds.source === "db" &&
           creds.userId &&
-          (posted > 0 || weekly || settled > 0 || pulsePosted > 0 || card)
+          (posted > 0 || weekly || settled > 0 || pulsePosted > 0 || card || recapPosted)
         ) {
           markPosted(db, creds.userId, Math.floor(Date.now() / 1000));
         }
@@ -2523,6 +2540,18 @@ export function startAlertEngine(): void {
             console.log(freezeLogLine(r));
         } catch (e) {
           console.error("[indices] 定稿失败", e);
+        }
+        // 事件复盘定稿(Y28,T18,lib/eventRecap.ts):大事件最后一个市场结算满 24 小时后定稿一页,
+        // 之后不改。十分钟看一次(一轮最多 5 页);出错只打日志。
+        if (Date.now() - lastRecapCheckAt >= RECAP_CHECK_GAP_MS) {
+          lastRecapCheckAt = Date.now();
+          try {
+            const r = freezeRecaps(db, Math.floor(Date.now() / 1000));
+            if (r.frozen.length > 0)
+              console.log(`[recap] 定稿 ${r.frozen.length} 页:${r.frozen.join(", ")}`);
+          } catch (e) {
+            console.error("[recap] 定稿失败", e);
+          }
         }
         runTgContentCycle({
           db,

@@ -4520,6 +4520,16 @@ tr:hover .copy-btn,
   font-size: var(--t-md);
 }
 
+/* 事件复盘（Y28，T18）：卡片之间留白；赚得最多、亏得最多两张表宽屏并排，窄屏上下叠。 */
+.recap-card {
+  margin-top: var(--s-4);
+}
+.recap-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: var(--s-4);
+}
+
 @media (max-width: 640px) {
   .status-banner {
     padding: var(--s-4);

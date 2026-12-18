@@ -91,6 +91,7 @@ describe("GET params/defaults", () => {
       scorecard: null,
       pulse: null,
       divergence: null,
+      recap: null,
     });
     expect((j.templateVocab as Record<string, string[]>).whale).toContain(
       "title",

@@ -7,6 +7,7 @@ import {
 } from "../lib/seo";
 import { publicIndexDefs } from "../lib/indexBoard";
 import { listWeeklyArchives, weekSlug } from "../lib/weeklyArchive";
+import { recapSlugs } from "../lib/eventRecap";
 
 // 站点地图从活库生成(质量门见 lib/seo):构建期没有生产库,必须请求时算。
 export const dynamic = "force-dynamic";
@@ -56,6 +57,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/glossary", priority: 0.6 },
   // 周报(下一轮脑暴 W15):冻结过的每一周一页,一周一页的 /weekly/<日期> 在下面按存档列。
   { path: "/weekly", priority: 0.6 },
+  // 事件复盘(Y28):大事件结算后定稿的一页,/recap/<事件> 在下面按定稿列。
+  { path: "/recap", priority: 0.6 },
   // 使用指南:面向第一次来的人,讲每页怎么用(app/docs.ts)。
   { path: "/docs", priority: 0.6 },
   // /status 不列入:它已从导航撤下,主动请搜索引擎收录一个不对外推的运维页
@@ -70,6 +73,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const markets = sitemapMarketEntries(db, base, nowSec);
   const weeks = listWeeklyArchives(db);
   const indices = publicIndexDefs(db);
+  const recaps = recapSlugs(db);
   return [
     ...STATIC_PAGES.map((p) => ({
       url: `${base}${p.path === "/" ? "" : p.path}` || base,
@@ -91,6 +95,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${base}/indices/${d.slug}`,
       changeFrequency: "daily" as const,
       priority: 0.6,
+    })),
+    // 复盘定稿后不再变。
+    ...recaps.map((r) => ({
+      url: `${base}/recap/${r.slug}`,
+      lastModified: new Date(r.frozenAt * 1000),
+      changeFrequency: "yearly" as const,
+      priority: 0.5,
     })),
     // 冻结了就不再变。
     ...weeks.map((w) => ({

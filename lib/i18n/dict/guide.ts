@@ -1106,4 +1106,21 @@ export const DICT_GUIDE: Record<string, string> = {
     "A day with no value was not read in full (a clock hour of flow missing, say) or had nothing to count; it is not zero and the chart breaks there. The two flow indices start on 2026-11-10, when this site began recording flow.",
   "数据按 CC BY 4.0 公开，引用请署名 WhaleWatch 并附页面链接。全部是研究读数，不是信号：不发告警、不进战绩，也不是买卖建议。":
     "The data is public under CC BY 4.0: credit WhaleWatch with a link to the page when you cite it. All of it is research reading, not a signal: no alerts, no record, not trading advice.",
+  // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
+  "大事件结算以后自动生成的一页复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。":
+    "A recap page generated after each big event settles: who won most, who lost most, whether smart money was on the right side, who got in before the news, and what this site flagged at the time.",
+  "成交额合计不少于 $500 万、下面的市场都结算了的事件，最后一个市场结算满 24 小时后定稿一页，之后不再改写，地址是 /recap/<事件短名>。":
+    "An event with at least $5M in total volume whose markets have all settled gets a page 24 hours after its last market settles, frozen and never rewritten, at /recap/<event slug>.",
+  "一页里有：各市场结算成什么、赚得最多和亏得最多的钱包各 10 个、结算前池内钱包在赢的一侧押了多少、结算前 24 小时以上买在赢的一侧的大额和聪明钱提醒（带钱包年龄）、本站当时发过的提醒和策略信号（信号带当天存证），和赢的一侧的日线与几个关键时点。":
+    "Each page has how every market settled, the 10 biggest winners and losers, how much pool wallets had on the winning side before settlement, whale and smart-money alerts buying the winning side 24 hours or more before settlement (with wallet age), the alerts and strategy signals this site sent at the time (signals with that day's attestation), and the winning side's daily prices with a few key moments.",
+  "从 /recap 的列表挑一个事件；列表上就能看到成交额、聪明钱站对的比例和赚得、亏得最多的金额。":
+    "Pick an event from the list at /recap; the list already shows volume, how much smart money was right, and the biggest win and loss.",
+  "钱包点进去是钱包页，市场点进去是市场卡；页底有事件页、结算清零和公开战绩的入口。分享这一页的地址会带出一张复盘图。":
+    "Wallets link to their wallet page and markets to their market card; the foot of the page links to the event page, settlement wipe-outs and the public record. Sharing the page's address brings up a recap image.",
+  "成交额只算本站结算清零记录里的市场（$10 万以上）；亏得最多来自每个市场输的一侧前 10 名的清零记录，赚得最多来自大赢家榜，都是下限。":
+    "Volume counts only the markets in this site's settlement wipe-out record ($100k and up); the biggest losers come from each market's top 10 wiped-out holders and the biggest winners from the big-winner boards, so both are lower bounds.",
+  "聪明钱站对了没有，看的是结算前最后一次持仓存档里池内钱包的建仓成本有多少在赢的一侧；没有存档就写「—」。":
+    "Whether smart money was right is the share of pool wallets' entry cost on the winning side in the last holdings archive before settlement; with no archive it shows “—”.",
+  "钱包只显示链上地址和 Polymarket 上公开的昵称，不做身份推断。全部读本站自己记下的数，不是信号，也不是买卖建议。":
+    "Wallets are shown only by on-chain address and their public Polymarket name; no identity is inferred. Everything is read from this site's own records; it is not a signal and not trading advice.",
 };

@@ -17,7 +17,8 @@ export type XPostKind =
   | "settled"
   | "scorecard"
   | "pulse"
-  | "divergence";
+  | "divergence"
+  | "recap";
 
 /**
  * 开关:每一类帖子,外加 weeklyMoves —— 周报那一帖的第二张图(2026-11-04,第二轮 N2:这 7 天的
@@ -71,6 +72,11 @@ export const X_KINDS: { kind: XSwitch; label: string; hint: string }[] = [
     label: "⚔️ 小单vs鲸鱼分歧(市场汇总,非信号线)",
     hint: "每日至多一帖:小单与鲸鱼站在对立面的市场(双边材料性达标才有)。无分歧的日子静默",
   },
+  {
+    kind: "recap",
+    label: "🧾 事件复盘(非信号线)",
+    hint: "大事件的复盘页定稿后发一帖:复盘图 + 赚得、亏得最多和聪明钱站对的比例。不带链接,每天至多 2 条",
+  },
 ];
 
 export type XKindSwitches = Record<XSwitch, boolean>;
@@ -92,6 +98,8 @@ export const DEFAULT_X_KINDS: XKindSwitches = {
   divergence: false,
   // 周报第二张图(2026-11-04)同一条纪律:新能力默认关。
   weeklyMoves: false,
+  // 事件复盘帖(2026-12-17,Y28)同一条纪律:新能力默认关。
+  recap: false,
 };
 
 /**

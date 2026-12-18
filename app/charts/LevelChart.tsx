@@ -40,6 +40,7 @@ export function LevelChart({
   tickLabel,
   tickSteps,
   tip,
+  maxValue,
 }: {
   from: number;
   to: number;
@@ -58,6 +59,8 @@ export function LevelChart({
   tickSteps: readonly number[];
   /** 选中第 i 段时提示框里写什么。 */
   tip: (i: number) => ReactNode;
+  /** 上沿留白不超过这个读数（价格传 1）。 */
+  maxValue?: number;
 }) {
   const [box, boxWidth] = useElementWidth();
   const W = Math.max(260, Math.round(boxWidth ?? 560));
@@ -70,6 +73,7 @@ export function LevelChart({
     padR: PAD.r,
     padT: PAD.t,
     axisH: FONT + 12,
+    maxValue,
   });
   const x = xScale(from, to, g.x0, g.x1);
   const n = periods.length;

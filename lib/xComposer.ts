@@ -318,7 +318,8 @@ export const TEMPLATE_VOCAB: Record<
   | "scorecard"
   | "weekly"
   | "pulse"
-  | "divergence",
+  | "divergence"
+  | "recap",
   readonly string[]
 > = {
   whale: [
@@ -377,6 +378,16 @@ export const TEMPLATE_VOCAB: Record<
     "whaleOutcome",
     "whaleUsd",
     "kicker",
+    "tags",
+  ],
+  recap: [
+    "title",
+    "settled",
+    "volume",
+    "winner",
+    "loser",
+    "smart",
+    "early",
     "tags",
   ],
 };
@@ -1143,6 +1154,77 @@ export function composeDivergencePost(i: DivergencePostInput): string {
       (t) => `${twoLine(t)}\n\n${DIVERGENCE_KICKER}\n\n${tags}`,
       (t) => `${twoLine(t)}\n\n${tags}`,
       (t) => `${oneLine(t)}\n\n${tags}`,
+    ],
+    sanitizeTitle(i.title),
+  );
+}
+
+export interface RecapPostInput {
+  /** 事件标题。 */
+  title: string;
+  settledAt: number;
+  volumeUsd: number;
+  winnerUsd: number | null;
+  loserUsd: number | null;
+  /** 聪明钱在赢的一侧的占比(0–100);null = 没有存档。 */
+  smartPct: number | null;
+  /** 结算前 24 小时以上买在赢的一侧的大额 / 聪明钱提醒条数。 */
+  earlyCount: number;
+  category?: string | null;
+  subcategory?: string | null;
+  template?: string | null;
+}
+
+/**
+ * 事件复盘帖(Y28,T18,默认关)。口径与 /recap 页同一份定稿:成交额和两份名单都是下限,文案
+ * 写 "at least"。不带链接(带链接帖 $0.20,只有周报允许),配图是复盘分享图。
+ * 降级阶梯:丢「提前进场」行 → 丢聪明钱行 → 截标题。
+ */
+export function composeRecapPost(i: RecapPostInput): string {
+  const settled = (() => {
+    const d = new Date(i.settledAt * 1000);
+    return `${PULSE_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+  })();
+  const volume = usdCompact(i.volumeUsd);
+  const winner = i.winnerUsd == null ? "" : `+${usdCompact(i.winnerUsd)}`;
+  const loser = i.loserUsd == null ? "" : `−${usdCompact(i.loserUsd)}`;
+  const smart =
+    i.smartPct == null
+      ? ""
+      : `Smart money had ${Math.round(i.smartPct)}% on the winning side.`;
+  const early =
+    i.earlyCount > 0
+      ? `${i.earlyCount} whale buy${i.earlyCount === 1 ? "" : "s"} on the winner came in 24h+ before it settled.`
+      : "";
+  const tags = buildTags({
+    category: i.category,
+    subcategory: i.subcategory,
+    title: i.title,
+  });
+  if (i.template) {
+    const out = renderCustom(
+      i.template,
+      { settled, volume, winner, loser, smart, early, tags },
+      i.title,
+      false,
+    );
+    if (out != null) return out;
+  }
+  const head = `🧾 SETTLED ${settled} — the recap`;
+  const money = [
+    `└ volume ≥ ${volume}`,
+    winner ? `└ biggest win ≥ ${winner}` : null,
+    loser ? `└ biggest loss ≥ ${loser}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const body = (t: string) => `${head}\n\n${t}\n${money}`;
+  return fitPost(
+    [
+      (t) =>
+        `${body(t)}${smart ? `\n\n${smart}` : ""}${early ? `\n${early}` : ""}\n\n${tags}`,
+      (t) => `${body(t)}${smart ? `\n\n${smart}` : ""}\n\n${tags}`,
+      (t) => `${body(t)}\n\n${tags}`,
     ],
     sanitizeTitle(i.title),
   );
