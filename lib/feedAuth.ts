@@ -1,6 +1,7 @@
 import { isPublicDeployment, tokenMatches, type EnvLike } from "./apiGuard";
 import { verifyApiKey, type ApiKeyTier } from "./apiKeys";
-import type { DB } from "./db";
+import { countApiCall } from "./apiUsage";
+import { openDb, type DB } from "./db";
 
 // 对外信号批次 2:/api/signals 鉴权(从 route 抽出以便测试)。
 // 两条并联的合法路径:
@@ -34,6 +35,8 @@ export function checkFeedAccess(
     return { ok: true, tier: "realtime" };
   }
   const viaKey = provided ? verifyApiKey(db, provided, nowSec) : null;
+  // 计量(Y30 / T21):认出 key 就记一次,只进内存,60 秒合并落库;不影响响应。
+  if (viaKey) countUsage(req, db, viaKey.id, nowSec);
   if (viaKey)
     return {
       ok: true,
@@ -59,4 +62,16 @@ export function checkFeedAccess(
     status: 401,
     error: "需要有效的 feed 令牌（x-feed-token 或 Bearer）",
   };
+}
+
+function countUsage(req: Request, db: DB, keyId: number, nowSec: number) {
+  let pathname: string;
+  try {
+    pathname = new URL(req.url).pathname;
+  } catch {
+    return;
+  }
+  // 落库要自己开连接:调用方手里的这条连接请求一结束就关了。
+  const file = db.name;
+  countApiCall(keyId, pathname, () => openDb(file), nowSec);
 }

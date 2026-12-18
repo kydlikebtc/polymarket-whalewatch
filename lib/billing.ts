@@ -4,6 +4,8 @@ import type { DB } from "./db";
 import { getUser, type Plan } from "./users";
 import { effectiveTierFor } from "./planEntitlements";
 import { initializeBillingSchema } from "./billingSchema";
+import { API_PLAN_IDS, type ApiPlanId } from "./apiPlans";
+import { addApiGrant } from "./apiPlanStore";
 
 export class BillingError extends Error {
   constructor(message: string, public readonly status = 400) { super(message); }
@@ -21,13 +23,19 @@ export const BillingProductInput = z.object({
   manualInstructions: z.string().trim().max(2000).nullable(),
   stripePriceId: z.string().regex(/^price_[A-Za-z0-9_]+$/).nullable(),
   billingMode: z.enum(["prepaid", "subscription"]),
+  // API 套餐商品(Y30 / T21):kind=api 时付款写 billing_api_grants,不碰会员授予;plan 那一列照旧必填(表里非空),
+  // 对 API 商品没有意义。老的调用方不带这两个字段,按会员商品处理。
+  kind: z.enum(["membership", "api"]).default("membership"),
+  apiPlan: z.enum(API_PLAN_IDS).nullable().default(null),
 }).strict();
 export type BillingProduct = z.infer<typeof BillingProductInput>;
+export type BillingProductInputShape = z.input<typeof BillingProductInput>;
 type ProductRow = {
   id: string; name: string; plan: "paid" | "dev"; duration_days: number;
   amount_minor: number; currency: string; currency_decimals: number;
   active: number; manual_enabled: number; manual_instructions: string | null;
   stripe_price_id: string | null; billing_mode: "prepaid" | "subscription";
+  kind: "membership" | "api"; api_plan: ApiPlanId | null;
 };
 export type BillingOrder = {
   id: string; owner_user_id: number; request_id: string; product_id: string; product_name: string;
@@ -37,6 +45,8 @@ export type BillingOrder = {
   manual_instructions: string | null; status: string; checkout_session_id: string | null;
   checkout_url: string | null; checkout_started_at: number | null; subscription_id: string | null; customer_id: string | null;
   created_at: number; expires_at:number; paid_at: number | null;
+  /** API 套餐商品的订单才有(Y30 / T21);会员订单是 null。 */
+  api_plan?: ApiPlanId | null;
 };
 type Grant = {
   id: string; owner_user_id: number; plan: "paid" | "dev"; source_type: string;
@@ -67,27 +77,31 @@ function productFromRow(r: ProductRow): BillingProduct {
   return { id: r.id, name: r.name, plan: r.plan, durationDays: r.duration_days,
     amountMinor: r.amount_minor, currency: r.currency, currencyDecimals: r.currency_decimals,
     active: !!r.active, manualEnabled: !!r.manual_enabled, manualInstructions: r.manual_instructions,
-    stripePriceId: r.stripe_price_id, billingMode: r.billing_mode };
+    stripePriceId: r.stripe_price_id, billingMode: r.billing_mode,
+    kind: r.kind === "api" ? "api" : "membership", apiPlan: r.kind === "api" ? r.api_plan : null };
 }
 export function listBillingProducts(db: DB) {
   return (db.prepare("SELECT * FROM billing_products ORDER BY created_at,id").all() as ProductRow[]).map(productFromRow);
 }
-export function saveBillingProduct(db: DB, input: BillingProduct, at = now()) {
+export function saveBillingProduct(db: DB, input: BillingProductInputShape, at = now()) {
   const p = BillingProductInput.parse(input);
+  if (p.kind === "api" && !p.apiPlan) throw new BillingError("API products need an API plan");
+  if (p.kind === "membership" && p.apiPlan) throw new BillingError("Membership products take no API plan");
   if (p.manualEnabled && (p.billingMode !== "prepaid" || !p.manualInstructions)) {
     throw new BillingError("Manual prepaid products require public payment instructions");
   }
   db.transaction(() => {
     db.prepare(`INSERT INTO billing_products
       (id,name,plan,duration_days,amount_minor,currency,currency_decimals,active,manual_enabled,
-       manual_instructions,stripe_price_id,billing_mode,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+       manual_instructions,stripe_price_id,billing_mode,created_at,updated_at,kind,api_plan)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
       name=excluded.name,plan=excluded.plan,duration_days=excluded.duration_days,
       amount_minor=excluded.amount_minor,currency=excluded.currency,currency_decimals=excluded.currency_decimals,
       active=excluded.active,manual_enabled=excluded.manual_enabled,manual_instructions=excluded.manual_instructions,
-      stripe_price_id=excluded.stripe_price_id,billing_mode=excluded.billing_mode,updated_at=excluded.updated_at`)
+      stripe_price_id=excluded.stripe_price_id,billing_mode=excluded.billing_mode,updated_at=excluded.updated_at,
+      kind=excluded.kind,api_plan=excluded.api_plan`)
       .run(p.id,p.name,p.plan,p.durationDays,p.amountMinor,p.currency,p.currencyDecimals,+p.active,
-        +p.manualEnabled,p.manualInstructions,p.stripePriceId,p.billingMode,at,at);
+        +p.manualEnabled,p.manualInstructions,p.stripePriceId,p.billingMode,at,at,p.kind,p.apiPlan);
     audit(db, "product_saved", p.id, null, null, at);
   }).immediate();
   return p;
@@ -100,7 +114,9 @@ export function publicBillingOrder(o: BillingOrder) {
     plan: o.plan, durationDays: o.duration_days, provider: o.provider, billingMode: o.billing_mode,
     status: o.status, amountMinor: o.amount_minor, currency: o.currency,
     currencyDecimals: o.currency_decimals, createdAt: o.created_at,expiresAt:o.expires_at,cancelable:o.status === "pending", paidAt: o.paid_at,
-    manualInstructions: o.provider === "manual" ? o.manual_instructions : null };
+    manualInstructions: o.provider === "manual" ? o.manual_instructions : null,
+    // 只在 API 套餐订单上出现:会员订单的返回逐字节不变。
+    ...(o.api_plan ? { apiPlan: o.api_plan } : {}) };
 }
 export function createBillingOrder(db: DB, input: {
   userId: number; productId: string; provider: "manual" | "stripe"; requestId: string;
@@ -138,10 +154,10 @@ export function createBillingOrder(db: DB, input: {
     const id = randomUUID();
     db.prepare(`INSERT INTO billing_orders
       (id,owner_user_id,request_id,product_id,product_name,plan,duration_days,amount_minor,
-       currency,currency_decimals,provider,billing_mode,stripe_price_id,manual_instructions,created_at,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,parsed.userId,parsed.requestId,p.id,p.name,p.plan,
+       currency,currency_decimals,provider,billing_mode,stripe_price_id,manual_instructions,created_at,expires_at,api_plan)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,parsed.userId,parsed.requestId,p.id,p.name,p.plan,
         p.duration_days,p.amount_minor,p.currency,p.currency_decimals,parsed.provider,p.billing_mode,
-        p.stripe_price_id,p.manual_instructions,at,at+BILLING_ORDER_TTL_SEC);
+        p.stripe_price_id,p.manual_instructions,at,at+BILLING_ORDER_TTL_SEC,p.kind === "api" ? p.api_plan : null);
     db.prepare("INSERT INTO billing_order_requests VALUES (?,?,?)").run(parsed.userId,parsed.requestId,id);
     audit(db,"order_created",id,parsed.userId,null,at);
     return getBillingOrder(db, id)!;
@@ -306,7 +322,12 @@ export function recordBillingPayment(db: DB, input: PaymentFact, at = now()) {
     const id = randomUUID();
     db.prepare(`INSERT INTO billing_payments(id,order_id,provider,transaction_id,amount_minor,currency,period_start,period_end,paid_at,note)
       VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id,o.id,input.provider,input.transactionId,input.amountMinor,input.currency,input.periodStart ?? null,input.periodEnd ?? null,at,input.note ?? null);
-    addGrant(db,{ userId:o.owner_user_id,plan:o.plan,sourceType:"payment",sourceKey:`payment:${id}`,
+    if (o.api_plan) {
+      // API 套餐:写 API 授予,不碰会员。
+      addApiGrant(db,{ userId:o.owner_user_id,apiPlan:o.api_plan,sourceType:"payment",sourceKey:`payment:${id}`,
+        startsAt:input.periodStart ?? null,endsAt:input.periodEnd ?? null,
+        durationSec:o.billing_mode === "prepaid" ? o.duration_days * 86400 : null,at });
+    } else addGrant(db,{ userId:o.owner_user_id,plan:o.plan,sourceType:"payment",sourceKey:`payment:${id}`,
       startsAt:input.periodStart ?? at,endsAt:input.periodEnd,
       durationSec:o.billing_mode === "prepaid" ? o.duration_days * 86400 : undefined,createdAt:at });
     db.prepare("UPDATE billing_orders SET status='paid',paid_at=COALESCE(paid_at,?) WHERE id=?").run(at,o.id);
@@ -337,7 +358,10 @@ export function recordBillingRefund(db: DB, input: RefundFact, at = now()) {
     if (total > p.amount_minor) throw new BillingError("Refund exceeds the confirmed payment");
     db.prepare("INSERT INTO billing_refunds VALUES (?,?,?,?,?,?,?)").run(randomUUID(),p.id,input.provider,input.refundId,input.amountMinor,input.note ?? null,at);
     db.prepare("UPDATE billing_payments SET refunded_minor=? WHERE id=?").run(total,p.id);
-    if (total === p.amount_minor) db.prepare("UPDATE billing_membership_grants SET revoked_at=COALESCE(revoked_at,?),revoke_reason='full_refund' WHERE source_key=?").run(at,`payment:${p.id}`);
+    if (total === p.amount_minor) {
+      db.prepare("UPDATE billing_membership_grants SET revoked_at=COALESCE(revoked_at,?),revoke_reason='full_refund' WHERE source_key=?").run(at,`payment:${p.id}`);
+      db.prepare("UPDATE billing_api_grants SET revoked_at=COALESCE(revoked_at,?),revoke_reason='full_refund' WHERE source_key=?").run(at,`payment:${p.id}`);
+    }
     const sums = db.prepare("SELECT SUM(amount_minor) AS paid,SUM(refunded_minor) AS refunded FROM billing_payments WHERE order_id=?").get(o.id) as { paid:number;refunded:number };
     db.prepare("UPDATE billing_orders SET status=? WHERE id=?").run(sums.paid === sums.refunded ? "refunded" : "partially_refunded",o.id);
     audit(db,"refund_recorded",input.refundId,o.owner_user_id,input.note ?? null,at);
@@ -410,7 +434,8 @@ export function getBillingOverview(db: DB,userId:number,at = now()) {
   return {
     membership:{ plan:u.plan,effectivePlan:effectiveTierFor(u,at),planUntil:u.planUntil,status:u.status },
     providers,
-    products:listBillingProducts(db).filter(p => p.active).map(({stripePriceId,...p}) => ({ ...p,
+    // 会员页只列会员商品,字段和以前一样(API 套餐在 /developers 买)。
+    products:listBillingProducts(db).filter(p => p.active && p.kind === "membership").map(({stripePriceId,kind:_k,apiPlan:_a,...p}) => ({ ...p,
       manualEnabled:p.manualEnabled && providers.manual.enabled,
       stripeEnabled:Boolean(stripePriceId && providers.stripe.enabled) })),
     orders:(db.prepare("SELECT * FROM billing_orders WHERE owner_user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 100").all(userId) as BillingOrder[]).map(publicBillingOrder),

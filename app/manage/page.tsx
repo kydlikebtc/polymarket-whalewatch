@@ -38,6 +38,7 @@ import SeriesSection from "./SeriesSection";
 import StorageLedgerSection from "./StorageLedgerSection";
 import DiscordSection from "./DiscordSection";
 import BillingSection from "./BillingSection";
+import ApiPlansSection from "./ApiPlansSection";
 import StatusStrip from "./StatusStrip";
 import ManageNavigation, { ManageIcon } from "./ManageNavigation";
 import {
@@ -560,6 +561,7 @@ export default function ManagePage() {
             </>
           )}
           {tab === "billing" && <BillingSection token={token} />}
+          {tab === "billing" && <ApiPlansSection token={token} />}
           {tab === "wf" && (
             <>
               {wfSub === "switches" && (

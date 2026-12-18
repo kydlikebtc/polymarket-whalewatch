@@ -187,6 +187,7 @@ import { maybeFlushPositionMeta } from "../lib/positionMeta";
 import { maybeChainFillCheck } from "../lib/chainFills";
 import { refreshReferralParams } from "../lib/referral";
 import { maybePruneAlertLatency } from "../lib/alertLatency";
+import { maybePruneApiUsage } from "../lib/apiUsage";
 import {
   PERPS_POSITIONS_SEC,
   PERPS_TICK_SEC,
@@ -767,6 +768,7 @@ export function startAlertEngine(): void {
       void maybeChainFillCheck(db);
       // 提醒延迟量测（Y25）：90 天以前的行一小时清一次。
       maybePruneAlertLatency(db);
+      maybePruneApiUsage(db);
       // 开关与闸门的每日读数（Y1）：今天没算过就算一遍（同步，算完才往下走，所以紧接着的自检能读到
       // 今天的行），刚变成「可以开」的各发一条运维消息。
       maybeGateDaily(db, sendOps).catch((e) =>

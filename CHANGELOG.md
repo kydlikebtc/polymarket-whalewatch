@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — API plans and per-key usage metering (API 套餐与计量, Y30)
+
+Five API plans (Free, Hobby, Pro, Business, Enterprise) are defined in one table, editable on /manage under 账单
+(config `api_plans`, every save in the config history). A key can carry its own plan, or take the plan an owner bought
+as an API product (`billing_products.kind = 'api'`, a payment adds a row to the new `billing_api_grants`, a full refund
+revokes it). Keys with no plan and no grant behave exactly as before: same tier, same data depth, same responses.
+Every keyed request is now counted per key, per UTC day and per route group (signals, market, wallet, data, stream) in
+the new `api_usage_day` table, flushed once a minute and kept 400 days. Nothing is limited yet; per-plan limits come
+next.
+
 ### 2026-12-17 — English check for weekly reports and indices; llms.txt entries (英文化二, Y29)
 
 The weekly report pages and the index pages were already bilingual; checked on a seeded database in English at 1440
