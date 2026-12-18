@@ -129,3 +129,8 @@ T35–T44 在做到之前各自再读一遍上游，写进这份文件的新小�
 - 12-18 实测：`clob.polymarket.com` 的 `/order`（POST）和 `/auth/derive-api-key`（GET）对任意来源放行跨域，所以订单可以从用户浏览器直接发出，本站服务器不经手凭证和订单。`polymarket.com/api/geoblock` 从开发环境连不到，没测。
 - 结论：现在不开工。先由站点所有者加入 Builder Program、把问题发给 Polymarket，再看两到四周的外链点击数据，每月潜在成交 $100 万以上再做第一期（约 4 个 PR，默认关）。本任务不改代码。
 
+## T43 美国站探针（12-18 补）
+
+- 开发环境连不上 `gateway.polymarket.us`（代理拒绝），运行机也停着，所以字段按 docs.polymarket.us 写，「按文档，未实测」。探针 `us-gateway` 只在 PR 上跑（`CANARY_US_PASS`，新的探针组「Polymarket 美国站」），读两页开着的事件、一页市场、三个市场的 `/bbo`，再拿前 60 个事件的 slug（原样，和去掉日期后短尾巴的写法）去 gamma 按事件 slug 查，数对得上几个、标题和日期是不是同一件事。读法和配对口径在 `lib/usGateway.ts`，本站别处不用它。
+- 结论页 `docs/plans/2026-12-18-y20-us-gateway.md`：事件不带国际站的 id，只能先按 slug 配，判断规则写在页里（60 个里确认不少于 30 个、没有同 slug 不同事，算能配）；参与者协议 I.22 条说未经许可不得转发，展示前要书面许可（data@polymarket.us，由站点所有者去问）。现在不接。
+

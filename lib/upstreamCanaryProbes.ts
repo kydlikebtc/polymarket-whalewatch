@@ -159,6 +159,17 @@ import {
 import { judgeGateP1, runPerpsRound } from "./perps/collect";
 import { parseLadderNumber, parseLadders } from "./ladder";
 import { fetchEventComments, fetchEventIds } from "./holderComments";
+import {
+  US_EVENT_PAGES,
+  US_MATCH_SAMPLE,
+  US_PAGE_LIMIT,
+  parseUsEvents,
+  slugCandidates,
+  summarizeUsMatch,
+  usAmount,
+  usGatewayUrl,
+  type IntlEventLite,
+} from "./usGateway";
 import { SPORTS_WS_URL, parseSportsMessage } from "./sportsScores";
 import { readUpstreamStatus } from "./upstreamStatus";
 import { fetchFirstActivityTs } from "./walletAge";
@@ -4729,6 +4740,111 @@ const wsSportsProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Y20 美国站公开网关(T43,只在 PR 上跑)
+//
+// docs.polymarket.us(12-18 读):公开网关 gateway.polymarket.us 不要 key;事件没有 conditionId,也没有指向国际站的
+// 字段。开发环境连不上这台主机。us-gateway 读两页开着的事件、一页市场、三个市场的买一卖一,看字段在不在;再拿前 60 个
+// 事件的 slug(原样,和去掉日期后短尾巴的写法)去国际站 gamma 按事件 slug 查,数对得上几个、标题和日期是不是同一件事。
+// 结论写在 docs/plans/2026-12-18-y20-us-gateway.md;本站不接这个数据源。只在 CANARY_US_PASS=1 时跑。
+export const US_PASS_ENV = "CANARY_US_PASS";
+
+async function usGet(url: string): Promise<unknown> {
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": "polymarket-monitor", Accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+const usGatewayProbe: Probe = {
+  id: "us-gateway",
+  group: "us",
+  label: "GET gateway.polymarket.us /v1/events、/v1/markets、/bbo · 美国站公开数据的字段和能不能按 slug 对上国际站(只在 PR 上跑)",
+  optIn: US_PASS_ENV,
+  timeoutMs: 180_000,
+  async run(c) {
+    const events = [];
+    for (let page = 0; page < US_EVENT_PAGES; page++) {
+      const body = await usGet(
+        usGatewayUrl("/v1/events", { limit: US_PAGE_LIMIT, offset: page * US_PAGE_LIMIT, active: true, closed: false }),
+      );
+      if (body == null) break;
+      const rows = parseUsEvents(body);
+      events.push(...rows);
+      if (rows.length < US_PAGE_LIMIT) break;
+    }
+    c.requireKeys(c.firstRow("gateway.polymarket.us/v1/events"), ["id", "slug", "title", "markets"], "美国站 /v1/events 的行");
+    c.expectRows(events.length, "美国站事件", { match: "gateway.polymarket.us/v1/events" });
+    const cats: Record<string, number> = {};
+    for (const e of events) cats[e.category ?? "?"] = (cats[e.category ?? "?"] ?? 0) + 1;
+    c.info(
+      `开着的事件读到 ${events.length} 个:带 gameId ${events.filter((e) => e.gameId).length}、带 sportradarGameId ${events.filter((e) => e.sportradarGameId).length}、有日期 ${events.filter((e) => e.dateSec != null).length};品类 ${JSON.stringify(cats)}`,
+    );
+
+    const mBody = await usGet(usGatewayUrl("/v1/markets", { limit: US_PAGE_LIMIT, offset: 0, active: true, closed: false }));
+    const markets = (mBody && typeof mBody === "object" && Array.isArray((mBody as { markets?: unknown }).markets)
+      ? (mBody as { markets: unknown[] }).markets
+      : []
+    ).filter(isRow);
+    c.requireKeys(c.firstRow("gateway.polymarket.us/v1/markets"), ["id", "slug", "marketSides"], "美国站 /v1/markets 的行");
+    if (markets.length > 0) {
+      const quoted = markets.filter((m) => usAmount(m.bestBidQuote) != null || usAmount(m.bestAskQuote) != null).length;
+      const asset = markets.filter((m) => m.assetPriceTerms != null).length;
+      const keys = Object.keys(markets[0]).sort().slice(0, 60).join(",");
+      c.info(`市场读到 ${markets.length} 个:带报价 ${quoted}、带资产价格条款 ${asset};第一行字段 ${keys}`);
+    }
+    const slugs = markets.map((m) => (typeof m.slug === "string" ? m.slug : null)).filter((x): x is string => !!x);
+    let bboOk = 0;
+    for (const slug of slugs.slice(0, 3)) {
+      const b = await usGet(usGatewayUrl(`/v1/markets/${encodeURIComponent(slug)}/bbo`));
+      const md = b && typeof b === "object" ? (b as { marketData?: unknown }).marketData : null;
+      if (md && typeof md === "object") {
+        const o = md as Record<string, unknown>;
+        if (bboOk === 0) c.info(`买一卖一样本(${slug}):${JSON.stringify(clipSample(o)).slice(0, 600)}`);
+        if ("bestBid" in o || "bestAsk" in o || "currentPx" in o) bboOk++;
+      }
+    }
+    if (slugs.length > 0 && bboOk === 0)
+      c.warn("us_bbo_shape", "前 3 个市场的 /bbo 都没有 marketData.bestBid / bestAsk / currentPx:字段和文档不一样");
+
+    if (events.length === 0) return;
+    const sample = events.slice(0, US_MATCH_SAMPLE);
+    const want = [...new Set(sample.flatMap((e) => slugCandidates(e.slug)))];
+    const intl = new Map<string, IntlEventLite>();
+    for (let i = 0; i < want.length; i += 20) {
+      const chunk = want.slice(i, i + 20);
+      try {
+        const { rows } = await fetchGammaPage("events", { slug: chunk, limit: 20 }, { label: "canary", timeoutMs: 30_000 });
+        for (const ev of rows) {
+          const slug = typeof ev.slug === "string" ? ev.slug.toLowerCase() : null;
+          if (!slug) continue;
+          const d = typeof ev.endDate === "string" ? Date.parse(ev.endDate) : NaN;
+          intl.set(slug, {
+            slug,
+            title: typeof ev.title === "string" ? ev.title : "",
+            dateSec: Number.isFinite(d) ? Math.floor(d / 1000) : null,
+          });
+        }
+      } catch (e) {
+        c.warn("us_intl_lookup", `国际站按 slug 查事件失败:${errorMessage(e)}`);
+        return;
+      }
+    }
+    const m = summarizeUsMatch(sample, intl);
+    c.info(
+      `前 ${m.checked} 个事件按 slug 在国际站查到 ${m.slugHits} 个,其中标题和日期也对得上 ${m.confirmed} 个;按品类 ${JSON.stringify(m.byCategory)}` +
+        (m.examples.length ? `;例:${m.examples.join("、")}` : "") +
+        (m.conflicts.length ? `;同 slug 对不上的:${m.conflicts.join("、")}` : ""),
+    );
+    if (m.checked > 0 && m.slugHits === 0)
+      c.warn("us_slug_no_match", "美国站事件的 slug 在国际站一个都查不到:配对要换别的对法(体育的 gameId、标题加日期)");
+  },
+};
+
 // ------------------------------------------------------------- Y5 永续一轮采集(关口 P1)
 
 export const PERPS_PASS_ENV = "CANARY_PERPS_PASS";
@@ -5124,6 +5240,8 @@ export const PROBES: Probe[] = [
   wsMarketFeaturesProbe,
   // 只在 CANARY_SPORTS_PASS=1 时跑(比分流的 PR 上)。
   wsSportsProbe,
+  // 只在 CANARY_US_PASS=1 时跑(美国站探针的 PR 上)。
+  usGatewayProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
