@@ -1406,4 +1406,6 @@ export const DICT_DOCS: Record<string, string> = {
     "Wallet positions are read at most 30 times a minute site-wide; when those are used, wait a minute and press “Try again”. The site's recorded opens, closes and ranks still show.",
   "上游的公开持仓没有杠杆和清算价；名义价值是本站用最新标记价算的。地址一样不等于是同一个人。":
     "The public portfolio has no leverage or liquidation price; notional is computed by the site from the latest mark price. The same address is not proof of the same person.",
+  "事件页和品种页互相链接：标的相同的预测盘事件页上显示「同一标的的永续」，永续品种页上显示「相关的预测盘事件」。":
+    "Event and instrument pages link to each other: prediction-market event pages on the same asset show \"Perpetuals on the same asset\", and perp instrument pages show \"Related prediction-market events\".",
 };

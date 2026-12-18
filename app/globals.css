@@ -8093,3 +8093,35 @@ button.heat__group-head:focus-visible {
 .pwl-events {
   margin-top: var(--s-5);
 }
+
+/* 预测盘和永续联动（T33）的链接条：事件页上的「同一标的的永续」、永续品种页上的「相关的预测盘事件」。 */
+.pair-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin: 0 0 var(--s-5);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  background: var(--ww-surface);
+  font-size: var(--t-sm);
+}
+.pair-strip__label {
+  color: var(--ww-text-muted);
+}
+.pair-strip__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-1);
+  flex-wrap: wrap;
+}
+.pair-strip__sub {
+  font-size: var(--t-xs);
+}
+
+.pair-admin-form {
+  display: grid;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+}

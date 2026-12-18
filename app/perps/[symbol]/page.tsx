@@ -6,6 +6,7 @@ import {
   readPerpsInstrument,
   type PerpsInstrumentView,
 } from "../../../lib/perps/board";
+import { eventsForPerp, type PairEvent } from "../../../lib/perps/pairs";
 import { PerpsInstrumentPage } from "../PerpsInstrument";
 
 // 一个永续品种（Y6，T27）：地址是 symbol 小写（/perps/btc-usd），认不出来或者已下架是 404。服务端读本地
@@ -18,15 +19,20 @@ interface Props {
   searchParams: Promise<{ range?: string }>;
 }
 
-function load(symbol: string, range?: string): PerpsInstrumentView | null {
+function load(
+  symbol: string,
+  range?: string,
+): (PerpsInstrumentView & { pairedEvents: PairEvent[] }) | null {
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
-    return readPerpsInstrument(
+    const v = readPerpsInstrument(
       db,
       decodeURIComponent(symbol),
       parsePerpsRange(range),
       Math.floor(Date.now() / 1000),
     );
+    // 相关的预测盘事件（Y11 / T33，lib/perps/pairs.ts）：只在第一屏读，换时间范围不变。
+    return v ? { ...v, pairedEvents: eventsForPerp(db, v.row.slug) } : null;
   } finally {
     db.close();
   }
@@ -53,5 +59,6 @@ export default async function Page({ params, searchParams }: Props) {
   const { range } = await searchParams;
   const view = load(symbol, range);
   if (!view) notFound();
-  return <PerpsInstrumentPage initial={view} />;
+  const { pairedEvents, ...initial } = view;
+  return <PerpsInstrumentPage initial={initial} pairedEvents={pairedEvents} />;
 }

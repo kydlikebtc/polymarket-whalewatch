@@ -1216,4 +1216,6 @@ export const DICT_GUIDE: Record<string, string> = {
     "Wallet positions are read on demand when the page opens and cached 5 minutes; the whole site reads at most 30 a minute, and when those are used the page says to try again later while still showing the site's recorded opens, closes and ranks. The public portfolio has no leverage or liquidation price, so neither column is shown.",
   "地址一样不等于是同一个人。全部是研究读数，不是信号：不发告警、不进战绩，不进数据接口和 CSV。":
     "The same address is not proof of the same person. All research readings, not signals: no alerts, not in the track record, not in the data API or CSV.",
+  "预测盘和永续互相挂链接：BTC、ETH、SOL、原油、黄金、标普和 Pre-IPO 公司的预测盘事件页上有一条「同一标的的永续」（价格和资金费率），永续品种页上有一条「相关的预测盘事件」。按标题关键词配对，管理员可以手工加、删；没有配对时不显示。":
+    "Prediction-market and perpetual pages link to each other: event pages for BTC, ETH, SOL, oil, gold, the S&P and Pre-IPO companies carry a \"Perpetuals on the same asset\" strip (price and funding rate), and perp instrument pages carry \"Related prediction-market events\". Pairs come from keywords in the title; admins can add or remove pairs by hand; nothing shows when there is no pair.",
 };

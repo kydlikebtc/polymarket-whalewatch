@@ -389,4 +389,7 @@ export const DICT_PERPS: Record<string, string> = {
   看它的永续钱包页: "see its perps wallet page",
   "（地址一样不等于是同一个人）。":
     " (the same address is not proof of the same person).",
+  同一标的的永续: "Perpetuals on the same asset",
+  "资金费率 {v}（年化 {a}）": "funding {v} ({a} annualized)",
+  相关的预测盘事件: "Related prediction-market events",
 };
