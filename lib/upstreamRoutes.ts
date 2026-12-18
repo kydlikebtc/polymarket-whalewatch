@@ -129,6 +129,14 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     note: "2026-11-25 上线;offset 翻页,按 id 从新到旧",
   },
   {
+    route: `${GAMMA}/comments`,
+    usedBy:
+      "持仓者发言(/voices、市场卡、个人规则,T37):按事件数字 id 读,带持仓、只要持有人",
+    state: "current",
+    migration: "n/a",
+    note: "parent_entity_type 只认 Event / Series / market,按 market 问回 4xx;positionSize 是 6 位小数的整数字符串(12-18 实读)",
+  },
+  {
     route: `${GAMMA}/markets`,
     usedBy: "keyset 失败时的兜底、金丝雀的并排比对",
     state: "deprecated",

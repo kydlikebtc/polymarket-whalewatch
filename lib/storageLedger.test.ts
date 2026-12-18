@@ -588,6 +588,8 @@ describe("PERMANENT_TABLES", () => {
       "perps_whale_rules",
       "ladder_alert_rules",
       "new_market_alert_rules",
+      "holder_comment_events",
+      "holder_comment_alert_rules",
     ]);
     const db = openDb(":memory:");
     try {

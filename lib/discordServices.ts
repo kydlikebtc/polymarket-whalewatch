@@ -25,8 +25,9 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "鲸鱼排行", path: "/whales", mode: "link", detail: "页面入口" },
     { command: "research", label: "市场校准与研究", path: "/calibration", mode: "summary", detail: "渠道战绩摘要；交互校准在网页" },
     { command: "consensus", label: "聪明钱共识", path: "/consensus", mode: "summary", detail: "已落库共识摘要" },
-    { command: "disagreement", label: "聪明钱分歧", path: "/consensus?view=disagreement", mode: "cache", detail: "部分已缓存市场摘要" },
+    { command: "disagreement", label: "聪明钱分歧", path: "/consensus?view=disagreement", mode: "cache", detail: "部分已缓存市场摘要", inMenu: false },
     { command: "services", label: "聪明钱持仓", path: "/holdings", mode: "link", detail: "页面入口" },
+    { command: "services", label: "持仓者发言", path: "/voices", mode: "link", detail: "页面入口" },
     { command: "smart", label: "聪明钱发现", path: "/discovery", mode: "summary", detail: "发现漏斗和当前钱包池" },
     { command: "selftest", label: "聪明钱自测", path: "/selftest", mode: "cache", detail: "提供地址读取缓存判决；完整刷新在网页" },
     { command: "strategy", label: "策略中心", path: "/follow", mode: "summary", detail: "公开策略动态；参数、回测与研究在网页" },
@@ -41,6 +42,8 @@ export const DISCORD_SERVICES = [
 ] as const;
 // 系统状态(/status)2026-12-17 起不在菜单里:它早已撤出导航和站点地图(运维页,不对外推),永续总表(T27)要这一行的位置。
 // 功能说明书(/guide)2026-12-18 起同样不在菜单里:它也不在导航和站点地图里,使用指南(/docs)每一节都链到它;新盘雷达(T36)要这一行的位置。
+// 聪明钱分歧(/disagreement)2026-12-18 起不在菜单回复里(inMenu: false),命令照旧注册、照旧回答:它是 /consensus 的一个视图,
+// /consensus 那一行就在菜单里,Discord 的斜杠命令列表也列着它;持仓者发言(T37)要这两行的位置。
 /**
  * The /services reply. Bot-answered services (摘要, 缓存摘要) take two lines each: the command, then the page.
  * Page entries are one line each, "label url", in a section of their own at the end: Discord cuts the reply at
@@ -48,7 +51,7 @@ export const DISCORD_SERVICES = [
  */
 export function discordServicesMenu(): string {
     const url = discordPublicUrl();
-    const answered = DISCORD_SERVICES.filter(s => s.mode !== "link");
+    const answered = DISCORD_SERVICES.filter(s => s.mode !== "link" && !("inMenu" in s && s.inMenu === false));
     const pages = DISCORD_SERVICES.filter(s => s.mode === "link");
     return [
         "**WhaleWatch 服务菜单**",

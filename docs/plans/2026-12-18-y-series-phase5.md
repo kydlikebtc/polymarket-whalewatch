@@ -75,3 +75,14 @@ T35–T44 在做到之前各自再读一遍上游，写进这份文件的新小�
 - 个人规则「新盘首批大单」：和 T28/T30/T35 一样存在自己的表 `new_market_alert_rules`，站点开关 `new_market_alerts` 默认关，登记进开关总表（手动）。门槛按单笔金额（默认 $10,000，$1,000–$1,000,000）；每 5 分钟看游标之后的大额 / 聪明钱告警；同一个新盘一人一次；开关关着时只挪游标（打开后不补发）。
 - Discord 服务菜单到了 1,924 / 1,900：拿掉不在导航和站点地图里的 /guide（功能说明书），和 T27 拿掉 /status 一样。
 
+
+## T37 持仓者发言（12-18 补）
+
+- 上游（docs.polymarket.com/api-reference/comments/list-comments + 12-18 实读 `gamma-api.polymarket.com/comments`）：`GET /comments?parent_entity_type=Event&parent_entity_id=<事件数字 id>&get_positions=true&holders_only=true&order=createdAt&ascending=false&limit=…`。`parent_entity_type` 只能是 `Event`、`Series`、`market`；用 `market` 加市场 id 实测返回 4xx，所以按事件读，一条评论落在哪个市场看作者持仓。行字段：`id`（字符串）、`body`、`parentEntityType`、`parentEntityID`、`parentCommentID`（顶层评论没有这个键）、`userAddress`（= `profile.baseAddress`，不是交易钱包）、`createdAt`、`reactionCount`、`reportCount`、`profile{name, pseudonym, displayUsernamePublic, proxyWallet, positions[{tokenId, positionSize}]}`。`positionSize` 是 6 位小数的股数字符串（"7457921579" = 7,457.92 股）。
+- 本地没有 gamma 事件的数字 id（行情快照只存 slug）：评论循环自己按 slug 批量问 gamma `/events/keyset`（和事件分类同一个接口，一次 20 个），存进 `holder_comment_events`，不改行情快照的表。
+- 范围：行情快照里新鲜的、不是短周期盘的市场，按未平仓量（`market_latest.oi`）取前 50，归到事件；每个事件一小时读一次；每 10 分钟一轮，一轮最多 25 个这一小时还没读的事件，和做市商库存同一个节奏（排在 10 分钟格的第 420 秒）。一次读最新 50 条；只看上次读到之后的（第一次看最近 7 天）。
+- 作者是谁：`profile.proxyWallet`（交易钱包，小写）。持仓金额 = 每个 tokenId 的股数 × 行情快照里那一边的现价；只数行情快照里认得的 token。留下的条件：钱包在聪明钱池里，或者在这个事件的某一个市场持仓不低于 $1,000；评论挂在持仓最大的那个市场上。
+- 去掉：正文去掉控制字符、合并空白后不到 12 个字的；带链接的（`http(s)://`、`www.`、常见域名后缀）；同一段正文（小写、去空白后）本站 90 天内已经存过的，不管谁发的；被举报 3 次以上的。正文按字符截到 500。
+- 显示：只按纯文本显示（React 文本节点，不用 innerHTML），展示前再去一次链接；作者显示 Polymarket 公开的名字（`displayUsernamePublic` 为假时只显示缩写的钱包地址），不显示头像。页面和市场卡都写「来自 Polymarket 评论区，不代表本站观点」。
+- 个人规则「持仓者发言」（`holder_comment`）：和 T28/T30/T35/T36 一样存在自己的表 `holder_comment_alert_rules`，站点开关 `holder_comment_alerts` 默认关，登记进开关总表（手动）。门槛：作者持仓（默认 $10,000，$1,000–$1,000,000），可选只看聪明钱；每轮评论循环之后看游标（`holder_comments.id`）之后新存的；一人一轮至多一条消息，最多列 5 条。
+- 表 `holder_comments` 保留 90 天；`holder_comment_events` 是事件 id 缓存，永久（几千行）。探针 `gamma-comments`（每天跑）：问一个评论数最多的开着的事件，看字段还在不在、`positionSize` 还是不是整数字符串。

@@ -46,6 +46,7 @@ import {
 } from "./seriesRollup";
 import { WIPEOUT_LOSER_KEEP_DAYS } from "./settleWipeout";
 import { NEW_MARKETS_KEEP_DAYS } from "./newMarkets";
+import { HC_KEEP_DAYS } from "./holderComments";
 import { diskFreeRatio, diskLow } from "./storageRules";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import { LAG_KEEP_SEC } from "./upstreamLag";
@@ -327,6 +328,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "市场 WebSocket 推来的新盘（T36）：首次看到的时刻、第一小时每分钟的价格、结算结果；短周期涨跌盘不存",
     prunedBy: "新盘雷达（每小时清一次）",
+  },
+  {
+    table: "holder_comments",
+    column: "created_at",
+    unit: "sec",
+    keepDays: HC_KEEP_DAYS,
+    archive: false,
+    what: "Polymarket 评论区里持有人的发言（T37）：作者在聪明钱池里或持仓 ≥ $1,000，去掉短的、带链接的、重复的",
+    prunedBy: "持仓者发言循环（每 10 分钟）",
   },
   {
     table: "perps_false_checks",
@@ -688,6 +698,16 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
   {
     table: "new_market_alert_rules",
     what: "用户的「新盘首批大单」提醒设置（T36）",
+    why: "一人一条，账户删掉时一起删，不随时间增长",
+  },
+  {
+    table: "holder_comment_events",
+    what: "gamma 事件 slug → 数字 id 的缓存和每个事件上次读评论的时刻（T37）",
+    why: "一个事件一行，只记未平仓量前 50 的市场所在的事件，增长很慢",
+  },
+  {
+    table: "holder_comment_alert_rules",
+    what: "用户的「持仓者发言」提醒设置（T37）",
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
 ];
