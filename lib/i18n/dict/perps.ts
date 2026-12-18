@@ -522,4 +522,42 @@ export const DICT_PERPS: Record<string, string> = {
     "No records yet: this site has not read this instrument's trades yet (read every 2 to 10 minutes).",
   "{name} 近 24 小时每小时的实际爆仓：多头 {l}、空头 {s}。用左右方向键逐小时查看。":
     "{name} actual liquidations per hour over the last 24 hours: longs {l}, shorts {s}. Use the arrow keys to step through the hours.",
+
+  // ---- 品种页「盘口深度（近 7 天）」（app/perps/PerpsDepth.tsx，Z8）
+  "盘口深度（近 7 天）": "Order-book depth (last 7 days)",
+  离中间价多远以内: "Distance from the mid price",
+  "±{band} bp 以内的挂单：买盘往上 · 卖盘往下":
+    "Orders within ±{band} bp: bids up · asks down",
+  "买一卖一价差（bp）": "Best bid–ask spread (bp)",
+  "正在读上游的盘口深度…": "Reading order-book depth upstream…",
+  "还没开盘，没有盘口深度。": "Not open yet, so there is no order-book depth.",
+  "全站这一分钟读上游盘口深度的次数用完了，稍后再试（约 {n} 秒后）。":
+    "This site has used up this minute's upstream depth reads. Try again later (in about {n} seconds).",
+  "上游在限流，稍后再试（约 {n} 秒后）。":
+    "Upstream is rate limiting. Try again later (in about {n} seconds).",
+  "上游近 7 天没有这个品种的盘口深度记录。":
+    "Upstream has no order-book depth for this instrument in the last 7 days.",
+  "最近整点（{time}）": "Latest full hour ({time})",
+  "买盘 {bid} · 卖盘 {ask} · 价差 {spread} bp":
+    "bids {bid} · asks {ask} · spread {spread} bp",
+  "两边合计 {total}，较这 {n} 个小时的中位数 {pct}":
+    "both sides {total}, {pct} against the median of these {n} hours",
+  "{name} 近 7 天每小时的盘口深度（离中间价 ±{band} bp 以内的买盘和卖盘）和价差，{n} 个小时里有 {read} 个有读数。用左右方向键逐小时查看。":
+    "{name} hourly order-book depth over the last 7 days (bids and asks within ±{band} bp of the mid) and spread, {read} of {n} hours with readings. Use the arrow keys to step through the hours.",
+  上游这时候还没有这个品种的盘口记录:
+    "Upstream had no order-book records for this instrument yet",
+  这一小时上游还没给读数: "Upstream has no reading for this hour yet",
+  上游这一小时没有两边都有挂单的读数:
+    "Upstream has no reading with orders on both sides this hour",
+  "买盘 {v}": "Bids {v}",
+  "卖盘 {v}": "Asks {v}",
+  "价差 {v} bp": "Spread {v} bp",
+  "中间价 {v}": "Mid {v}",
+  "这一小时拍了 {n} / {full} 次盘口": "{n} of {full} book snapshots this hour",
+  "上游每 30 秒拍一次盘口，这里是每小时的平均：离中间价 ±{band} bp 以内的买盘挂单（往上）和卖盘挂单（往下），美元；下面一格是买一卖一价差。画浅的是正在走的这一小时，灰底是上游没有两边挂单读数的小时。":
+    "Upstream snapshots the book every 30 seconds; these are hourly averages: resting bids (up) and asks (down) within ±{band} bp of the mid, in dollars, with the best bid–ask spread in the lower pane. The light bar is the hour still running; grey hours have no two-sided reading upstream.",
+  "上游从 {time} 起才有这个品种的盘口记录。":
+    "Upstream's order-book records for this instrument start at {time}.",
+  "读于 {ago}；每个品种 30 分钟向上游读一次。":
+    "Read {ago}; each instrument is read from upstream once every 30 minutes.",
 };

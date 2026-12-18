@@ -49,6 +49,7 @@ import { ActualLiq } from "./ActualLiq";
 import { LiqCaveats } from "./LiqCaveats";
 import { OpensIn, opensAtText } from "./OpensIn";
 import { PerpEventsStrip } from "./PerpsPairStrip";
+import { PerpsDepth } from "./PerpsDepth";
 import { PerpsAddr } from "./PerpsAddr";
 import {
   fundingAnnualText,
@@ -61,7 +62,8 @@ import {
 
 // 永续品种页（Y6，T27）：一个品种的读数、价格 / 未平仓 / 资金费率三格历史曲线（本站的小时表）和
 // 最近一轮大户仓位前 20。第一屏由服务端读好传进来（./[symbol]/page.tsx），换时间范围时拉
-// /api/perps/instrument/<symbol>?range=。清算地图（估算清算价的分布和离清算价最近的大仓位）是 T31 加的。
+// /api/perps/instrument/<symbol>?range=。清算地图（估算清算价的分布和离清算价最近的大仓位）是 T31 加的，
+// 盘口深度（./PerpsDepth.tsx，打开页面时按需读上游）是 Z8 加的。
 
 const DEFAULT_SORT: SortState = { key: "notional", dir: "desc" };
 const LIQ_SEG_CLASSES = [
@@ -537,6 +539,8 @@ export function PerpsInstrumentPage({
           />
         )}
       </Panel>
+
+      <PerpsDepth slug={r.slug} display={r.display} />
 
       <Panel
         title={t("清算地图（估算）")}

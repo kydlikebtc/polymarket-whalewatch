@@ -1117,6 +1117,12 @@ export const DICT_GUIDE: Record<string, string> = {
     "Above the table, “Opening soon” lists instruments upstream has listed but not opened yet, with category, maximum leverage, opening time and a countdown; they are not counted in the instrument count or the open-interest total, and they move into the table once the opening time passes.",
   "点品种名进品种页：标记价、未平仓、资金费率三格历史曲线（近 7 天、近 30 天、全部），清算地图（估算），和最近一轮名义价值最大的 20 个大户仓位。":
     "Click an instrument for its page: mark price, open interest and funding rate history in three panes (7 days, 30 days, all), a liquidation map (estimate) and the 20 largest positions by notional in the latest round.",
+  "品种页的「盘口深度（近 7 天）」：离中间价 ±5 / 20 / 100 bp 以内的买盘、卖盘挂单额和买一卖一价差，每小时一段。数是上游每 30 秒拍一次盘口、每小时取的平均；打开品种页时现读上游，每个品种 30 分钟读一次。":
+    "An instrument page's “Order-book depth (last 7 days)”: resting bids and asks within ±5 / 20 / 100 bp of the mid and the best bid–ask spread, one bar per hour. Upstream snapshots the book every 30 seconds and these are hourly averages; the page reads upstream when it opens, once every 30 minutes per instrument.",
+  "盘口深度图右上角选 ±5 / ±20 / ±100 bp；鼠标放在柱上看那一小时的买盘、卖盘、价差和中间价。全站每分钟最多向上游读 6 次，读满了写「稍后再试」，过一会儿点「重试」。":
+    "Pick ±5 / ±20 / ±100 bp at the top right of the depth chart; hover a bar for that hour's bids, asks, spread and mid. The site reads upstream at most 6 times a minute; when that is used up the panel says to try again later, so tap “Retry” after a moment.",
+  "盘口深度是挂单，不是成交：挂单随时可以撤，深度大不等于价格不会动。图上方一行是最近一个整点小时的买盘、卖盘和价差，满 24 个小时后再和这些小时两边合计的中位数比；正在走的这一小时画浅（还没拍满 120 次），灰底是上游没有两边挂单读数的小时。":
+    "Order-book depth is resting orders, not trades: orders can be pulled at any time, so deep books do not mean the price will not move. The line above the chart is the latest full hour's bids, asks and spread, compared with the median of both sides over these hours once 24 hours are in; the hour still running is drawn light (fewer than 120 snapshots so far), and grey hours have no two-sided reading upstream.",
   "点表头按那一列排序，默认按未平仓从大到小；品类页签写在地址里（?cat=），复制链接打开是同一张表。":
     "Click a column header to sort by it (open interest, largest first, by default); the category tab goes into the address (?cat=), so a copied link opens the same table.",
   "品种页的曲线上，鼠标放上去（或者点一下图再按左右方向键）逐小时看三个读数。":

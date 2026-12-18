@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perps order-book depth chart (Z8)
+
+Each perpetual's page gains “Order-book depth (last 7 days)” (`app/perps/PerpsDepth.tsx`): resting bids (up, green)
+and asks (down, red) within ±5, ±20 or ±100 bp of the mid, one bar per hour, with the best bid–ask spread in a pane
+below, and a line above the chart giving the latest full hour's bids, asks and spread against the median of both sides
+over the hours read. The figures are upstream's hourly averages of book snapshots taken every 30 seconds, read on demand
+from `info/book-depth` (`interval=1h`, 168 full hours plus the current one in one request) when the page opens, through
+the new page endpoint `/api/perps/depth/{symbol}` (`lib/perps/depth.ts`). Nothing is stored: each instrument's reading is
+cached in the process for 30 minutes, several people opening the same instrument share one read, and the site reads at
+most 6 times a minute (60 of upstream's 1,000 weight a minute) through the same 250 ms gate as the collector. When the
+budget is spent, the collector is backing off, or upstream answers 429 (the page then pauses 60 seconds), the endpoint
+answers 429 with Retry-After and the panel says to try again later, with a Retry button and no automatic retry.
+Instruments not open yet are not read. Like the other perpetuals data, the endpoint stays out of the contract, OpenAPI
+and MCP.
+
 ### 2026-12-18 — Perps liquidation alerts (Z7)
 
 After each trades round (`lib/perps/liqAlerts.ts`, rules and copy in `lib/perps/liqChannel.ts`), liquidations on one

@@ -1316,6 +1316,10 @@ export const DICT_DOCS: Record<string, string> = {
     "The table: four numbers on top (24h volume, total open interest, one day's fees, accounts on the weekly P/L board), then one instrument per row; instruments not open yet sit above the table under “Opening soon”, with a countdown.",
   "品种页：标记价、未平仓、资金费率三格历史曲线，清算地图（估算清算价的分布和离清算价最近的大仓位），和最近一轮名义价值最大的 20 个大户仓位。":
     "Instrument page: mark price, open interest and funding history in three panes, a liquidation map (where estimated liquidation prices cluster and the largest positions close to theirs), and the 20 largest positions by notional in the latest round.",
+  "品种页的「盘口深度（近 7 天）」：离中间价 ±5 / 20 / 100 bp 以内的买卖挂单额和价差，每小时一段，打开时现读上游（每个品种 30 分钟读一次）。":
+    "An instrument page's “Order-book depth (last 7 days)”: resting bids and asks within ±5 / 20 / 100 bp of the mid and the spread, one bar per hour, read from upstream when the page opens (once every 30 minutes per instrument).",
+  "盘口深度是挂单不是成交，挂单随时可以撤。全站这一分钟读满了会写「稍后再试」，过一会儿点「重试」。":
+    "Order-book depth is resting orders, not trades, and orders can be pulled at any time. When the site's reads for this minute are used up the panel says to try again later; tap “Retry” after a moment.",
   "用表上面的品类页签只看加密、美股、Pre-IPO、商品或指数；点表头换排序。":
     "Use the category tabs above the table to see only crypto, US equities, Pre-IPO, commodities or index; click a header to change the sort.",
   "点品种名进品种页，在曲线上面选近 7 天、近 30 天或全部，鼠标放在图上逐小时看。":
