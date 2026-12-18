@@ -83,14 +83,22 @@ export function planHas(plan: ApiPlan, cap: PlanCapability): boolean {
   return plan[cap];
 }
 
+/**
+ * 套餐不含某能力的 403。caps 给几项就要同时都有(Free 撞钱包情报:既要实时又要钱包情报,
+ * requiredPlan 是两样都有的最低套餐 Pro,不是只管实时的 Hobby —— 阶段 3 验收时发现)。
+ * 正文里说的能力是最后一项(或 what)。
+ */
 export function planForbidden(
   db: DB,
   kp: Pick<KeyPlan, "id">,
-  cap: PlanCapability,
+  caps: PlanCapability | PlanCapability[],
   what?: string,
 ): Response {
-  const requiredPlan = lowestPlanWith(getApiPlans(db), (p) => planHas(p, cap));
-  const thing = what ?? CAPABILITY_TEXT[cap];
+  const list = Array.isArray(caps) ? caps : [caps];
+  const requiredPlan = lowestPlanWith(getApiPlans(db), (p) =>
+    list.every((c) => planHas(p, c)),
+  );
+  const thing = what ?? CAPABILITY_TEXT[list[list.length - 1]];
   const body: PlanForbiddenBody = {
     error:
       requiredPlan == null

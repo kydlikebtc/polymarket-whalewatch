@@ -149,6 +149,23 @@ describe("能力与 403 正文", () => {
     if (ok.ok) expect(ok.access.apiPlan?.plan.streamConnections).toBe(2);
   });
 
+  it("Free 撞要能力的实时接口:requiredPlan 是两样都有的最低套餐(钱包情报 → Pro,不是 Hobby)", async () => {
+    const f = planKey("free");
+    const g = gateContract(
+      req(f.key, "/api/wallets/intel"),
+      db,
+      { what: "wallet intel", capability: "walletIntel" },
+      PUBLIC,
+    );
+    expect(g.ok).toBe(false);
+    if (g.ok) throw new Error("unreachable");
+    expect(g.response.status).toBe(403);
+    const body = await g.response.json();
+    expect(body).toMatchObject({ plan: "free", requiredPlan: "pro" });
+    expect(body.error).toContain("wallet intel");
+    expect(body.error).toContain("Pro");
+  });
+
   it("老 key 的 403 正文照旧只有 error(延迟档 key 撞实时接口)", async () => {
     const owner = ensureDevUser(db, "legacy-owner", 1000).id;
     const k = issueApiKey(db, {

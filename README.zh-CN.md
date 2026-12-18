@@ -178,7 +178,7 @@ docker compose logs -f     # 引擎心跳：[engine] starting · [consensus] win
 npm install
 
 npm run dev            # 看板 + 嵌入式引擎 → http://localhost:3000
-npm run test           # 435 个文件共 5547 个测试，不联网，约 1 分钟
+npm run test           # 693 个文件共 8020 个测试，不联网，约 2 分钟
 npm run typecheck      # tsc --noEmit
 npm run worker         # 可选：把引擎作为独立进程跑
 
@@ -264,15 +264,15 @@ lib/            289 个模块 —— 上游客户端、告警引擎、聪明钱�
                 Telegram/X 播报、运维健康
   i18n/         双语词典 + 两道测试闸（覆盖率、术语冲突）
 worker/         引擎 —— 一组自己排期的循环，可嵌入 Next 或独立运行
-app/            Next.js 看板：38 个页面、110 个 API 路由处理器
+app/            Next.js 看板：51 个页面、184 个路由处理器（其中 174 个在 /api 下）
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           接口契约、设计与实现文档、截图  → docs/README.md
 ```
 
-技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。435 个文件共 5547 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
+技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。693 个文件共 8020 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
 
-状态全部落在一个 SQLite 文件里（158 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
+状态全部落在一个 SQLite 文件里（161 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
 
 ---
 

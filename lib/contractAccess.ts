@@ -79,7 +79,14 @@ export function gateContract(
     if (access.tier !== "realtime") {
       return {
         ok: false,
-        response: planForbidden(db, access.apiPlan, "realtimeSignals"),
+        response: opts.capability
+          ? planForbidden(
+              db,
+              access.apiPlan,
+              ["realtimeSignals", opts.capability],
+              opts.what,
+            )
+          : planForbidden(db, access.apiPlan, "realtimeSignals"),
       };
     }
     if (opts.capability && !access.apiPlan.plan[opts.capability]) {

@@ -3984,7 +3984,8 @@ interface OrderEvent {
   { "error": "the live stream is not included in the Hobby plan — it needs Pro or above", "plan": "hobby", "requiredPlan": "pro" }
   ```
 
-  Free 套餐的 key 拿信号按延迟档（`tier` 是 `delayed`），要实时的接口回这个 `403`（`requiredPlan: "hobby"`）。
+  Free 套餐的 key 拿信号按延迟档（`tier` 是 `delayed`），要实时的接口回这个 `403`（`requiredPlan: "hobby"`）；
+  接口同时要一项能力的（比如钱包情报），`requiredPlan` 是实时和这项能力都有的第一个套餐（钱包情报是 `pro`）。
 - **实时流**的每 key 连接数按套餐，`hello.limits.maxConnectionsPerKey` 写的是这把 key 的上限。套餐换成不含
   实时流的，已开的连接在下一次重新核对时断开（`bye`，`access_changed`）。
 - **Webhook** 投递时看 key 的套餐：不含 Webhook 的跳过，端点的登记不删，换回含 Webhook 的套餐就接着投。
@@ -4005,8 +4006,9 @@ interface OrderEvent {
 - **套餐**：有套餐的 key 要 Pro 及以上（套餐表的「钱包情报」一项，§26），不够回 `403`
   `{ error, plan, requiredPlan }`。没有套餐的 key 按主人的会员档折算：开发者档可用，付费档不可用（同样的
   `403`，`plan` 是 `hobby`、`requiredPlan` 是 `pro`）。运营者也可以直接给一把老 key 指定 Pro 套餐。
-- **计量和限速按地址数**：去重后 n 个地址记 n 次（`wallet` 组），有套餐的 key 从总桶里扣 n 次；没有套餐的
-  key 每分钟最多 600 个地址。
+- **计量和限速按地址数**：去重后 n 个地址记 n 次（`wallet` 组），有套餐的 key 从总桶里扣 n 次，超了回 `429`
+  `{ error, plan, limitPerMin, retryAfterSec }`；没有套餐的 key 每分钟最多 600 个地址，超了回 `429`（带
+  `Retry-After`）。没带 key、key 不认得或已撤销回 `401`。
 - **请求体**：`{ "addresses": ["0x…", …] }`。大小写不限，按小写去重后 1–100 个；有一个格式不对整批 `400`，
   `error` 写明是第几个（`addresses[3] is not a wallet address …`）。
 
