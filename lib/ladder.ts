@@ -16,6 +16,12 @@ import { feePerShare, type FeeInput } from "./yieldRules";
 // 倒挂按盘口（gamma 事件行里的买一卖一），不按展示价：向上阶梯里买低门槛的卖一、卖高门槛的买一，扣掉两边每股手续费
 // 还赚，才算；向下阶梯反过来。手续费正好吃掉差额的不算。报出来的每一条都是当时真能成交的（数量另说：只看了最优一档）。
 //
+// 方向型事件（Protocol V2，Z1，docs/plans/2026-12-18-z-series-plan.md）：上游直接说哪几格是门槛线、哪几格是区间。
+// 事件 `moduleType: "directional"`，市场 `instrumentKind`（threshold / bucket / void）和 `instrumentIndex`（1 = 最低一档，
+// 官方文档 market-details「Identify the Event Type」）。门槛线问的都是「收在门槛或以上」，所以是向上阶梯，按 instrumentIndex
+// 排，门槛值仍从标题读（标题形如 "$100,000 or higher"）；区间格按 instrumentIndex 排，边界优先用门槛线（n 条线切出 n+1 格），
+// 对不上再解析标题；void 格不进阶梯。12-18 抽查的比特币价格阶梯还没有这些字段，没有就照旧按标题读。
+//
 // 只是展示和研究读数：不写 alerts，不进战绩、评分、信号总线和推送。
 
 export type LadderKind = "range" | "up" | "down";
@@ -163,6 +169,10 @@ interface RawRung {
   conditionId: string;
   label: string;
   question: string | null;
+  /** 方向型事件的 instrumentKind（threshold / bucket / void）；别的事件是 null。 */
+  kind: string | null;
+  /** 方向型事件的 instrumentIndex；别的事件是 null。 */
+  index: number | null;
   price: number | null;
   price24: number | null;
   bid: number | null;
@@ -189,10 +199,13 @@ function rawRungs(row: GammaRow): RawRung[] {
     const ask = unit(m.bestAsk);
     const bid = unit(m.bestBid);
     const schedule = parseFeeSchedule(m.feeSchedule);
+    const index = gammaNumber(m.instrumentIndex);
     out.push({
       conditionId: cid,
       label,
       question: str(m.question),
+      kind: str(m.instrumentKind)?.toLowerCase() ?? null,
+      index: index != null && Number.isInteger(index) ? index : null,
       price,
       price24: price != null && d != null ? tidy(clamp01(price - d)) : null,
       ask: accepting && ask != null && ask > 0 && ask < 1 ? ask : null,
@@ -236,6 +249,8 @@ export function parseLadders(row: GammaRow): Ladder[] {
     vol24: gammaNumber(row.volume24hr),
     endTs: parseGammaTs(str(row.endDate)),
   };
+  if (str(row.moduleType)?.toLowerCase() === "directional")
+    return parseDirectional(raws, base);
   const out: Ladder[] = [];
   if (isRange) {
     // 区间盘：每格都得是区间，有一格不是就整个事件不处理（多半是普通的多选一）。
@@ -283,6 +298,61 @@ export function parseLadders(row: GammaRow): Ladder[] {
         dropped: dropped + (out.length === 0 ? undirected : 0),
       }),
     );
+  }
+  return out;
+}
+
+/** 方向型事件：门槛线一条向上阶梯，区间格一条区间阶梯（各自不到 3 格就不要）。 */
+function parseDirectional(
+  raws: RawRung[],
+  base: Pick<Ladder, "eventSlug" | "title" | "vol24" | "endTs">,
+): Ladder[] {
+  const byIndex = (a: RawRung, b: RawRung) =>
+    (a.index as number) - (b.index as number);
+  const out: Ladder[] = [];
+  const lines = raws
+    .filter((r) => r.kind === "threshold" && r.index != null)
+    .sort(byIndex);
+  const parsed = lines.map((r) => ({ r, x: parseLadderNumber(r.label) }));
+  const kept = parsed.filter((p) => p.x != null) as { r: RawRung; x: number }[];
+  // 门槛要随 instrumentIndex 严格变大；对不上说明标题和档位不一致，宁可不画。
+  const rising = kept.every((p, i) => i === 0 || p.x > kept[i - 1].x + EPS);
+  if (rising && kept.length >= LADDER_MIN_RUNGS) {
+    out.push(
+      finishThreshold({
+        ...base,
+        kind: "up",
+        rungs: kept.map(({ r, x }) => toRung(r, x, x)),
+        dropped: lines.length - kept.length,
+      }),
+    );
+  }
+  const buckets = raws
+    .filter((r) => r.kind === "bucket" && r.index != null)
+    .sort(byIndex);
+  if (buckets.length >= LADDER_MIN_RUNGS) {
+    let bounds: RangeBound[] | null = null;
+    if (
+      rising &&
+      kept.length === lines.length &&
+      lines.length === buckets.length - 1
+    ) {
+      const xs = kept.map((p) => p.x);
+      bounds = buckets.map((_, i) => ({
+        lo: i === 0 ? null : xs[i - 1],
+        hi: i === buckets.length - 1 ? null : xs[i],
+      }));
+    } else {
+      const labels = buckets.map((b) => parseRangeLabel(b.label));
+      if (labels.every((b) => b != null)) bounds = labels as RangeBound[];
+    }
+    if (bounds) {
+      const rungs = buckets.map((b, i) =>
+        toRung(b, bounds[i].lo, bounds[i].hi),
+      );
+      if (rangesDisjoint(rungs))
+        out.push(finishRange({ ...base, rungs, dropped: 0 }));
+    }
   }
   return out;
 }

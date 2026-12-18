@@ -5083,10 +5083,21 @@ const gammaLadderProbe: Probe = {
     let quoted = 0;
     let rungs = 0;
     const sample: string[] = [];
+    // Z1：方向型事件（moduleType "directional"）和市场的 instrumentKind，有就数出来；读成阶梯的方向型事件另数。
+    let directional = 0;
+    let directionalParsed = 0;
+    const instrumentKinds: Record<string, number> = {};
     for (const ev of rows) {
       const markets = Array.isArray(ev.markets) ? ev.markets.filter(isRow) : [];
       if (markets.some((m) => "groupItemRange" in m)) withRange++;
+      for (const m of markets)
+        if (typeof m.instrumentKind === "string")
+          instrumentKinds[m.instrumentKind] = (instrumentKinds[m.instrumentKind] ?? 0) + 1;
       const ls = parseLadders(ev);
+      if (String(ev.moduleType ?? "").toLowerCase() === "directional") {
+        directional++;
+        if (ls.length > 0) directionalParsed++;
+      }
       for (const l of ls) {
         kinds[l.kind]++;
         inversions += l.inversions.length;
@@ -5116,6 +5127,19 @@ const gammaLadderProbe: Probe = {
       c.warn("ladder_threshold_value", `${thresholdLooksLikeValue} 格的 groupItemThreshold 等于标题里的门槛：它可能不再是展示顺序`);
     if (rungs > 0 && quoted === 0)
       c.warn("ladder_no_quotes", "阶梯的格一格都没有 bestBid / bestAsk：倒挂没法按盘口算");
+    const kindList = Object.entries(instrumentKinds)
+      .map(([k, v]) => `${k} ${v}`)
+      .join("、");
+    c.info(
+      directional > 0 || kindList
+        ? `方向型事件 ${directional} 个（读成阶梯的 ${directionalParsed} 个）；市场的 instrumentKind：${kindList || "无"}`
+        : "前 40 个事件里没有方向型事件（moduleType 都不是 directional）",
+    );
+    if (directional > 0 && directionalParsed === 0)
+      c.warn(
+        "ladder_directional_unparsed",
+        `${directional} 个方向型事件一条阶梯都没读成：instrumentKind / instrumentIndex 或门槛线标题的写法和文档不一样`,
+      );
   },
 };
 

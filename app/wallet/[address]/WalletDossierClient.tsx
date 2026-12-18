@@ -104,6 +104,12 @@ type Holding = {
   cashPnl: number;
   percentPnl: number;
   endDate: string | null;
+  /** 方向型市场的那一格（Z1）；别的市场没有。 */
+  directional?: {
+    kind: string | null;
+    index: number | null;
+    bucketCount: number | null;
+  };
 };
 type HoldingsSummary = {
   holdings: Holding[];
@@ -204,6 +210,22 @@ function Dash() {
 // 标签），与同页告警类型标签同号。
 // 结果名永不截断 —— 定高的 .ds-tag 是 nowrap 的,这里放开高度让长结果名
 // 换行(最多两行,line-height 1.35),几何上与 22px 标签基本同高。
+// 方向型市场（Protocol V2）的一格：区间格写第几格、共几格（index 不在 1–n 之间时不写数，宁可少说），门槛线写「门槛线」。
+function directionalTag(
+  d: NonNullable<Holding["directional"]>,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  if (d.kind === "bucket") {
+    const i = d.index;
+    const n = d.bucketCount;
+    return i != null && n != null && i >= 1 && i <= n
+      ? t("方向型 · 第 {i}/{n} 格", { i, n })
+      : t("方向型 · 区间格");
+  }
+  if (d.kind === "threshold") return t("方向型 · 门槛线");
+  return t("方向型");
+}
+
 function OutcomeTag({ children }: { children: ReactNode }) {
   return (
     <span
@@ -977,6 +999,9 @@ export default function WalletPage() {
                             }}
                           >
                             <OutcomeTag>{h.outcome}</OutcomeTag>
+                            {h.directional ? (
+                              <Tag>{directionalTag(h.directional, t)}</Tag>
+                            ) : null}
                             <MarketSlugActions
                               slug={h.slug}
                               eventSlug={h.eventSlug}

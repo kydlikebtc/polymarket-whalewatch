@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Directional markets read the way upstream labels them (Z1)
+
+Protocol V2 directional events (`moduleType: "directional"` on the gamma event) mark each market as a threshold line,
+a bucket or a void (`instrumentKind`, with `instrumentIndex`, 1 = lowest), per the official market-details page. The
+ladder reader (T34) now takes that structure when it is there: threshold lines become an "at or above" ladder ordered
+by `instrumentIndex` (values still read from the titles, such as "$100,000 or higher"; if they do not rise with the
+index, no ladder is drawn), buckets become a range ladder whose edges come from the lines (n lines cut n + 1 buckets;
+titles are the fallback), and void markets stay out. Events without the field are read exactly as before. On the
+wallet page, a holding in a directional market shows which bucket or line it is, from the `metadata.instrument` that
+`/v2/positions` rows carry since 12-15. The `gamma-ladder` probe also counts directional events and instrument kinds
+(folded into that probe rather than a new one). None of the bitcoin ladders read on 12-18 carried these fields yet.
+
 ### 2026-12-18 — Discord services menu: page links in a grouped card (Y-series follow-up)
 
 `/services` (and `/help`) used to list every page as one line of the reply text, which Discord cuts at 1,900 characters

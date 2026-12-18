@@ -6,6 +6,7 @@ import {
   positionRowToV1,
   readV2Page,
 } from "./dataApiV2";
+import { readPositionMetadata } from "./positionMeta";
 
 // The book is read from /v2/positions (v1 /positions is retired: HTTP 410
 // since 2026-11-02). v1 served it as 8 offset pages of 50; v2 serves up to
@@ -56,6 +57,15 @@ export interface Holding {
   endDate: string | null;
   /** 上游给的结果序号(0 / 1;多结果市场的一档也是 0 / 1);没给是 null。 */
   outcomeIndex?: number | null;
+  /**
+   * 方向型市场(Protocol V2,Z1)的那一格:持仓行 metadata.module = "directional" 时上游给的
+   * instrument(kind = threshold / bucket / void,index,bucket_count);别的市场没有这个键。
+   */
+  directional?: {
+    kind: string | null;
+    index: number | null;
+    bucketCount: number | null;
+  };
 }
 
 export interface HoldingsSummary {
@@ -83,6 +93,7 @@ export function parseHoldings(
     const r = parsed.data;
     if (r.redeemable) continue; // resolved → not a live holding
     if (r.currentValue < DUST_USD) continue; // dust
+    const meta = readPositionMetadata(row);
     holdings.push({
       title: r.title,
       conditionId: r.conditionId ?? "",
@@ -97,6 +108,15 @@ export function parseHoldings(
       percentPnl: r.percentPnl,
       endDate: r.endDate ?? null,
       outcomeIndex: r.outcomeIndex ?? null,
+      ...(meta?.module === "directional"
+        ? {
+            directional: meta.instrument ?? {
+              kind: null,
+              index: null,
+              bucketCount: null,
+            },
+          }
+        : {}),
     });
   }
   holdings.sort((a, b) => b.currentValue - a.currentValue);
