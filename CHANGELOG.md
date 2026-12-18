@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Scores × big trades (比分 × 大单, Y14)
+
+Sports markets get a score timeline at the bottom of the market card's replay section: the recorded score changes and the
+site's big (large / smart) trades from an hour before to an hour after the game, in one list by time. A trade made 0–30 s
+after a score change is tagged 「比分变化后 N 秒」 (the change time is the feed's `last_update`, falling back to when the
+site received it; the same fill alerted as both large and smart counts once). The tag marks timing only — it does not
+claim anyone knew in advance and feeds no signal, score, record or push; the official caveat sits under the list. Page
+API `/api/market/{conditionId}/scores` (local reads only, cached 30 s). New /manage card 「赛中快手」 under signal health
+(`/api/admin/live-edge`): over the last 30 days (scores are kept 30 days), wallets with at least 10 tagged trades, their
+hit rate against the price the market gave (buy = price, sell = 1 − price), excess, and a market-clustered interval;
+under 20 markets reads 「样本不足」. Review only, like the fresh-wallet longshot card.
+
 ### 2026-12-18 — Sports score recorder (比分流录制, Y14)
 
 The engine opens one more WebSocket, to Polymarket's sports feed `wss://sports-api.polymarket.com/ws` (no subscription;

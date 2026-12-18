@@ -25,6 +25,7 @@ import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
 import MmLeadCard from "./MmLeadCard";
 import FreshLongshotCard from "./FreshLongshotCard";
+import LiveEdgeCard from "./LiveEdgeCard";
 import FollowVerdictCard from "./FollowVerdictCard";
 import SettleRiskCard from "./SettleRiskCard";
 import MyPositionExitCard from "./MyPositionExitCard";
@@ -592,6 +593,7 @@ export default function ManagePage() {
                 <>
                   <SignalHealthSection token={token} />
                   <FreshLongshotCard token={token} />
+                  <LiveEdgeCard token={token} />
                   <FollowVerdictCard token={token} />
                   <SettleRiskCard token={token} />
                   <MyPositionExitCard token={token} />

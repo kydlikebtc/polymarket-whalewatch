@@ -47,6 +47,7 @@ import { DICT_DEVELOPERS } from "./developers";
 import { DICT_PERPS } from "./perps";
 import { DICT_NEW_MARKETS } from "./newMarkets";
 import { DICT_VOICES } from "./voices";
+import { DICT_SPORTS } from "./sports";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -96,4 +97,5 @@ export const DICT: Record<string, string> = {
   ...DICT_PERPS,
   ...DICT_NEW_MARKETS,
   ...DICT_VOICES,
+  ...DICT_SPORTS,
 };

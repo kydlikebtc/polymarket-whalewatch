@@ -46,6 +46,7 @@ import { DICT_DEVELOPERS } from "./dict/developers";
 import { DICT_PERPS } from "./dict/perps";
 import { DICT_NEW_MARKETS } from "./dict/newMarkets";
 import { DICT_VOICES } from "./dict/voices";
+import { DICT_SPORTS } from "./dict/sports";
 
 // 字典卫生:四条规则挡住四类真实事故 ——
 //  1. 空译文 → 英文界面出现空洞;
@@ -107,6 +108,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["perps", DICT_PERPS],
   ["newMarkets", DICT_NEW_MARKETS],
   ["voices", DICT_VOICES],
+  ["sports", DICT_SPORTS],
 ];
 
 describe("DICT hygiene", () => {
