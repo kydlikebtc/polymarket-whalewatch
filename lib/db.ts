@@ -21,6 +21,7 @@ import { initializePerpsBoardSchema } from "./perps/boardSchema";
 import { initializeLadderSchema } from "./ladderSchema";
 import { initializeNewMarketsSchema } from "./newMarketsSchema";
 import { initializeHolderCommentsSchema } from "./holderCommentsSchema";
+import { initializeSportsScoresSchema } from "./sportsScoresSchema";
 import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
@@ -1450,6 +1451,8 @@ export function openDb(path = "data.sqlite") {
   // 新盘雷达(Y13 / T36,lib/newMarkets.ts):WebSocket 推来的新盘 90 天,「新盘首批大单」提醒一人一条。
   initializeNewMarketsSchema(db);
   initializeHolderCommentsSchema(db);
+  // 比分流录制(Y14 / T38,lib/sportsScores.ts):只在比分或状态变了时写一行,30 天。
+  initializeSportsScoresSchema(db);
   // 指数(Y27 / T16,lib/indices.ts):四个指数每天定稿一行,永久保留。
   initializeIndicesSchema(db);
   // 事件复盘(Y28 / T18,lib/eventRecap.ts):大事件结算满 24 小时后定稿一页,永久保留。

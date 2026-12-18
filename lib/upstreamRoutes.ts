@@ -188,6 +188,13 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     note: "12-14 起有;同一资产同一代逐条 +1,实时 book 的 seq 等于最后一条变化,订阅时的首份 book 不带(PR 金丝雀 12-17)",
   },
   {
+    route: "sports-api.polymarket.com/ws",
+    usedBy: "比分流录制器(体育盘的比分时间线,只做展示)",
+    state: "current",
+    migration: "n/a",
+    note: "按文档写,开发环境连不上;官方说比分仅供参考、可能延迟或有误。PR 探针 ws-sports(CANARY_SPORTS_PASS)",
+  },
+  {
     route: `${CLOB}/prices-history`,
     usedBy: "(已换到 /v2/prices-history)",
     state: "retired",

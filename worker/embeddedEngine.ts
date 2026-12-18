@@ -78,6 +78,7 @@ import {
   recordNewMarketAlertRun,
   runNewMarketAlertPass,
 } from "../lib/newMarketAlerts";
+import { createSportsScoresRunner } from "../lib/sportsScores";
 import {
   HC_STEP_SEC,
   holderCommentsLogLine,
@@ -1789,6 +1790,29 @@ export function startAlertEngine(): void {
         newMarkets.tick(Math.floor(Date.now() / 1000));
       } catch (e) {
         console.error("[engine] new-markets tick failed", e);
+      }
+    }, 60_000);
+  }
+  // --- 比分流录制(Y14 / T38,2026-12-18) ---------------------------------------------------
+  // 单独一条 WebSocket 连 Polymarket 的比分推送(wss://sports-api.polymarket.com/ws,不用订阅,服务端 ping 我们回 pong),
+  // 对得上本站认得的事件(行情快照两天内见过的、新盘表里的)的比赛,只在比分或状态变了时写一行 sports_scores
+  // (lib/sportsScores.ts)。对不上的只计数。官方说明比分仅供参考、可能延迟:只给市场卡的比分时间轴和「比分变化后」
+  // 标签用,不进任何信号。状态每分钟写进 config sports_scores_ws。SPORTS_SCORES=0 关掉这条连接。**刻意不打心跳。**
+  if (process.env.SPORTS_SCORES !== "0") {
+    const sports = createSportsScoresRunner(db);
+    // 100s 首连:行情快照第一轮写完 market_latest,认得的事件才有。
+    setTimeout(() => {
+      try {
+        sports.start();
+      } catch (e) {
+        console.error("[engine] sports scores start failed", e);
+      }
+    }, 100_000);
+    setInterval(() => {
+      try {
+        sports.tick();
+      } catch (e) {
+        console.error("[engine] sports scores tick failed", e);
       }
     }, 60_000);
   }
