@@ -99,6 +99,7 @@ jobs:
       # CANARY_NEW_MARKETS_PASS=1 也只在 PR 上:市场 WebSocket 打开扩展事件收 90 秒,new_market、market_resolved、
       # best_bid_ask 来不来、字段在不在(新盘雷达按文档写的,结论写进那个 PR 的说明)。
       # CANARY_SPORTS_PASS=1 也只在 PR 上:比分推送收 30 秒,slug / gameId / score 在不在、slug 对不对得上 gamma
+      # CANARY_US_PASS=1 也只在 PR 上:美国站公开网关读两页事件、一页市场、三个买一卖一,事件 slug 对不对得上国际站
       # 事件(比分流录制器按文档写的,结论写进那个 PR 的说明)。
       - name: Run the canary
         id: canary
@@ -116,6 +117,7 @@ jobs:
           CANARY_PERPS_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_NEW_MARKETS_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_SPORTS_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          CANARY_US_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: npm run canary --silent
 
   report:

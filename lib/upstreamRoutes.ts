@@ -188,6 +188,13 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     note: "12-14 起有;同一资产同一代逐条 +1,实时 book 的 seq 等于最后一条变化,订阅时的首份 book 不带(PR 金丝雀 12-17)",
   },
   {
+    route: "gateway.polymarket.us/v1/{path}",
+    usedBy: "美国站探针 us-gateway(只看字段和能不能按 slug 对上国际站,本站不接)",
+    state: "current",
+    migration: "n/a",
+    note: "公开网关不要 key;开发环境连不上。按 docs.polymarket.us 写,PR 探针 us-gateway(CANARY_US_PASS)",
+  },
+  {
     route: "sports-api.polymarket.com/ws",
     usedBy: "比分流录制器(体育盘的比分时间线,只做展示)",
     state: "current",
