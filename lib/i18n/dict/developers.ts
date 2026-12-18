@@ -1,0 +1,157 @@
+// API 介绍页（/developers、价格、更新日志、条款，Y30 / T23）和它在使用指南、说明书里的那一节。
+export const DICT_DEVELOPERS: Record<string, string> = {
+  "API 与价格": "API & pricing",
+  "API 介绍页": "API pages",
+  概览: "Overview",
+  更新日志: "Changelog",
+  条款: "Terms",
+  完整文档: "Full reference",
+  "Polymarket 的大单、聪明钱、市场和钱包读数：拉取、Webhook 推送和实时流。所有读数都是本站自己算的，口径写在文档里。":
+    "Polymarket large trades, smart money, market and wallet readings by pull, webhook and live stream. Every reading is computed by this site, and how is written down in the reference.",
+  能拿到什么: "What you get",
+  信号: "Signals",
+  "大单、聪明钱共识、聪明钱发现、策略信号，拉取或 Webhook 推送":
+    "Large trades, smart-money consensus, smart-money discovery and strategy signals, by pull or webhook",
+  "市场卡和子段：持有人、交易前一屏、结算、回放；未平仓量和持仓变动":
+    "Market cards and their parts: holders, pre-trade readings, resolution, replay; open interest and holding changes",
+  "钱包卡和按地址批量的钱包情报：战绩、是否在聪明钱池、标签、跟单结论":
+    "Wallet cards and batch wallet intel by address: record, smart-money pool membership, labels, follow verdict",
+  数据接口: "Data API",
+  "全市场总表、市场和全站历史、品类、鲸鱼排行、每日指数，带 CSV":
+    "All-markets table, market and site history, categories, whale rankings, daily indices, with CSV",
+  实时流: "Live stream",
+  "大单和鲸鱼动作的 SSE 实时流，断线按事件编号续传":
+    "Server-sent events of large trades and whale moves, resumed by event id after a disconnect",
+  "还有给 AI 助手用的 MCP server（npm 包 whalewatch-mcp），读的是同一批接口。":
+    "There is also an MCP server for AI assistants (npm package whalewatch-mcp) that reads the same endpoints.",
+  三步接上: "Connect in three steps",
+  "选一个套餐，拿到 API key：": "Pick a plan and get an API key:",
+  看价格: "See pricing",
+  "每个请求带上 key（请求头 x-feed-token，或 Authorization: Bearer）：":
+    "Send the key with every request (header x-feed-token, or Authorization: Bearer):",
+  "字段、口径、限速和错误码都在完整文档里：":
+    "Fields, definitions, limits and error codes are in the full reference:",
+  "超过套餐的每分钟次数回 429，正文里的 retryAfterSec 和响应头 Retry-After 是要等的秒数；套餐不含的能力回 403，正文写明要哪个套餐。":
+    "Going over your plan's requests per minute answers 429; retryAfterSec in the body and the Retry-After header say how many seconds to wait. A capability your plan lacks answers 403, and the body names the plan it needs.",
+  示例代码: "Example code",
+  "TypeScript 用 Node 22 自带的 fetch，Python 只用标准库，都不用装依赖。环境变量 WHALEWATCH_URL 是站点地址，WHALEWATCH_KEY 是你的 key。":
+    "TypeScript uses the fetch built into Node 22 and Python only the standard library, so there is nothing to install. Set WHALEWATCH_URL to the site address and WHALEWATCH_KEY to your key.",
+  拉信号: "Pull signals",
+  按地址查钱包情报: "Wallet intel by address",
+  拉每日指数: "Pull a daily index",
+  读不到这个文件: "This file could not be read",
+  "API 价格": "API pricing",
+  "按月计。每把 key 属于一个套餐；限速是这把 key 所有接口合计的每分钟次数。数字是此刻的，以这一页为准。":
+    "Billed monthly. Each key belongs to one plan; the rate limit is requests per minute across all endpoints for that key. These are the current numbers, and this page is the reference.",
+  面议: "Contact us",
+  "{v} 起 / 月": "from {v} / month",
+  "{v} / 月": "{v} / month",
+  "{price}，{days} 天": "{price} for {days} days",
+  联系我们: "Contact us",
+  暂未开放: "Not available yet",
+  有: "Yes",
+  "每分钟次数（所有接口合计）": "Requests per minute (all endpoints)",
+  数据接口历史深度: "Data API history",
+  "日线，近 7 天": "Daily, last 7 days",
+  "小时线，近 90 天": "Hourly, last 90 days",
+  "5 分钟线，全部历史": "5-minute, full history",
+  "延迟 30 分钟": "30 minutes delayed",
+  "{n} 条连接": "{n} connections",
+  钱包情报: "Wallet intel",
+  商用: "Commercial use",
+  可以: "Allowed",
+  不可以: "Not allowed",
+  署名: "Attribution",
+  要求: "Required",
+  不要求: "Not required",
+  "Free 套餐的信号按延迟档给（晚 30 分钟），要实时的接口回 403 并写明要 Hobby。":
+    "Free-plan keys get signals 30 minutes delayed; endpoints that need realtime answer 403 and name Hobby.",
+  "商用（把数据放进卖给别人的产品里）要 Business 或 Enterprise；商用条款还在定稿，Business 暂时请联系我们。":
+    "Commercial use (putting the data in a product you sell) needs Business or Enterprise. The commercial terms are still being finalised, so please contact us for Business for now.",
+  "已有的会员 key 不受影响：没有套餐的 key 照旧跟着会员走，没有总限速。":
+    "Existing membership keys are not affected: a key without a plan follows the membership as before and has no overall rate limit.",
+  "限速、错误码和字段见完整文档的第 26 节。":
+    "Limits, error codes and fields are in section 26 of the full reference.",
+  在线付款: "Pay online",
+  创建付款订单: "Create payment order",
+  "订单已创建：到个人页「会员与订单」按订单里的说明付款，到账后套餐生效。":
+    "Order created. Pay as the order says under Membership & orders on your account page; the plan starts once payment arrives.",
+  "先登录再购买（右上角「登录」）。":
+    "Log in first to buy (Log in, top right).",
+  "先登录再领（右上角「登录」）。":
+    "Log in first to claim one (Log in, top right).",
+  "领免费 key": "Get a free key",
+  "API 更新日志": "API changelog",
+  "接口的每一次改动，新的在前。和完整文档的第 16 节是同一份。只加不改的改动写 additive；改了已有字段的会写明。":
+    "Every change to the API, newest first. This is section 16 of the full reference. Changes that only add are marked additive; changes to existing fields say so.",
+  "条目原文是中文，和接口文档同一份。":
+    "The entries are in Chinese, the same text as the API reference.",
+  读不到变更记录: "The change record could not be read",
+  "API 条款（草稿）": "API terms (draft)",
+  "这一页是草稿，上线前要由站点所有者确认，不是法律意见。":
+    "This page is a draft. The site owner must confirm it before it takes effect, and it is not legal advice.",
+  "确认之前，可商用的 Business 套餐不开放购买。":
+    "Until then, the Business plan, which allows commercial use, is not on sale.",
+  "1. 数据是什么": "1. What the data is",
+  "接口给的是本站根据 Polymarket 公开数据算出来的读数（大单、聪明钱、持仓、指数等），口径写在接口文档里。读数可能有错、有延迟、会中断，不构成投资建议。":
+    "The API serves readings this site computes from Polymarket's public data (large trades, smart money, holdings, indices and so on); how each is computed is in the API reference. Readings can be wrong, late or interrupted, and are not investment advice.",
+  "本站不托管资金、不代下单。":
+    "This site holds no funds and places no orders.",
+  "2. 每个套餐能做什么": "2. What each plan allows",
+  "Free、Hobby、Pro：个人和内部使用，可以自己看、自己的程序用、写进不收费的研究和文章。":
+    "Free, Hobby, Pro: personal and internal use. You may read it, use it in your own programs, and use it in research and articles you do not charge for.",
+  "Business、Enterprise：可以商用，也就是把读数放进卖给别人的产品或服务里。":
+    "Business, Enterprise: commercial use, meaning you may put the readings in a product or service you sell.",
+  "不论哪个套餐，都不能把接口原样转卖或转发成另一个数据接口。":
+    "On any plan, you may not resell the API as is or relay it as another data API.",
+  "3. 署名": "3. Attribution",
+  "Free、Hobby、Pro 公开展示读数时要写明来源「WhaleWatch」并链接到本站。Business、Enterprise 不要求署名。":
+    "On Free, Hobby and Pro, readings shown in public must name WhaleWatch as the source and link to this site. Business and Enterprise need no attribution.",
+  "4. 限速和公平使用": "4. Rate limits and fair use",
+  "每把 key 有每分钟次数（见价格页），超了回 429。不要用多把 key 绕开限速；发现了会停用这些 key。":
+    "Each key has a number of requests per minute (see pricing); going over answers 429. Do not use several keys to get around the limit; keys found doing so will be disabled.",
+  "会打到上游的接口另有每把 key 的预算，护的是全站共用的上游配额。":
+    "Endpoints that call upstream have their own per-key budget, which protects the upstream quota the whole site shares.",
+  "5. 付款、到期和退款": "5. Payment, expiry and refunds",
+  "套餐按购买的天数生效，到期后这把 key 回到没有套餐的状态。全额退款时套餐同时撤销。":
+    "A plan runs for the days bought; when it ends the key goes back to having no plan. A full refund revokes the plan at the same time.",
+  "6. 变更和停用": "6. Changes and suspension",
+  "接口改动写在更新日志里；会破坏已有字段的改动提前在更新日志里说明。":
+    "API changes are listed in the changelog; changes that break existing fields are announced there in advance.",
+  "违反这些条款的 key 可以被停用。":
+    "Keys that break these terms may be disabled.",
+  "API 介绍与价格": "API & pricing",
+  "给要接数据的人看的第一页：能拿到什么、五个套餐、示例代码、更新日志和条款。":
+    "The first page for anyone who wants the data: what you get, the five plans, example code, changelog and terms.",
+  "四页：概览（能拿到什么、三步接上、TypeScript 和 Python 示例）、价格（五个套餐的限速、历史深度和能力）、更新日志（直接读接口文档的变更记录）、条款（草稿）。":
+    "Four pages: overview (what you get, three steps to connect, TypeScript and Python examples), pricing (limits, history depth and capabilities of the five plans), changelog (read straight from the API reference's change record) and terms (draft).",
+  "价格页的数字是管理页「会员账单 → API 套餐」此刻的值；购买按钮只在对应的 API 商品上架时出现。":
+    "The pricing numbers are the current values under admin Billing → API plans; a buy button shows only when the matching API product is on sale.",
+  "没有 key 先看价格页；有 key 的直接看示例代码，再去完整文档查字段。":
+    "Without a key, start at pricing; with one, go straight to the example code and then the full reference for fields.",
+  "Business 套餐要等条款定稿，购买按钮跟着开关 api_business_open（默认关，关着写「联系我们」）；「领免费 key」跟着 api_free_keys_open（默认关）。":
+    "Business waits for the terms to be final: its buy button follows the switch api_business_open (off by default, showing Contact us). Get a free key follows api_free_keys_open (off by default).",
+  "没有套餐的老 key 不受影响：照旧跟着会员走，没有总限速。":
+    "Older keys without a plan are not affected: they follow the membership as before, with no overall rate limit.",
+  "价格页的每分钟次数是一把 key 所有接口合计的口径，不是每个接口各算各的。":
+    "Requests per minute on the pricing page count all endpoints of a key together, not each endpoint separately.",
+  "给要接数据的人：先看能拿到什么、挑一个套餐，再照示例接上。":
+    "For anyone who wants the data: see what you get, pick a plan, then connect using the examples.",
+  "概览页列出能拿到的五类数据（信号、市场、钱包、数据接口、实时流），三步接上的说明，和 TypeScript、Python 各三段示例代码。":
+    "The overview lists the five kinds of data (signals, markets, wallets, data API, live stream), three steps to connect, and three examples each in TypeScript and Python.",
+  "价格页是五个套餐（Free、Hobby、Pro、Business、Enterprise）的每分钟次数、历史深度、实时与否、实时流、Webhook、钱包情报和能否商用。":
+    "Pricing shows, for the five plans (Free, Hobby, Pro, Business, Enterprise), requests per minute, history depth, realtime or not, live stream, webhooks, wallet intel and commercial use.",
+  "更新日志是接口文档里的变更记录，新的在前；条款页现在是草稿。":
+    "The changelog is the API reference's change record, newest first; the terms page is a draft for now.",
+  "在价格页挑套餐：有购买按钮的点进去下单，付款到账后套餐挂到你账号下所有的 key 上；Business 和 Enterprise 请联系我们。":
+    "Pick a plan on the pricing page: where there is a buy button, place the order; once payment arrives the plan applies to every key on your account. For Business and Enterprise, contact us.",
+  "在「我的 → API key」看每把 key 的套餐、限速和最近 30 天的调用数。":
+    "Under My account → API key, see each key's plan, rate limit and calls over the last 30 days.",
+  "照概览页的示例代码调用，被限速时按 Retry-After 等一下再试。":
+    "Call the API as in the overview's examples; when rate limited, wait as Retry-After says and try again.",
+  "已有的会员 key 不受影响，没有总限速。":
+    "Existing membership keys are not affected and have no overall rate limit.",
+  "「领免费 key」开放以后，一个账号能领一把 Free 套餐的 key：信号晚 30 分钟，每分钟 30 次。":
+    "Once Get a free key is open, each account can claim one Free-plan key: signals 30 minutes delayed, 30 requests a minute.",
+  价格与套餐: "Pricing",
+};

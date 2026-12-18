@@ -42,6 +42,7 @@ import { DICT_INDICES } from "./dict/indices";
 import { DICT_RECAP } from "./dict/recap";
 import { DICT_RECORD_PAGE } from "./dict/recordPage";
 import { DICT_API_DOCS } from "./dict/apiDocs";
+import { DICT_DEVELOPERS } from "./dict/developers";
 
 // 字典卫生:四条规则挡住四类真实事故 ——
 //  1. 空译文 → 英文界面出现空洞;
@@ -99,6 +100,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["recap", DICT_RECAP],
   ["recordPage", DICT_RECORD_PAGE],
   ["apiDocs", DICT_API_DOCS],
+  ["developers", DICT_DEVELOPERS],
 ];
 
 describe("DICT hygiene", () => {

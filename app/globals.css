@@ -6787,6 +6787,137 @@ button.heat__group-head:focus-visible {
   max-width: 280px;
 }
 
+/* API 介绍页(app/developers/,Y30 / T23):四页共用一条页内导航,卡片、示例代码块、价格表。 */
+.dev-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+.dev-card {
+  padding: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+.dev-card h2 {
+  margin: 0 0 var(--s-3);
+  font-size: var(--t-lg);
+}
+.dev-offer {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.dev-offer__item {
+  border: 1px solid var(--ww-border);
+  border-radius: 8px;
+  padding: var(--s-3);
+  min-width: 0;
+}
+.dev-offer__item h3 {
+  margin: 0 0 var(--s-1);
+  font-size: var(--t-md);
+}
+.dev-offer__item p {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.dev-offer__item code {
+  overflow-wrap: anywhere;
+}
+.dev-steps {
+  margin: 0 0 var(--s-3);
+  padding-left: var(--s-5);
+}
+.dev-steps li {
+  margin-bottom: var(--s-2);
+}
+.dev-pre {
+  margin: var(--s-2) 0;
+  padding: var(--s-3);
+  border-radius: 6px;
+  background: var(--ww-surface-sunken, var(--ww-bg));
+  border: 1px solid var(--ww-border);
+  font-size: var(--t-sm);
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.dev-example {
+  margin-top: var(--s-2);
+  border-top: 1px solid var(--ww-border);
+  padding-top: var(--s-2);
+}
+.dev-example summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+/* 价格表不用 ds-table:窄屏下 ds-table 会把每行变成卡片,套餐名就丢了。这里窄屏横向滚,第一列钉住。 */
+.dev-table-wrap {
+  overflow-x: auto;
+}
+.dev-price-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+}
+.dev-price-table th,
+.dev-price-table td {
+  vertical-align: top;
+  text-align: left;
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--ww-border);
+}
+.dev-price-table tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--ww-surface);
+  font-weight: 600;
+}
+.dev-plan-name {
+  font-size: var(--t-md);
+  font-weight: 700;
+}
+.dev-plan-price {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--ww-text-muted);
+  white-space: nowrap;
+}
+.dev-buy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  margin-top: var(--s-1);
+  max-width: 220px;
+}
+.dev-notes {
+  margin: 0;
+  padding-left: var(--s-5);
+}
+.dev-notes li {
+  margin-bottom: var(--s-2);
+}
+.dev-changelog {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dev-changelog li {
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--ww-border);
+}
+.dev-changelog li:last-child {
+  border-bottom: 0;
+}
+.dev-changelog__date {
+  font-weight: 700;
+  margin-bottom: var(--s-1);
+}
+
 /* 个人页 API 用量(app/me/ApiUsagePanel.tsx,Y30 / T22):五组堆叠,前四组用系列色,第五组(实时流)
    用「其他」的灰。图例借成交额历史的 .vol-legend。 */
 .api-use {

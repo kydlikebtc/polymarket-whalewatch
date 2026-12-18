@@ -30,9 +30,27 @@ const SOURCE_LABEL: Record<UsagePlanSource, string> = {
   member: "会员折算",
 };
 
+type SwitchKey = "api_business_open" | "api_free_keys_open";
+
+const SWITCHES: [SwitchKey, string, string][] = [
+  [
+    "api_business_open",
+    "Business 套餐开卖",
+    "介绍页上 Business 出现购买按钮（关着写「联系我们」）。条款页现在是草稿，站点所有者确认条款之前别开。",
+  ],
+  [
+    "api_free_keys_open",
+    "免费 API key",
+    "介绍页出现「领免费 key」：登录用户一人一把 Free 套餐的 key（延迟档，每分钟 30 次）。",
+  ],
+];
+
 export default function ApiPlansSection({ token }: { token: string }) {
   const [plans, setPlans] = useState<ApiPlans | null>(null);
   const [customers, setCustomers] = useState<ApiCustomerRow[] | null>(null);
+  const [switches, setSwitches] = useState<Record<SwitchKey, boolean> | null>(
+    null,
+  );
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,6 +67,7 @@ export default function ApiPlansSection({ token }: { token: string }) {
       if (!r.ok) throw new Error(v.error || "加载失败");
       setPlans(v.plans);
       setCustomers(v.customers ?? []);
+      setSwitches(v.switches ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     }
@@ -70,6 +89,7 @@ export default function ApiPlansSection({ token }: { token: string }) {
       const v = await r.json();
       if (!r.ok) throw new Error(v.error || "操作失败");
       if (v.plans) setPlans(v.plans);
+      if (v.switches) setSwitches(v.switches);
       setNote(done);
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作失败");
@@ -88,6 +108,30 @@ export default function ApiPlansSection({ token }: { token: string }) {
         key 没有指定套餐、主人也没买 API
         套餐时，按老规则走（跟着主人的会员），一个字节都不变。
       </p>
+      {switches && (
+        <div style={{ margin: "var(--s-3) 0" }}>
+          {SWITCHES.map(([k, label, hint]) => (
+            <label
+              key={k}
+              style={{ display: "block", marginBottom: "var(--s-2)" }}
+            >
+              <input
+                type="checkbox"
+                checked={switches[k]}
+                disabled={busy}
+                onChange={(e) =>
+                  void post(
+                    { action: "setSwitch", key: k, open: e.target.checked },
+                    `${label}已${e.target.checked ? "打开" : "关闭"}`,
+                  )
+                }
+              />{" "}
+              {label}（{switches[k] ? "开" : "关"}）
+              <span className="ds-hint"> · {hint}</span>
+            </label>
+          ))}
+        </div>
+      )}
       {error && (
         <div className="ds-callout ds-callout--warn" role="alert">
           {error}

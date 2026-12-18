@@ -937,6 +937,26 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     ],
   },
   {
+    id: "developers",
+    icon: "🧰",
+    title: "API 介绍与价格",
+    href: "/developers",
+    tagline:
+      "给要接数据的人看的第一页：能拿到什么、五个套餐、示例代码、更新日志和条款。",
+    what: [
+      "四页：概览（能拿到什么、三步接上、TypeScript 和 Python 示例）、价格（五个套餐的限速、历史深度和能力）、更新日志（直接读接口文档的变更记录）、条款（草稿）。",
+      "价格页的数字是管理页「会员账单 → API 套餐」此刻的值；购买按钮只在对应的 API 商品上架时出现。",
+    ],
+    how: [
+      "没有 key 先看价格页；有 key 的直接看示例代码，再去完整文档查字段。",
+    ],
+    read: [
+      "Business 套餐要等条款定稿，购买按钮跟着开关 api_business_open（默认关，关着写「联系我们」）；「领免费 key」跟着 api_free_keys_open（默认关）。",
+      "没有套餐的老 key 不受影响：照旧跟着会员走，没有总限速。",
+      "价格页的每分钟次数是一把 key 所有接口合计的口径，不是每个接口各算各的。",
+    ],
+  },
+  {
     id: "api-docs",
     icon: "🔌",
     title: "订阅方 API",

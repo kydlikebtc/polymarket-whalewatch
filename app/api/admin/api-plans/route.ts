@@ -2,7 +2,11 @@ import { z } from "zod";
 import { checkWriteAccess, guardExpensive } from "../../../../lib/apiGuard";
 import { API_PLAN_IDS, DEFAULT_API_PLANS } from "../../../../lib/apiPlans";
 import {
+  getApiBusinessOpen,
+  getApiFreeKeysOpen,
   getApiPlans,
+  setApiBusinessOpen,
+  setApiFreeKeysOpen,
   setApiPlans,
   setKeyApiPlan,
 } from "../../../../lib/apiPlanStore";
@@ -17,6 +21,8 @@ export const dynamic = "force-dynamic";
 //   POST {action:"savePlans", plans}:改套餐字段(只交改的那几个也行;坏值回落,记 config_history)。
 //   POST {action:"setKeyPlan", keyId, apiPlan|null}:给一把 key 直接指定套餐,null = 清掉
 //   (回到「看主人买的套餐,没有就是老 key」)。
+//   POST {action:"setSwitch", key:"api_business_open"|"api_free_keys_open", open}:两个开关(T23,默认关,
+//   改动记进开关记录)。
 
 const LIMITS = { perIp: 30, global: 60 };
 
@@ -32,13 +38,28 @@ export async function GET(req: Request) {
       plans: getApiPlans(db),
       defaults: DEFAULT_API_PLANS,
       customers: readApiCustomers(db, Math.floor(Date.now() / 1000)),
+      switches: switchesOf(db),
     });
   } finally {
     db.close();
   }
 }
 
+function switchesOf(db: ReturnType<typeof openDb>) {
+  return {
+    api_business_open: getApiBusinessOpen(db),
+    api_free_keys_open: getApiFreeKeysOpen(db),
+  };
+}
+
 const Body = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("setSwitch"),
+      key: z.enum(["api_business_open", "api_free_keys_open"]),
+      open: z.boolean(),
+    })
+    .strict(),
   z
     .object({
       action: z.literal("savePlans"),
@@ -73,6 +94,11 @@ export async function POST(req: Request) {
   try {
     if (body.action === "savePlans") {
       return Response.json({ plans: setApiPlans(db, body.plans) });
+    }
+    if (body.action === "setSwitch") {
+      if (body.key === "api_business_open") setApiBusinessOpen(db, body.open);
+      else setApiFreeKeysOpen(db, body.open);
+      return Response.json({ switches: switchesOf(db) });
     }
     const ok = setKeyApiPlan(db, body.keyId, body.apiPlan);
     if (!ok)

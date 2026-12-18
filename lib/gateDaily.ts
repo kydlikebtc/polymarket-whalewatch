@@ -1,3 +1,4 @@
+import { getApiBusinessOpen, getApiFreeKeysOpen } from "./apiPlanStore";
 import type { DB } from "./db";
 import { listDiscordRoutes } from "./discordConfig";
 import { freshLongshotReport } from "./freshLongshots";
@@ -403,6 +404,45 @@ function readIndexFresh(ctx: GateCtx): GateResult {
   };
 }
 
+function readApiBusiness(ctx: GateCtx): GateResult {
+  const state: GateState = getApiBusinessOpen(ctx.db) ? "on" : "off";
+  const n = (
+    ctx.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM billing_products WHERE kind = 'api' AND api_plan = 'business' AND active = 1",
+      )
+      .get() as { n: number }
+  ).n;
+  const reading = { activeProducts: n };
+  return {
+    verdict: "ready",
+    state,
+    text:
+      n > 0
+        ? `上架的 Business 商品 ${n} 个；条款页还是草稿`
+        : "还没有上架的 Business 商品；条款页还是草稿",
+    reading,
+  };
+}
+
+function readApiFreeKeys(ctx: GateCtx): GateResult {
+  const state: GateState = getApiFreeKeysOpen(ctx.db) ? "on" : "off";
+  const n = (
+    ctx.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM api_keys WHERE api_plan = 'free' AND revoked_at IS NULL",
+      )
+      .get() as { n: number }
+  ).n;
+  const reading = { freeKeys: n };
+  return {
+    verdict: "ready",
+    state,
+    text: `已领的免费 key ${n} 把`,
+    reading,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 要人看的几项
 
@@ -727,6 +767,27 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: true,
     read: readIndexFresh,
+  },
+  {
+    id: "api_business_open",
+    kind: "switch",
+    label: "API Business 套餐开卖",
+    changes: "API 介绍页上 Business 套餐出现购买按钮（关着时写「联系我们」）",
+    basis: "站点所有者确认商用条款（/developers/terms 现在是草稿）",
+    where: { tab: "billing", sub: null, label: "会员账单 → API 套餐" },
+    manual: true,
+    read: readApiBusiness,
+  },
+  {
+    id: "api_free_keys_open",
+    kind: "switch",
+    label: "免费 API key",
+    changes:
+      "API 介绍页出现「领免费 key」，登录用户一人能领一把 Free 套餐的 key",
+    basis: "运营者决定：免费 key 的总限速和延迟档扛得住",
+    where: { tab: "billing", sub: null, label: "会员账单 → API 套餐" },
+    manual: true,
+    read: readApiFreeKeys,
   },
   {
     id: "hedge_tag",
