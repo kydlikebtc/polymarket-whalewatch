@@ -720,6 +720,16 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     what: "用户的「持仓者发言」提醒设置（T37）",
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
+  {
+    table: "user_wallet_groups",
+    what: "用户自建的钱包分组（T40）",
+    why: "每人最多 5 组，账户删掉时一起删，不随时间增长",
+  },
+  {
+    table: "user_wallet_group_members",
+    what: "钱包分组里的钱包（T40）",
+    why: "每组最多 50 个，分组删掉时一起删，不随时间增长",
+  },
 ];
 
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */

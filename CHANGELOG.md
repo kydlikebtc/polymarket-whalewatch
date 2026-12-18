@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Wallet groups (钱包关注夹, Y17)
+
+Signed-in users can build up to 5 wallet groups of up to 50 wallets each on /me (monitoring tab): create, rename, add
+(paste several addresses at once), remove, delete. Each group has a view read from local tables only: combined holdings
+from the position snapshot (which only covers smart-money pool wallets; others read 「没拍到」 and stay out of the totals),
+markets where two or more of the group's wallets hold the same side, and the last 7 days of big trades (large / smart
+alerts, one per fill). Monitoring rules gain an optional `walletGroupId`: any wallet in the group triggers the rule. Rules
+hold the field in their stored definition; on rollback older code drops it and the rule works as if it had no group
+(wider), which is tested. A group a rule points at cannot be deleted until the rule changes. Public sharing is a per-group
+switch, off by default: turning it on issues a fresh random token for a read-only page `/groups/<token>` (noindex, not in
+the sitemap or nav, owner and group id not exposed); turning it off kills the link. Tables `user_wallet_groups`,
+`user_wallet_group_members` (permanent, capped). APIs `/api/me/groups`, `/api/groups/{token}`.
+
 ### 2026-12-18 — Scores × big trades (比分 × 大单, Y14)
 
 Sports markets get a score timeline at the bottom of the market card's replay section: the recorded score changes and the

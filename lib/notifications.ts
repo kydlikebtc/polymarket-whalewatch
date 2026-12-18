@@ -78,8 +78,12 @@ export const WatchRuleInput = z.object({
   // 浏览器推送(下一轮脑暴 W14,lib/webPush.ts):推到用户开过推送的每台浏览器。不放进 channels:回退到之前的代码时
   // 解析会把这一项丢掉,规则照常按 channels 工作(渠道的枚举里多一个值,旧代码读这条规则就会整条报错)。
   webPush: z.boolean().default(false),
+  // 钱包分组(Y17 T40,lib/walletGroups.ts):组里任何一个钱包命中才算(和「钱包地址」一项同时生效)。老规则没有这一项,
+  // 按不限读;回退到之前的代码,解析时这一项被丢掉,规则照常工作(按没有分组处理,变宽)。
+  walletGroupId: z.number().int().positive().nullable().default(null),
 });
-export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number };
+/** groupWallets:读规则时顺手读出来的分组成员(小写),只在内存里,不存进 definition。 */
+export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number; groupWallets?: string[] };
 export type NotificationChannel = WatchRule["channels"][number];
 export interface Notice { id: number; eventKey: string; kind: string; title: string; content: string; url: string | null; emittedAt: number; availableAt: number; readAt: number | null }
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -123,7 +127,16 @@ function readRule(row: { id: number; owner_user_id: number; definition: string; 
   return { ...WatchRuleInput.parse(JSON.parse(row.definition)), id: row.id, active: !!row.active, ownerUserId: row.owner_user_id, createdAt: row.created_at, startsAt: row.starts_at };
 }
 export function listWatchRules(db: DB, userId: number): WatchRule[] {
-  return (db.prepare("SELECT * FROM watch_rules WHERE owner_user_id=? ORDER BY id").all(userId) as Parameters<typeof readRule>[0][]).map(readRule);
+  const rules = (db.prepare("SELECT * FROM watch_rules WHERE owner_user_id=? ORDER BY id").all(userId) as Parameters<typeof readRule>[0][]).map(readRule);
+  // 指向钱包分组的规则(T40):把这个人自己那一组的成员读出来挂上;分组不在了是空的(什么都匹配不上)。
+  for (const r of rules) if (r.walletGroupId != null) r.groupWallets = groupWalletsOf(db, userId, r.walletGroupId);
+  return rules;
+}
+/** 直接读表,不引 lib/walletGroups(那边引这个文件)。表不在(旧库)当空。 */
+function groupWalletsOf(db: DB, userId: number, groupId: number): string[] {
+  try {
+    return (db.prepare("SELECT m.wallet FROM user_wallet_group_members m JOIN user_wallet_groups g ON g.id=m.group_id WHERE g.id=? AND g.user_id=?").all(groupId, userId) as { wallet: string }[]).map(r => r.wallet.toLowerCase());
+  } catch { return []; }
 }
 export function saveWatchRule(db: DB, userId: number, input: unknown, nowSec = nowSeconds()): WatchRule {
   const value = WatchRuleInput.parse(input);
@@ -135,6 +148,11 @@ export function saveWatchRule(db: DB, userId: number, input: unknown, nowSec = n
   if (!user || user.status !== "active") throw new Error("账户不可用");
   const limits = notificationLimits(db, userId, nowSec);
   if (value.active && value.channels.some(c => c !== "inbox") && !limits.privateChannels) throw new Error("个人外部推送需要有效会员");
+  if (value.walletGroupId != null) {
+    let owned = false;
+    try { owned = !!db.prepare("SELECT 1 FROM user_wallet_groups WHERE id=? AND user_id=?").get(value.walletGroupId, userId); } catch { owned = false; }
+    if (!owned) throw new Error("钱包分组不存在");
+  }
   if (value.active && value.channels.includes("telegram") && !user.tgChatId) throw new Error("请先绑定 Telegram");
   if (value.active && value.channels.includes("discord") && !getDiscordIdentity(db, userId)) throw new Error("请先绑定 Discord");
   if (value.active && value.webPush) {
@@ -175,6 +193,8 @@ export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
     if (event.conditionId?.toLowerCase() !== want && !event.conditionIds?.some(c => c.toLowerCase() === want)) return false;
   }
   if (rule.wallet && !event.wallets.some(w => w.toLowerCase() === rule.wallet!.toLowerCase())) return false;
+  // 钱包分组(T40):组里任何一个钱包在这条事件里才算;成员没读到(分组删了、空组)什么都不匹配。
+  if (rule.walletGroupId != null && !(rule.groupWallets ?? []).some(g => event.wallets.some(w => w.toLowerCase() === g))) return false;
   if (rule.strategyIds.length && (event.strategyId == null || !rule.strategyIds.includes(event.strategyId))) return false;
   return true;
 }

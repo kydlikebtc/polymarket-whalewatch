@@ -22,6 +22,7 @@ import { initializeLadderSchema } from "./ladderSchema";
 import { initializeNewMarketsSchema } from "./newMarketsSchema";
 import { initializeHolderCommentsSchema } from "./holderCommentsSchema";
 import { initializeSportsScoresSchema } from "./sportsScoresSchema";
+import { initializeWalletGroupsSchema } from "./walletGroupsSchema";
 import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
@@ -1453,6 +1454,8 @@ export function openDb(path = "data.sqlite") {
   initializeHolderCommentsSchema(db);
   // 比分流录制(Y14 / T38,lib/sportsScores.ts):只在比分或状态变了时写一行,30 天。
   initializeSportsScoresSchema(db);
+  // 钱包关注夹(Y17 / T40,lib/walletGroups.ts):用户自建的钱包分组,每人 5 组、每组 50 个钱包。
+  initializeWalletGroupsSchema(db);
   // 指数(Y27 / T16,lib/indices.ts):四个指数每天定稿一行,永久保留。
   initializeIndicesSchema(db);
   // 事件复盘(Y28 / T18,lib/eventRecap.ts):大事件结算满 24 小时后定稿一页,永久保留。
