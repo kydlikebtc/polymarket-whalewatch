@@ -7,7 +7,7 @@
 | `api-access.md`、`signals-api.md` | 对外接口文档（2 份）                    | 订阅方 / 接口维护者        | 不允许过时，与实现同步校准       |
 | `membership-services.md`、`discord-setup.md` | 会员使用说明与 Discord 部署 | 运营者 / 维护者 | 与实现同步 |
 | `README.md`（本文件）             | docs 目录索引                           | 找文档的人                 | 新增文档时需同步                 |
-| `docs/plans/`                     | 设计文档与实现计划（70 份，按日期命名） | 想理解「为什么这么做」的人 | **刻意不更新**，是提案当时的快照 |
+| `docs/plans/`                     | 设计文档与实现计划（71 份，按日期命名） | 想理解「为什么这么做」的人 | **刻意不更新**，是提案当时的快照 |
 | `docs/*.png`、`docs/design/`      | 界面截图与高保真原型                    | README 配图 / 设计参考     | 会过时，各条目下已注明拍摄日期   |
 
 `docs/plans/` 是**历史档案**，不是使用手册。每份文档记录的是「那一天决定这么做、以及为什么」，包括被否决的方案与踩过的坑。实现落地后代码会继续演进，文档不回填——想知道现在代码长什么样，读代码；想知道当初为什么选这条路，读这里。
@@ -51,10 +51,11 @@
 
 ## 设计文档索引
 
-`docs/plans/` 共 **70 份**，按日期倒序。同一主题的 design + implementation 相邻。
+`docs/plans/` 共 **71 份**，按日期倒序。同一主题的 design + implementation 相邻。
 
 | 日期       | 主题                                                                                     | 类型           | 一句话                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------- | ---------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-17 | [Y1–Y32 · 阶段 2 细化](plans/2026-12-17-y-series-phase2.md) | implementation | 阶段 1 收尾后对阶段 2（指数、复盘页、英文化）的细化：两个资金流指数只能从 11-10 回填（不是 400 天），品类口径从 4 档按市场汇总，结算清零额晚到 08:10 定稿，四个指数的精确口径和不写行的条件，复盘页的门槛只用成交额。 |
 | 2026-12-17 | [Y1–Y32 · 迭代计划](plans/2026-12-17-y-series-plan.md) | implementation | 两轮脑暴的 Y1–Y32 排成 45 个任务（T0–T44），一个任务一个 PR，分六期：收口、下单价值、参考价值、ToB、永续页面、其余；四处关口（永续采集 P1、条款、永续巨鲸误报率 P2、AI 预览）只挡开关不挡开发；末尾列出需要运营者配合的事。 |
 | 2026-12-17 | [Y1–Y32 · 开发文档](plans/2026-12-17-y-series-specs.md) | implementation | 六期每个任务的目标、改动位置、数据表、规则、默认值和验收。阶段 0、1 写到可以直接实施（闸门每日读数、开关总览、链上成交核对、外链统一出口、永续采集、跟单结论、交易前一屏、结算风险分、机会榜、我的持仓体检）；阶段 2 到 5 写到接口、表和口径一层，每期开工前另出细化稿。 |
 | 2026-12-07 | [拆单聚合 · 建仓层并进拆单累计规格](plans/2026-12-07-split-order-build-accum.md) | implementation | P25 留下的一项：合单引擎配置加 `buildAccum`（默认关），管理页打开前确认框原样引用拆单累计评估的结论。打开后拆单累计每一轮也看刚有买入的跨小时、跨天建仓（至少 2 张合单、长过 6 小时、没有单笔 ≥ $10k、还在加），留存成本过档就按拆单累计记一条、推一条，标「跨天建仓」；过档去重和窗口里的共用。`accum_alerts` 加 `source` 列，评估和建仓层对照只读窗口里的那一种。关着时记录、推送和页面接口逐字节不变。 |
@@ -126,7 +127,7 @@
 | 2026-06-23 | [项目奠基：大额成交 & 聪明钱监控](plans/2026-06-23-polymarket-monitor-design.md)         | design         | 两个核心目标（大额**成交**实时推送 + 聪明钱监控）；文中所有上游接口均经实测打通（HTTP 200 + 真实数据）后才写入。                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 2026-06-23 | [项目奠基：大额成交 & 聪明钱监控](plans/2026-06-23-polymarket-monitor-implementation.md) | implementation | 分阶段 TDD：单个 Next.js 工程，`lib/` 共享代码 + `worker/` 常驻轮询 + `app/` 只读看板，worker 与看板通过本地 SQLite 解耦；无需任何 Polymarket 鉴权。                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-> 计数说明：`docs/plans/` 下 70 份 markdown = 39 份 `-design.md` + 9 份 `-implementation.md` + 22 份无后缀（其中 `2026-07-10-polymarket-monitor-strategic-roadmap` 是战略总纲、`2026-08-27-iteration-brainstorm-round2`、`2026-08-28-iteration-brainstorm-round3` 与 `2026-09-07-iteration-brainstorm-round4` 是脑暴快照；`follow-strategy-tiers` / `follow-page-card-redesign` / `reverse-control` / `x-broadcast-bot` / `x-post-copy-density` / `market-card-api` / `walkforward-rederivation` 正文自述为 Implementation Plan，上表按实际类型标注）。连同两份 API 文档、会员使用说明、Discord 部署说明与本索引，`docs/` 全目录共 75 份 markdown。
+> 计数说明：`docs/plans/` 下 71 份 markdown = 39 份 `-design.md` + 9 份 `-implementation.md` + 23 份无后缀（其中 `2026-07-10-polymarket-monitor-strategic-roadmap` 是战略总纲、`2026-08-27-iteration-brainstorm-round2`、`2026-08-28-iteration-brainstorm-round3` 与 `2026-09-07-iteration-brainstorm-round4` 是脑暴快照；`follow-strategy-tiers` / `follow-page-card-redesign` / `reverse-control` / `x-broadcast-bot` / `x-post-copy-density` / `market-card-api` / `walkforward-rederivation` 正文自述为 Implementation Plan，上表按实际类型标注）。连同两份 API 文档、会员使用说明、Discord 部署说明与本索引，`docs/` 全目录共 76 份 markdown。
 
 ---
 

@@ -482,6 +482,14 @@ export const DICT_GUIDE: Record<string, string> = {
     "Total value is Polymarket's /v2/value basis: single-market positions at the current price + unfinished combos at cost, PUSD cash not included. The combos block has only what the radar collected (fills of $1,000 or more), not all of the wallet's combos. Both are display only, not part of the score.",
   "出手记录的盈亏不减手续费。合单命中率是已结算的买入合单里命中的比例，一张合单一个样本，不到 10 张写样本不足；它和告警战绩并排看，不进战绩，也不改评分。加码按加码提醒的规则计次，小额的加单只算进出手次数。合单引擎没记过的大额成交（引擎上线之前、关着或出错的时段）在本站告警上现切，只看得到过门槛的成交，金额前带「≥」，没有加码、撤退的记录；区块顶上写着完整记录从哪天起。":
     "Entry P&L is before fees. The order hit rate is the share of settled buy orders that won, one sample per order, and reads small sample under 10 orders; it sits beside the alert record, is not part of it and does not change the score. Adds are counted by the add-alert rule, so small top-ups count as entries but not as adds. Large fills the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from this site's alerts: only fills above the threshold are visible, amounts carry a ≥, and there is no record of adds or retreats; the top of the block says from which day the records are complete.",
+  "提醒延迟（页面最下面）：最近 7 天从成交到提醒发出的中位数和 90 分位，大额、聪明钱、合单三类分开；Discord 里有意延后的频道单独一行。":
+    "Alert latency (bottom of the page): median and 90th percentile time from trade to alert sent over the last 7 days, split into large, smart money and orders; Discord channels that are deliberately delayed get their own line.",
+  "提醒延迟从上游给的成交时刻算起（只精确到秒），到本站发出那一刻为止，不含 Telegram、Discord 把消息送到你手机的时间；延后频道是故意晚发的，别拿它和实时出口比。":
+    "Alert latency runs from the trade time the upstream gives (to the second) to the moment we send; it does not include the time Telegram or Discord takes to reach your phone. Delayed channels are late on purpose, so don't compare them with the real-time outlets.",
+  "看自己的钱包：登录后在「我的 → 我的持仓」最多加 3 个地址，每个未结算的持仓旁边列出聪明钱押哪边、你这边的聪明钱 24 小时变化、7 天大单净流向和离结束多久；10 分钟内重开读的是同一份。":
+    "Check your own wallet: signed in, add up to 3 addresses under Me → My positions. Each open position shows which side smart money is on, the 24-hour change in smart money on your side, the 7-day net large-trade flow and how long until it ends; reopening within 10 minutes shows the same reading.",
+  "「我的持仓」只读公开数据，不要求签名、不验证地址是不是你的，也不能下单；旁边的读数不是买卖建议。「聪明钱减仓提醒」（你这边的聪明钱 24 小时少了设定的比例才提醒）还没开放。":
+    "My positions reads public data only: no signature, no check that the address is yours, and it cannot place orders; the readings beside each position are not trading advice. The smart-money exit alert (fires when smart money on your side drops by the set share within 24 hours) is not open yet.",
   "降级横幅出现时你看的是本地缓存快照，不是实时数据——横幅消失前别当最新读。":
     "When the degradation banner shows, you are looking at a local cached snapshot, not live data — don't read it as current until the banner clears.",
 
