@@ -8024,3 +8024,17 @@ button.heat__group-head:focus-visible {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+/* 永续大户开平仓流（/perps/flow，T30）：按动作汇总表、筛选行在事件表上面、翻页按钮。 */
+.pf-flow-sum {
+  margin-bottom: var(--s-5);
+}
+.pw-events .pw-filters {
+  padding: var(--s-3) var(--s-4);
+}
+.pf-flow-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+}

@@ -1360,6 +1360,23 @@ export const DICT_DOCS: Record<string, string> = {
     "The share under the P&L is of notional, not a return on margin.",
   "Polymarket 永续上谁的仓位最大？最近谁在开仓、平仓或反手？":
     "Who holds the biggest perpetual positions on Polymarket? Who opened, closed or flipped lately?",
+  // -------- 永续大户开平仓流(/perps/flow,2026-12-17,Y8 T30)。页面上的字在 perps 分片。
+  "永续合约大户每一次开仓、加仓、减仓、平仓、反手，按时间排，可以按品种、方向、动作、金额、地址筛。":
+    "Every open, add, trim, close and flip by large perpetuals accounts, in time order, filterable by instrument, side, move, size and account.",
+  "按动作：五种动作各几条、多头空头各多少名义价值。":
+    "By move: how many of each of the five moves and how much long and short notional.",
+  "开平仓：新的在前，每页 100 条，24 小时或 7 天。":
+    "The moves: newest first, 100 a page, over 24 hours or 7 days.",
+  "先挑时间窗和最低金额，再缩到一个品种或一种动作。":
+    "Pick a window and a minimum size first, then narrow to one instrument or one move.",
+  "点地址只看这个地址最近的动作；想收通知就去个人页打开「永续大户动作提醒」。":
+    "Click an account for only its recent moves; to get notified, switch on the perps whale-move alert on your account page.",
+  "推送默认关：平仓误报核对过关（近 7 天 200 个样本、误报率低于 2%）以后才建议打开。":
+    "Alerts start switched off and are only recommended once the check on closes passes (200 samples over 7 days, fewer than 2% false alarms).",
+  "事件和「永续大户仓位」页同一份，规则一样。":
+    "The events are the same as on the whale positions page, under the same rules.",
+  "永续大户刚刚在开仓还是平仓？能不能在他们动手时通知我？":
+    "Are big perpetuals accounts opening or closing right now? Can I be told when they move?",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后定稿的一页：谁赚了、谁亏了、聪明钱站对了没有、本站当时报过什么。":
     "A page frozen after each big event settles: who won, who lost, whether smart money was right, and what this site flagged at the time.",

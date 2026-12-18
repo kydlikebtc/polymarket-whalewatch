@@ -17,6 +17,7 @@ import { initializeChainFillsSchema } from "./chainFills";
 import { initializeAlertLatencySchema } from "./alertLatency";
 import { initializePerpsSchema } from "./perps/store";
 import { initializePerpsFundingSchema } from "./perps/fundingSchema";
+import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
 import { initializeOnboardingSchema } from "./onboarding";
@@ -1439,6 +1440,7 @@ export function openDb(path = "data.sqlite") {
   initializeMyPositionsSchema(db);
   // 永续资金费率提醒(Y7 / T28,lib/perps/funding.ts):一人一条,账户删掉时触发器一起删。
   initializePerpsFundingSchema(db);
+  initializePerpsWhaleSchema(db);
   // 指数(Y27 / T16,lib/indices.ts):四个指数每天定稿一行,永久保留。
   initializeIndicesSchema(db);
   // 事件复盘(Y28 / T18,lib/eventRecap.ts):大事件结算满 24 小时后定稿一页,永久保留。

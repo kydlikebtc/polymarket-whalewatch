@@ -46,6 +46,7 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/perps/funding", priority: 0.5 },
   // 永续大户仓位(Y8):最近一轮大户仓位和 24 小时开平仓。
   { path: "/perps/whales", priority: 0.5 },
+  { path: "/perps/flow", priority: 0.5 },
   // 跨平台价差(Coinglass 方向第五期 G18):同一件事在 Polymarket 和 Kalshi 上的价。
   { path: "/compare", priority: 0.6 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。

@@ -4,6 +4,7 @@ import {
   PERPS_1H_KEEP_DAYS,
   PERPS_1M_KEEP_DAYS,
   PERPS_EVENTS_KEEP_DAYS,
+  PERPS_FALSE_CHECKS_KEEP_DAYS,
 } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
 import { API_USAGE_KEEP_DAYS } from "./apiUsage";
@@ -305,6 +306,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: PERPS_EVENTS_KEEP_DAYS,
     archive: false,
     what: "永续大户相邻两轮比出来的开仓、加仓、减仓、平仓、反手（T29）",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_false_checks",
+    column: "sampled_at",
+    unit: "sec",
+    keepDays: PERPS_FALSE_CHECKS_KEEP_DAYS,
+    archive: false,
+    what: "关口 P2 抽中的永续平仓事件和 10 分钟后重读账户的结果（T30），读数只看 7 天",
     prunedBy: "永续采集（每小时清一次）",
   },
   {
@@ -634,6 +644,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
   {
     table: "perps_funding_rules",
     what: "用户的永续「资金费率提醒」设置",
+    why: "一人一条，账户删掉时一起删，不随时间增长",
+  },
+  {
+    table: "perps_whale_rules",
+    what: "用户的永续「大户动作提醒」设置",
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
 ];

@@ -19,7 +19,7 @@ type Overview = {
   services:{command:string;label:string;path:string;detail:string}[];
   roleSync:{discordUserId:string;desiredTier:string;status:string;lastError:string|null}[];
 };
-const LABELS:Record<string,string>={large:"大额成交",consensus:"聪明钱共识",cohort:"同批新钱包",discovery:"聪明钱发现",strategy_entry:"策略进场",strategy_settle:"策略结算",pulse:"市场日榜",scorecard:"每日战报",weekly:"周报",moves:"聪明钱动向",overview:"全站总览"};
+const LABELS:Record<string,string>={large:"大额成交",consensus:"聪明钱共识",cohort:"同批新钱包",discovery:"聪明钱发现",strategy_entry:"策略进场",strategy_settle:"策略结算",pulse:"市场日榜",scorecard:"每日战报",weekly:"周报",moves:"聪明钱动向",overview:"全站总览",perps_whale:"永续大户动作"};
 const AUDIENCES:Record<Audience,string>={public:"公开 / 延迟",member:"会员",dev:"开发者"};
 const STATUSES:Record<string,string>={pending:"等待投递",sending:"发送中",sent:"已发送",failed:"发送失败",uncertain:"结果待核对",cancelled:"已取消"};
 const emptyRoute=():Draft=>({targetId:0,kind:"large",delaySec:0,minUsd:null,minWallets:null,categories:[],strategyIds:[],enabled:true});

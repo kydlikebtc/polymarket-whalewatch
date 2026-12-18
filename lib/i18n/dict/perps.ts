@@ -213,6 +213,36 @@ export const DICT_PERPS: Record<string, string> = {
     "This site started finding opens and closes at {time}.",
   "要读满两轮大户仓位才有第一批事件。":
     "The first events need two full rounds of positions.",
+  // ---- 永续大户开平仓流（app/perps/flow/page.tsx，Y8 / T30）
+  永续大户开平仓流: "Perps whale flow",
+  "开平仓是拿相邻两轮大户仓位（每 5 分钟一轮，每个品种上游只给前 1,000 仓）比出来的：之前没有现在有是开仓，同一方向多了或少了 10% 以上是加仓或减仓，之前有现在没有是平仓，方向变了是反手。":
+    "Moves come from comparing two consecutive rounds of top positions (a round every 5 minutes, the top 1,000 per instrument from upstream): absent before and present now is an open, 10% more or less on the same side is an add or a trim, present before and absent now is a close, and a change of side is a flip.",
+  "某个品种在这一轮或上一轮没读全，这个品种这一轮不出事件；榜没读全时开仓、平仓只认名义价值 ≥ $50,000 且 ≥ 第 1,000 名两倍的仓位。":
+    "An instrument not read in full in this round or the last gets no events this round; while a list is cut off, only positions of $50,000 or more and at least twice the 1,000th count as opens and closes.",
+  "平仓靠不靠得住，本站在核对：每小时抽最多 20 个平仓，10 分钟后重读那个账户，看同一品种是不是还持有。推送要等核对过关才建议打开。":
+    "This site checks whether closes hold up: up to 20 closes an hour are sampled and the account is read again 10 minutes later to see whether it still holds the instrument. Alerts are only recommended once that check passes.",
+  "只陈述动作，不推断意图。不进战绩，永续数据也不进数据接口和 CSV 导出。":
+    "It states moves and does not guess intent. Nothing here feeds the record, and perpetuals data is not in the data API or CSV exports.",
+  "永续合约大户每一次开仓、加仓、减仓、平仓、反手，按时间排；可以只看一个品种、一个方向、一种动作、一个地址。":
+    "Every open, add, trim, close and flip by large perpetuals accounts, in time order; narrow it to one instrument, one side, one move or one account.",
+  "最近 24 小时": "Last 24 hours",
+  "开仓 + 加仓": "Opened + added",
+  名义价值合计: "total notional",
+  "减仓 + 平仓": "Trimmed + closed",
+  大户动作推送: "Whale alerts",
+  开着: "On",
+  关着: "Off",
+  在个人页设提醒: "Set an alert on your account page",
+  按动作: "By move",
+  "跟着下面的品种、方向、金额、地址和时间窗筛选，不跟动作。":
+    "Follows the instrument, side, size, account and window filters below, not the move.",
+  开平仓: "Opens and closes",
+  "数量是净合约数，多头记正、空头记负；价格是认出事件那一轮的标记价。点地址只看这个地址。":
+    "Sizes are net contracts, long positive and short negative; the price is the mark in the round the move was found. Click an account to see only that account.",
+  任意金额: "Any size",
+  "这段时间没有符合筛选的开平仓。":
+    "No opens or closes match the filters in this window.",
+  "第 {n} / {total} 页": "Page {n} of {total}",
   "最近 24 小时没有符合筛选的开平仓。":
     "No opens or closes matching the filters in the last 24 hours.",
   数量变化: "Size change",

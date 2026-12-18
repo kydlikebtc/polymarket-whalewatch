@@ -261,6 +261,9 @@ function currentRecipient(db: DB, userId: number, channel: DeliveryChannel, even
   } else if ((event.kind as string) === "perps_funding") {
     // 永续资金费率提醒(Y7 T28,lib/perps/funding.ts):规则在 perps_funding_rules,同样不在 watch_rules。
     if (!ownRuleAllows(db, "perps_funding_rules", userId, channel)) return null;
+  } else if ((event.kind as string) === "perps_whale") {
+    // 永续大户动作(Y8 T30,lib/perps/whaleAlerts.ts):规则在 perps_whale_rules;站点开关关掉后已排队的也不发。
+    if (!perpsWhaleSwitchOn(db) || !ownRuleAllows(db, "perps_whale_rules", userId, channel)) return null;
   } else if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>(channel === "webpush" ? r.webPush : r.channels.includes(channel))&&matchWatchRule(r,event))) return null;
   if (channel === "webpush") return countPushDevices(db, userId) > 0 ? String(userId) : null;
   return channel === "telegram" ? user.tgChatId : getDiscordIdentity(db,userId)?.providerUserId ?? null;
@@ -270,7 +273,11 @@ function positionExitAllows(db: DB, userId: number, channel: DeliveryChannel): b
   return ownRuleAllows(db, "position_exit_rules", userId, channel);
 }
 /** 一人一条、不在 watch_rules 里的规则表(聪明钱减仓、永续资金费率):开着、选了这个渠道才发。 */
-function ownRuleAllows(db: DB, table: "position_exit_rules" | "perps_funding_rules", userId: number, channel: DeliveryChannel): boolean {
+/** 直接读 config,不引 lib/perps(那边引这个文件)。 */
+function perpsWhaleSwitchOn(db: DB): boolean {
+  try { return (db.prepare("SELECT value FROM config WHERE key='perps_whale_alerts'").get() as { value: string } | undefined)?.value === "1"; } catch { return false; }
+}
+function ownRuleAllows(db: DB, table: "position_exit_rules" | "perps_funding_rules" | "perps_whale_rules", userId: number, channel: DeliveryChannel): boolean {
   try {
     const r = db.prepare(`SELECT channels, active FROM ${table} WHERE user_id=?`).get(userId) as { channels: string; active: number } | undefined;
     if (!r || r.active !== 1) return false;

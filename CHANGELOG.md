@@ -38,6 +38,24 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Perpetuals whale flow and whale-move alerts (永续大户开平仓流, Y8)
+
+New page `/perps/flow` (nav 资金 → 永续大户开平仓流): every perpetuals position event, newest first, 100 a page over
+24 hours or 7 days, filterable by instrument, side, move, minimum notional (any, ≥$250K, ≥$1M) and account, with
+totals by move and the notional opened plus added against trimmed plus closed. Page API `/api/perps/flow` (60 s per
+filter, zero upstream). Whale-move alerts go three ways, all behind site switch `perps_whale_alerts` (off by
+default; turning it on records the moment, and nothing older is ever sent; turning it off stops queued items too):
+a personal rule on /me 监控规则 (its own one-per-user table `perps_whale_rules`, kept out of `watch_rules` so older
+code still parses every rule; paid tier; minimum notional, instruments, sides and moves; at most 10 per round), the
+Telegram kind `perps_whale` (default unticked) and the Discord route kind `perps_whale`; channels get the 10 largest
+events of at least $250,000 a round. A Discord route of a kind the code does not know is skipped, not an error, so
+rolling back is safe. Gate P2 (`lib/perps/falseCheck.ts`, `perps_false_checks`, 30 days): up to 2 closes a round
+and 20 an hour are sampled; 10 minutes after each, `info/portfolio?address=` is read (one budget of 30 a minute,
+shared with the wallet page to come; the check takes at most 20); still holding the same instrument on the same side
+is a false alarm; failed reads and samples given up an hour past due stay out of the denominator. The new
+/manage card shows 7-day samples and the false-alarm rate, and the daily gate report reads ready at 200 samples
+under 2%. The portfolio endpoint is written from the official docs and not yet seen from this container.
+
 ### 2026-12-17 — Perpetuals whale positions and position events (永续大户仓位, Y8)
 
 New page `/perps/whales` (nav 资金 → 永续大户仓位): the latest round of largest perpetual positions across every

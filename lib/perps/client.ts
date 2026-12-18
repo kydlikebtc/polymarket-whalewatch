@@ -539,3 +539,68 @@ export async function fetchPerpsLeaderboard(
   const url = perpsApiUrl("leaderboard", { window, sort_by: sortBy });
   return parseList(await getPerpsJson(url, deps.fetcher), parseLeaderRow);
 }
+
+// ---------------------------------------------------------------- 账户持仓（T30 / T32）
+//
+// info/portfolio?address=（权重 5，按 docs.polymarket.com 的说明写，容器里没实测）：
+// { equity, timestamp（毫秒）, positions: [{ instrument_id, symbol, size（带符号：多正空负）, entry_price,
+//   unrealized_pnl, return_on_equity }] }。没有杠杆和清算价。
+
+export interface PerpsPortfolioPosition {
+  instrumentId: number | null;
+  symbol: string | null;
+  /** 带符号：多头正、空头负。 */
+  size: number | null;
+  entryPrice: number | null;
+  unrealizedPnl: number | null;
+  returnOnEquity: number | null;
+}
+
+export interface PerpsPortfolio {
+  equity: number | null;
+  /** 上游时间戳（秒）。 */
+  atSec: number | null;
+  positions: PerpsPortfolioPosition[];
+}
+
+export function parsePortfolio(body: unknown): PerpsPortfolio {
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw new Error("perps portfolio: not an object");
+  const outer = body as PerpsRow;
+  // 外面再包一层 data 的也认。
+  const b =
+    outer.positions === undefined &&
+    outer.data &&
+    typeof outer.data === "object" &&
+    !Array.isArray(outer.data)
+      ? (outer.data as PerpsRow)
+      : outer;
+  const raw = Array.isArray(b.positions) ? b.positions : [];
+  const positions: PerpsPortfolioPosition[] = [];
+  for (const r of raw) {
+    if (typeof r !== "object" || r === null) continue;
+    const p = r as PerpsRow;
+    const id = num(p.instrument_id ?? p.instrumentId);
+    positions.push({
+      instrumentId: id == null ? null : Math.trunc(id),
+      symbol: typeof p.symbol === "string" ? p.symbol : null,
+      size: num(p.size),
+      entryPrice: num(p.entry_price ?? p.entryPrice),
+      unrealizedPnl: num(p.unrealized_pnl ?? p.unrealizedPnl),
+      returnOnEquity: num(p.return_on_equity ?? p.returnOnEquity),
+    });
+  }
+  return {
+    equity: num(b.equity),
+    atSec: epochSec(b.timestamp),
+    positions,
+  };
+}
+
+export async function fetchPerpsPortfolio(
+  address: string,
+  deps: PerpsDeps = {},
+): Promise<PerpsPortfolio> {
+  const url = perpsApiUrl("portfolio", { address });
+  return parsePortfolio(await getPerpsJson(url, deps.fetcher));
+}

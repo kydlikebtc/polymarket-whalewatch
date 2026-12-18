@@ -13,6 +13,7 @@ import { readGamePhases } from "./gamePhaseRead";
 import { inRanges, readPushAlertIds } from "./orders/config";
 import { listDelayedOrderCards, listLiveOrderEvents, orderDelayedSince } from "./orders/discord";
 import { pushableSql } from "./shadowStrategy";
+import { perpsWhaleDiscordEvents } from "./perps/whaleChannel";
 export interface DiscordEvent {
     eventKey: string;
     kind: DiscordKind;
@@ -68,7 +69,7 @@ const parse = (v: string): Record<string, unknown> => { try {
 catch {
     return {};
 } };
-const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单", moves: "聪明钱动向", overview: "全站总览" };
+const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单", moves: "聪明钱动向", overview: "全站总览", perps_whale: "永续大户动作" };
 function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKey" | "kind" | "emittedAt">, eventSlug?: string | null, render?: (ctx: DiscordMessageContext) => string, disclaimer = SIGNAL_DISCLAIMER): DiscordEvent {
     const category = data.category ?? (eventSlug ? (db.prepare("SELECT category FROM event_category WHERE event_slug=?").get(eventSlug) as {
         category: string | null;
@@ -200,6 +201,9 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
     // cursor cannot lose a late daily aggregation; each consumer's durable event key deduplicates it.
     for (const e of discordContentEvents(db, since, nowSec))
         out.set(e.eventKey, e);
+    // 永续大户动作(Y8 T30):开关 perps_whale_alerts 开着才有。
+    for (const e of perpsWhaleDiscordEvents(db, since, nowSec))
+        add(e);
     return [...out.values()].sort((a, b) => a.emittedAt - b.emittedAt || a.eventKey.localeCompare(b.eventKey));
 }
 /**

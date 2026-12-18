@@ -10,6 +10,7 @@ import { logSwitch, onOff } from "../switchLog";
 import { getDiscordIdentity } from "../userIdentities";
 import { getUser } from "../users";
 import { perpsSlug, readPerpsBoard, type PerpsBoardRow } from "./board";
+import { enqueueOwnNotice } from "./notify";
 import { hourOf } from "./store";
 
 // 永续资金费率看板（Y7，T28，2026-12-17）和「资金费率提醒」规则类型 perps_funding。
@@ -397,46 +398,6 @@ function inCooldown(
   );
 }
 
-function enqueue(
-  db: DB,
-  userId: number,
-  rule: PerpsFundingRule,
-  event: NotificationEvent,
-  nowSec: number,
-): boolean {
-  if (event.emittedAt <= rule.startsAt) return false;
-  const limits = notificationLimits(db, userId, nowSec);
-  return db.transaction(() => {
-    const inserted = db
-      .prepare(
-        "INSERT OR IGNORE INTO user_notifications(owner_user_id,event_key,kind,event_json,emitted_at,available_at,render_due) VALUES(?,?,?,?,?,?,NULL)",
-      )
-      .run(
-        userId,
-        event.eventKey,
-        event.kind,
-        JSON.stringify(event),
-        event.emittedAt,
-        event.emittedAt + limits.delaySec,
-      ).changes;
-    if (!inserted) return false;
-    const n = db
-      .prepare(
-        "SELECT id, available_at FROM user_notifications WHERE owner_user_id=? AND event_key=?",
-      )
-      .get(userId, event.eventKey) as { id: number; available_at: number };
-    if (limits.privateChannels) {
-      for (const c of rule.channels) {
-        if (c === "inbox") continue;
-        db.prepare(
-          "INSERT OR IGNORE INTO notification_jobs(notification_id,channel,due_at) VALUES(?,?,?)",
-        ).run(n.id, c, n.available_at);
-      }
-    }
-    return true;
-  })();
-}
-
 export interface FundingPassResult {
   skipped: "switch_off" | "stale" | null;
   rules: number;
@@ -495,7 +456,15 @@ export function runPerpsFundingPass(db: DB, nowSec: number): FundingPassResult {
         out.cooled++;
         continue;
       }
-      if (enqueue(db, userId, rule, fundingNotice(r, rule.pct, nowSec), nowSec))
+      if (
+        enqueueOwnNotice(
+          db,
+          userId,
+          rule,
+          fundingNotice(r, rule.pct, nowSec),
+          nowSec,
+        )
+      )
         out.notices++;
     }
   }

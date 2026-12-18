@@ -180,7 +180,7 @@ Requirements: **Node 22** (what the Docker image builds and ships on; `package.j
 npm install
 
 npm run dev            # dashboard + embedded engine → http://localhost:3000
-npm run test           # 8084 tests across 702 files, no network, ~2 min
+npm run test           # 8111 tests across 708 files, no network, ~2 min
 npm run typecheck      # tsc --noEmit
 npm run worker         # optional: run the engine as a standalone process instead
 
@@ -271,15 +271,15 @@ lib/            289 modules — upstream clients, alert engine, smart-money scor
                 Telegram/X publishing, ops health
   i18n/         bilingual dictionaries + two test gates (coverage, term conflicts)
 worker/         the engine — self-scheduling loops, embedded in Next or standalone
-app/            Next.js dashboard: 55 pages, 190 route handlers (180 under /api)
+app/            Next.js dashboard: 56 pages, 193 route handlers (183 under /api)
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
 ```
 
-Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8084 tests across 702 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
+Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8111 tests across 708 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (164 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (166 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
@@ -421,6 +421,7 @@ State lives in one SQLite file (164 tables). Most of it is **rebuildable cache**
 - [x] Polymarket links from one place (Y26, `lib/polymarketLinks.ts`): every market and profile link on the site and in Telegram and Discord messages is built by one function; a 「推荐链接」 card on /manage 管线总览 stores referral query parameters from a pasted share link (prediction and perps sets, letters, digits, `_` and `-` only). Nothing set = links exactly as before.
 - [x] Alert latency (Y25, `lib/alertLatency.ts`, `/api/record/latency`): every Telegram and Discord alert that goes out logs its trade time, the moment the engine read it, and the send time (90 days). /record shows the 7-day median and 90th percentile for large, smart-money and order alerts, split into trade→read and read→sent; Discord channels delayed on purpose get their own row. /manage 健康度 splits it by outlet.
 - [x] Perps data collection (`lib/perps/`): the engine reads Polymarket perps public market data into five local tables: every instrument's ticker each minute (mark, index, open interest in USD, long/short counts, funding; minute rows 14 days, hourly bars with open/high/low/close 400 days), the top positions of every instrument every 5 minutes (last two rounds), and the previous UTC day's exchange volume, open interest and fees. Requests are spaced 250 ms apart and back off on a 429. /manage 健康度 → 行情序列 shows the last round. No page and no push yet; config `perps_collect` = 0 stops it.
+- [x] Perps whale flow and whale-move alerts (Y8, `/perps/flow`, `lib/perps/whaleAlerts.ts`, `lib/perps/falseCheck.ts`): every open, add, trim, close and flip found between two positions rounds, filterable by instrument, side, move, size and account. Alerts go three ways, all off by default behind switch `perps_whale_alerts`: a personal rule (own table `perps_whale_rules`, paid tier, minimum notional, instruments, sides, moves, at most 10 per round), Telegram kind `perps_whale` and Discord route kind `perps_whale` (the 10 largest of at least $250k a round). Nothing from before the switch opened is ever sent, and queued items stop when it closes. Gate P2 checks closes: up to 2 a round and 20 an hour are sampled and the account is read again 10 minutes later through `info/portfolio` (shared budget of 30 a minute with the coming wallet page); still holding the same instrument on the same side is a false alarm. The daily gate report says ready at 200 samples over 7 days and under 2%
 - [x] Follow check on alerts (Y21, `lib/followVerdict.ts`): within 10 minutes of each large or smart-money buy alert (and each pushed order root) the engine reads the best ask once and gives 可跟 / 贵了 / 别追 / 不评 from the chase (ask − whale average), the wallet's followable verdict, similar alerts' 90-day return when followed 5 minutes later, and later the settlement risk. The two chase limits are derived once from the last 90 days and frozen as rule v1 (`follow_verdict_v1`). Every call is graded at settlement at the recorded ask (`follow_verdicts`, 400 days); /alerts shows the tag, /manage 信号健康度 the record by verdict. Not in pushes, the record page or the external API.
 - [x] Follow check in pushes (Y21, switch `verdict_push`, default off): when on, Telegram large alerts (the call is made right before sending, at most 1.5 s more), order roots (added on the next edit once the call exists), Discord large cards and personal-rule notices carry one line 「🧭 跟单参考：可跟 · 现价比鲸鱼均价贵 1¢」 (no line for 不评), and personal rules can tick 「只收可跟」. Off = every message byte for byte as before. The switch sits under /manage 下游管线 → 合单引擎; the daily ops self-check reports when it is ready (可跟 group ≥ 30 settled markets, mean return above 别追).
 - [ ] Order-book walls (large resting orders by price level): the one item of the market-data plan left out, because watching order books live needs its own process, and this round kept one machine, one process and one SQLite file
