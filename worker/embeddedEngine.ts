@@ -79,6 +79,7 @@ import {
   runNewMarketAlertPass,
 } from "../lib/newMarketAlerts";
 import { createSportsScoresRunner } from "../lib/sportsScores";
+import { aiExplainAvailable, runAiExplainPass } from "../lib/aiExplain";
 import {
   HC_STEP_SEC,
   holderCommentsLogLine,
@@ -2042,6 +2043,32 @@ export function startAlertEngine(): void {
       setTimeout(holderCommentsLoop, untilNextHcPass());
     };
     setTimeout(holderCommentsLoop, untilNextHcPass(170_000));
+  }
+
+  // --- AI 解读(Y18 / T41,2026-12-18) ------------------------------------------------------
+  // 没有 ANTHROPIC_API_KEY 时整条不出现。有 key 时每 10 分钟一轮(格里第 540 秒),站点开关 ai_explain 开着才调模型:
+  // 先看冻结了还没解读的周报,再看未平仓量前 200 里 1 小时变动 ≥ 15 分的市场(一轮最多 5 个),每次调用前按当天的
+  // 次数(300)和花费上限(config ai_explain_daily_usd,默认 $5)停。结果只在管理页预览(lib/aiExplain.ts)。
+  // **刻意不打心跳**。AI_EXPLAIN=0 关掉。
+  if (process.env.AI_EXPLAIN !== "0" && aiExplainAvailable()) {
+    const AI_STEP_MS = 600_000;
+    const AI_OFFSET_MS = 540_000;
+    const untilNextAiPass = (notBeforeMs = 0) => {
+      const ms = Date.now() % AI_STEP_MS;
+      let wait = ms < AI_OFFSET_MS ? AI_OFFSET_MS - ms : AI_STEP_MS - ms + AI_OFFSET_MS;
+      while (wait < notBeforeMs) wait += AI_STEP_MS;
+      return wait;
+    };
+    const aiExplainLoop = async () => {
+      try {
+        const r = await runAiExplainPass(db, Math.floor(Date.now() / 1000));
+        if (r.ran > 0 || r.stopped) console.log(`[ai-explain] ran ${r.ran}, ok ${r.ok}${r.stopped ? `, stopped by daily ${r.stopped} cap` : ""}`);
+      } catch (e) {
+        console.error("[engine] ai explain pass failed", e instanceof Error ? e.message : "error");
+      }
+      setTimeout(aiExplainLoop, untilNextAiPass());
+    };
+    setTimeout(aiExplainLoop, untilNextAiPass(200_000));
   }
 
   // --- 疑似同一人的链上读数(下一轮脑暴 W18,2026-12-11) ---------------------------------

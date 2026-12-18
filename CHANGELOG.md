@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — AI explainers, admin preview only (AI 解读, Y18)
+
+With `ANTHROPIC_API_KEY` set and the new switch `ai_explain` on (off by default, logged in the switch log), the engine
+writes a short Chinese explainer every 10 minutes for up to 5 big moves (top 200 markets by open interest, price moved at
+least 15 points in an hour, each market at most once per 6 hours) and once per frozen weekly report. The model only gets
+this site's numbers (price, 24 h volume, open interest, the last 2 hours of big trades) plus quoted third-party material
+(clarifications from the last 7 days, holder comments from the last 24 hours) wrapped in `<material>` and marked as not
+instructions. Every number in the output must appear in the facts (rounding, cents/percent and k/M forms allowed);
+anything else is stored as `rejected` and never shown as good. Daily caps: 300 calls and a USD cap (config
+`ai_explain_daily_usd`, default $5); the pass stops before a call whose worst-case cost would cross it. Errors store only
+the HTTP status. Without a key there is no entry point at all: the admin API answers 404 and the /manage card is hidden.
+Output is only previewed on /manage (signal health → 「AI 解读」, labelled 「AI 生成」, plain text); nothing public reads it
+yet. Model from `AI_EXPLAIN_MODEL` (default `claude-opus-5-5`, effort `AI_EXPLAIN_EFFORT`, default low), with the
+server-side refusal fallback on. New dependency `@anthropic-ai/sdk`. Table `ai_explains`, 90 days.
+
 ### 2026-12-18 — Wallet groups (钱包关注夹, Y17)
 
 Signed-in users can build up to 5 wallet groups of up to 50 wallets each on /me (monitoring tab): create, rename, add

@@ -1,3 +1,8 @@
+import {
+  aiExplainAvailable,
+  aiExplainGateText,
+  getAiExplain,
+} from "./aiExplain";
 import { getApiBusinessOpen, getApiFreeKeysOpen } from "./apiPlanStore";
 import type { DB } from "./db";
 import { listDiscordRoutes } from "./discordConfig";
@@ -452,6 +457,17 @@ function readHolderCommentAlerts(ctx: GateCtx): GateResult {
     state,
     text: holderCommentAlertGateText(s),
     reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
+  };
+}
+
+function readAiExplain(ctx: GateCtx): GateResult {
+  const state: GateState = getAiExplain(ctx.db) ? "on" : "off";
+  const available = aiExplainAvailable(ctx.env);
+  return {
+    verdict: available ? "ready" : "na",
+    state,
+    text: aiExplainGateText(ctx.db, ctx.nowSec, ctx.env),
+    reading: { available },
   };
 }
 
@@ -917,6 +933,22 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: true,
     read: readHolderCommentAlerts,
+  },
+  {
+    id: "ai_explain",
+    kind: "switch",
+    label: "AI 解读（管理页预览）",
+    changes:
+      "引擎给大幅异动（未平仓量前 200、1 小时变动不少于 15 分）和每周周报调模型写一段中文解读，只在管理页预览；花钱，每天最多 300 次、花费不过每日上限",
+    basis:
+      "运营者决定：要先有 ANTHROPIC_API_KEY；预览两周、看过核对没过的比例和花费，再决定要不要公开、放哪儿（公开出口另做）",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readAiExplain,
   },
   {
     id: "index_fresh_public",

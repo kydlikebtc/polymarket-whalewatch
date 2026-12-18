@@ -1,5 +1,6 @@
 // Bare specifiers on purpose (same as lib/dbBackup.ts): the webpack dev fallback
 // can't resolve the "node:" scheme in server bundles.
+import { AI_EXPLAIN_KEEP_DAYS } from "./aiExplain";
 import {
   PERPS_1H_KEEP_DAYS,
   PERPS_1M_KEEP_DAYS,
@@ -347,6 +348,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "比分推送里对得上本站事件的比赛（T38）：只在比分或状态变了时一行；官方说明仅供参考、可能延迟",
     prunedBy: "比分连接（每小时清一次）",
+  },
+  {
+    table: "ai_explains",
+    column: "created_at",
+    unit: "sec",
+    keepDays: AI_EXPLAIN_KEEP_DAYS,
+    archive: false,
+    what: "AI 解读每次调用模型的一行（T41）：输入摘要、输出、核对结果、花费；没有 ANTHROPIC_API_KEY 时是空的",
+    prunedBy: "AI 解读那一轮（每 10 分钟）",
   },
   {
     table: "perps_false_checks",
