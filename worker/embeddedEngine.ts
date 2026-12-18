@@ -239,6 +239,10 @@ import {
   readPerpsRun,
 } from "../lib/perps/loop";
 import {
+  PERPS_TRADES_STEP_SEC,
+  perpsTradesLogLine,
+} from "../lib/perps/trades";
+import {
   perpsWhaleLogLine,
   recordWhaleRun,
   runPerpsWhalePass,
@@ -2411,6 +2415,39 @@ export function startAlertEngine(): void {
   setTimeout(perpsFalseCheckLoop, 200_000);
   setTimeout(perpsTickLoop, untilPerpsMinute() + PERPS_TICK_SEC * 1000);
   setTimeout(perpsPositionsLoop, 150_000);
+  // --- 永续成交与爆仓(Z5,lib/perps/trades.ts) ----------------------------------------
+  // 每 2 分钟一轮(对齐到偶数分钟的第 40 秒,不和每分钟第 20 秒的行情挤在一起):成交额前 8 的品种每轮读,其余每
+  // 10 分钟一次,一轮最多 30 个请求。过同一个闸门和 429 退避,开关跟着 perps_collect。有新爆仓、出错、读满上限或
+  // 没轮到的品种时打一行日志,否则每小时一行。
+  let lastTradesLogHour = -1;
+  const untilTradesStep = () => {
+    const step = PERPS_TRADES_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    return ms < 40_000 ? 40_000 - ms : step + 40_000 - ms;
+  };
+  async function perpsTradesLoop() {
+    try {
+      const r = await perpsCollector.trades();
+      if (r) {
+        const hour = Math.floor(Date.now() / 3_600_000);
+        if (
+          r.liqs ||
+          r.error ||
+          r.capped ||
+          r.skipped ||
+          r.rateLimited ||
+          hour !== lastTradesLogHour
+        ) {
+          lastTradesLogHour = hour;
+          console.log(perpsTradesLogLine(r));
+        }
+      }
+    } catch (e) {
+      console.error("[engine] perps trades failed", e);
+    }
+    setTimeout(perpsTradesLoop, untilTradesStep());
+  }
+  setTimeout(perpsTradesLoop, untilTradesStep() + PERPS_TRADES_STEP_SEC * 1000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

@@ -5,6 +5,11 @@ import {
 } from "./perps/loop";
 import { readPerpsUncategorized } from "./perps/board";
 import {
+  PERPS_TRADES_STALE_AFTER_SEC,
+  readTradesRun,
+  type PerpsTradesRun,
+} from "./perps/trades";
+import {
   CLARIFY_LABEL,
   CLARIFY_STALE_AFTER_SEC,
   readClarifyRun,
@@ -89,6 +94,8 @@ import {
 //
 // Z3 再加一块:流动性奖励那条循环最近一轮翻了几页、存下多少个有奖励的市场(lib/rewards.ts),它的上游
 // 标签(rewards)也算进调用数。
+//
+// Z5 再加一行:永续成交与爆仓那条循环最近一轮读了几个品种、新存下多少笔(lib/perps/trades.ts)。
 //
 // 全是本地点查和小范围扫描(series_sweep 三天 864 行,总表一两千行,小时线上至多 500
 // 次主键定位,清零记录按结算时刻的索引扫一天的几百行),零上游,不数大表的行数。
@@ -265,6 +272,10 @@ export interface SeriesStatus {
   perpsStale: boolean;
   /** 没分到上游四个品类里的永续品种（T27，总表归「其他」）。 */
   perpsUncategorized: string[];
+  /** 永续成交与爆仓（Z5，lib/perps/trades.ts）最近一轮；没跑过是 null。 */
+  perpsTrades: PerpsTradesRun | null;
+  /** 读成功过，但超过 10 分钟没再读成功一个品种。 */
+  perpsTradesStale: boolean;
   gateA: {
     /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
     needDays: number;
@@ -411,6 +422,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
   const kalshiRun = readKalshiRun(db);
   const rewardsRun = readRewardsRun(db);
   const perpsRun = readPerpsRun(db);
+  const perpsTrades = readTradesRun(db);
   const recentSweeps = (
     db
       .prepare(
@@ -498,6 +510,10 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
       perpsRun?.tickersAt != null &&
       (perpsRun.tickersOkAt == null ||
         nowSec - perpsRun.tickersOkAt > PERPS_STALE_AFTER_SEC),
+    perpsTrades,
+    perpsTradesStale:
+      perpsTrades?.lastOkAt != null &&
+      nowSec - perpsTrades.lastOkAt > PERPS_TRADES_STALE_AFTER_SEC,
     gateA: {
       needDays: GATE_A_DAYS,
       needRatio: GATE_A_COMPLETE_RATIO,

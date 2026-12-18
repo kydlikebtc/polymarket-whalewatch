@@ -183,7 +183,7 @@ Requirements: **Node 22** (what the Docker image builds and ships on; `package.j
 npm install
 
 npm run dev            # dashboard + embedded engine → http://localhost:3000
-npm run test           # 8447 tests across 750 files, no network, ~2.5 min
+npm run test           # 8463 tests across 751 files, no network, ~2.5 min
 npm run typecheck      # tsc --noEmit
 npm run worker         # optional: run the engine as a standalone process instead
 
@@ -280,9 +280,9 @@ scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkfo
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
 ```
 
-Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8447 tests across 750 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
+Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8463 tests across 751 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (181 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (184 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
@@ -432,6 +432,7 @@ State lives in one SQLite file (181 tables). Most of it is **rebuildable cache**
 - [x] Directional markets (Z1, `lib/ladder.ts`): Protocol V2 directional events (gamma `moduleType: "directional"`) are read the way upstream labels them: threshold lines form an at-or-above ladder ordered by `instrumentIndex`, buckets form a range ladder whose edges come from the lines, voids stay out; wallet holdings carry a 「方向型 · 第 i/n 格」 tag from `/v2/positions` metadata. Other events parse exactly as before.
 - [x] Perps listings, biggest wins and funding history (Z2): instrument info is read every hour (and within 5 minutes of a new instrument), so an instrument listed before it opens (`opens_at`) sits above `/perps` under 「即将开盘」 with a countdown, outside the counts, until the opening time; `/perps/leaderboard` gains a 「单笔盈利」 tab from `leaderboard/wins` (top 100 single closes with leverage, cached 5 minutes); the first time the collector sees an instrument it backfills 30 days of upstream funding settlements into `perps_funding_hour` (3 instruments a step, 400 days), which fill the funding grid and curves where the site's own hourly record has no reading.
 - [x] Liquidity rewards (Z3, Z4, `/rewards`, `/api/rewards`, `/api/market/{conditionId}/rewards`, `lib/rewards.ts`, `lib/rewardsBooks.ts`, `lib/rewardsEstimate.ts`, `lib/rewardsBoard.ts`): the CLOB rewards list read every 30 minutes into `rewards_latest` and `rewards_day` (400 days); after each round the books of the 200 highest-paying markets are read in batches of 50 through `POST /books` (token 0 only, the other side is its mirror) and scored with the official formula into `rewards_latest.book_*`, the rank correlation with upstream's competitiveness on the top 100 decides whether the estimate is shown (config `rewards_estimate_check`, 0.6 or more on 30 markets or more, at most 100 minutes old), and up to 100 events a round get their category. The estimate itself is worked out at read time.
+- [x] Perps trades and liquidations (Z5, `lib/perps/trades.ts`): every 2 minutes the perps collector reads `info/trades` forward from the last millisecond it read (`sort=asc`, following `cursor`; at most 5 pages an instrument and 30 requests a round; the 8 instruments with the most 24-hour volume every round, the others every 10 minutes) into `perps_liquidations` (the fills upstream flags as liquidations, which covers only the insurance-fund backstop, so a lower bound; 90 days), `perps_big_trades` ($50,000 and up; 90 days) and `perps_trade_hour` (taker buys and sells, trade count, long and short liquidations per instrument and hour; 400 days). Settlement rows are left out; the last millisecond's trade ids are kept so a re-read never counts a trade twice. No page yet: Z6 adds `/perps/liquidations`.
 - [ ] Order-book walls (large resting orders by price level): the one item of the market-data plan left out, because watching order books live needs its own process, and this round kept one machine, one process and one SQLite file
 
 ---

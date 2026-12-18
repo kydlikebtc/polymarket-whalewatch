@@ -519,3 +519,45 @@ export function perpsLine(
   const staleNote = stale ? "。行情已经超过 10 分钟没读到，过期了。" : "。";
   return `${head}${tick}；${pos}${stats}${info}${back}${err}${staleNote}`;
 }
+
+/**
+ * 永续成交与爆仓（Z5）那一行：最近一轮读了几个品种、几次请求、新存下多少笔；读满上限、没轮到、读失败、被限流分别
+ * 说一句。爆仓只有上游标出来的那部分（保险基金接管），是下限。
+ */
+export function perpsTradesLine(
+  r: SeriesStatus["perpsTrades"],
+  stale: boolean,
+  nowSec: number,
+): string {
+  const head =
+    "永续成交与爆仓（每 2 分钟一轮：成交额前 8 的品种每轮读，其余每 10 分钟；存上游标了爆仓的成交、≥ $5 万的成交和小时汇总）：";
+  if (r == null) return `${head}还没跑过。引擎启动后两到四分钟内跑第一轮。`;
+  const last =
+    `最近一轮 ${utcStamp(r.at)} UTC（${agoText(Math.max(0, nowSec - r.at))}）：` +
+    `读了 ${count(r.read)}/${count(r.due)} 个品种，${count(r.requests)} 次请求，花了 ${durationText(r.ms)}；` +
+    `新成交 ${count(r.fresh)} 笔，其中上游标了爆仓的 ${count(r.liqs)} 笔` +
+    (r.liqs > 0 ? `（${usdCompact(r.liqUsd)}）` : "") +
+    `，≥ $5 万的 ${count(r.bigs)} 笔`;
+  const lag =
+    r.capped > 0
+      ? `；${count(r.capped)} 个品种读满 5 页还有，下一轮接着读` +
+        (r.lagSec != null && r.lagSec > 0
+          ? `，最落后的读到 ${agoText(r.lagSec)}`
+          : "")
+      : "";
+  const skipped =
+    r.skipped > 0 ? `；${count(r.skipped)} 个品种这一轮没轮到` : "";
+  const failed = r.failed > 0 ? `；${count(r.failed)} 个品种没读到` : "";
+  const limited = r.rateLimited
+    ? "；被限流，这一轮停下，整个永续采集进退避"
+    : "";
+  const error = r.error ? `；报错：${r.error}` : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没读成功过。"
+      : r.lastOkAt !== r.at
+        ? `上一次读成功是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  const staleNote = stale ? "超过 10 分钟没读成功一个品种，过期了。" : "";
+  return `${head}${last}${lag}${skipped}${failed}${limited}${error}。${ok}${staleNote}`;
+}

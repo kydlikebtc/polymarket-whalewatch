@@ -38,6 +38,26 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perps trades and liquidations (Z5)
+
+The perps collector gains a third step: every 2 minutes it reads the public trade tape (`info/trades`) forward from the
+last millisecond it read, `sort=asc` and following `cursor`, 100 rows a page. The endpoint weighs 10 against the
+1,000-a-minute IP budget, so the 8 instruments with the most 24-hour volume are read every round and the others every
+10 minutes, at most 5 pages an instrument and 30 requests a round; an instrument that hits the cap or is left over goes
+first next round. On 12-18 BTC-USD, the busiest by far, printed about 5 trades a minute.
+
+Three tables: `perps_liquidations` (every fill upstream flags with `liquidation_details`; 90 days),
+`perps_big_trades` (fills of $50,000 and up; 90 days) and `perps_trade_hour` (taker buys and sells, trade count and
+long and short liquidations per instrument and hour; 400 days). Upstream flags only insurance-fund backstop fills (its
+8-24 changelog says ordinary order-book liquidations do not carry the details yet, nor does auto-deleveraging), so the
+liquidation figures are a lower bound. The liquidated side is read from the fill price against the mark (below the
+mark = a long), with the taker side kept too. Settlement rows are not trades and stay out. The last millisecond read and
+its trade ids are kept per instrument (config `perps_trades_cursor`), so re-reading that millisecond never counts a trade
+twice; the detail rows, the hourly sums and the cursor move in one transaction. A 429 stops the round and puts the whole
+perps collector into its back-off. `/manage` shows the round on the market-snapshot card, a PR-only canary probe
+(`perps-trades`) reads two pages of BTC, and the tests replay the two pages read on 12-18 (162 fills, one backstop
+liquidation). Phase-C refinement: `docs/plans/2026-12-18-z-series-phase-c.md`.
+
 ### 2026-12-18 — Liquidity rewards board (Z4)
 
 `/rewards` lists every market that pays a liquidity reward (from Z3's 30-minute reading), $10 a day and up by default

@@ -182,7 +182,7 @@ docker compose logs -f     # 引擎心跳：[engine] starting · [consensus] win
 npm install
 
 npm run dev            # 看板 + 嵌入式引擎 → http://localhost:3000
-npm run test           # 750 个文件共 8447 个测试，不联网，约 2.5 分钟
+npm run test           # 751 个文件共 8463 个测试，不联网，约 2.5 分钟
 npm run typecheck      # tsc --noEmit
 npm run worker         # 可选：把引擎作为独立进程跑
 
@@ -274,9 +274,9 @@ scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkfo
 docs/           接口契约、设计与实现文档、截图  → docs/README.md
 ```
 
-技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。750 个文件共 8447 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
+技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。751 个文件共 8463 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
 
-状态全部落在一个 SQLite 文件里（181 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
+状态全部落在一个 SQLite 文件里（184 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
 
 ---
 
@@ -426,6 +426,7 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 - [x] 方向型市场（Z1，`lib/ladder.ts`）：Protocol V2 的方向型事件（gamma `moduleType: "directional"`）按上游的标注读：门槛线按 `instrumentIndex` 排成「不低于」梯，区间格的边界取门槛线、排成区间梯，void 不进梯；钱包持仓按 `/v2/positions` 的 metadata 标「方向型 · 第 i/n 格」。别的事件解析一字不改。
 - [x] 永续上新、单笔盈利榜和资金费率历史（Z2）：品种信息改成每小时读一次（新品种出现 5 分钟内也读），先上架、后开盘（`opens_at`）的品种在 `/perps` 表上方「即将开盘」单列、带倒计时，不计入各项合计，过了开盘时间回到总表；`/perps/leaderboard` 加「单笔盈利」页签（`leaderboard/wins`，一次平仓赚得最多的前 100 笔，带杠杆，缓存 5 分钟）；采集第一次见到一个品种时往回补 30 天上游的资金费率结算记录（`perps_funding_hour`，每步最多 3 个品种，留 400 天），本站小时表没有读数的格子和曲线用它补。
 - [x] 流动性奖励（Z3、Z4，`/rewards`、`/api/rewards`、`/api/market/{conditionId}/rewards`、`lib/rewards.ts`、`lib/rewardsBooks.ts`、`lib/rewardsEstimate.ts`、`lib/rewardsBoard.ts`）：每 30 分钟把 CLOB 奖励列表读进 `rewards_latest` 和 `rewards_day`（存 400 天）；每轮之后用 `POST /books` 按 50 个一批读每日奖励最高的 200 个市场的盘口（只读 token 0，另一边是它的镜像），按官方公式打分写进 `rewards_latest.book_*`；前 100 个市场上和上游竞争度的秩相关决定估算显示与否（config `rewards_estimate_check`，≥ 0.6 且至少 30 个市场，100 分钟内），每轮最多补 100 个事件的品类。估算本身在读的时候算。
+- [x] 永续成交与爆仓（Z5，`lib/perps/trades.ts`）：永续采集每 2 分钟从上次读到的那一毫秒往后读一轮 `info/trades`（`sort=asc`，跟 `cursor` 翻页；一个品种最多 5 页，一轮最多 30 个请求；24 小时成交额前 8 的品种每轮读，其余每 10 分钟），写进 `perps_liquidations`（上游标了爆仓的成交，只有保险基金接管的那部分，是下限；留 90 天）、`perps_big_trades`（≥ $50,000；留 90 天）和 `perps_trade_hour`（品种 × 小时的主动买入额、主动卖出额、笔数、多空爆仓额；留 400 天）。结算行不算；最后那一毫秒的成交号记下来，重读不会算两遍。还没有页面：Z6 加 `/perps/liquidations`。
 - [ ] 盘口大单墙（按价位挂着的大额挂单）：行情方案里唯一没做的一项——实时盯盘口要单独一个进程，而这一轮定的是一台机器、一个进程、一个 SQLite 文件
 
 ---

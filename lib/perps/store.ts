@@ -36,6 +36,10 @@ import type {
 // 信息改成每小时读一次，新品种出现时提前读。另加 perps_funding_hour：上游的资金费率结算记录（info/funding），只在
 // 第一次见到一个品种时往回补 30 天，一个品种 × 一期（整点小时）一行，留 400 天。本站自己的小时表
 // （perps_series_1h.funding_rate）有读数的小时以本站为准，没有的小时才用这张表补。
+//
+// Z5（lib/perps/trades.ts）加三张表，按公开成交流水（info/trades）往后读：perps_liquidations（上游标了爆仓的每一笔，
+// 只有保险基金接管的那部分，90 天）、perps_big_trades（名义额 ≥ $50,000 的成交，90 天）、perps_trade_hour（品种 ×
+// 小时的主动买卖额、笔数、多空爆仓额和笔数，400 天，按读到的行累加）。
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
@@ -44,6 +48,10 @@ export const PERPS_EVENTS_KEEP_DAYS = 90;
 export const PERPS_BOARD_KEEP_DAYS = 400;
 /** 每天存周盈亏榜前几名（T32）。 */
 export const PERPS_BOARD_DAY_TOP = 500;
+/** 成交与爆仓明细（Z5）留几天。 */
+export const PERPS_TRADES_KEEP_DAYS = 90;
+/** 成交小时汇总（Z5）留几天。 */
+export const PERPS_TRADE_HOUR_KEEP_DAYS = 400;
 
 export function initializePerpsSchema(db: DB): void {
   db.exec(`
@@ -61,6 +69,14 @@ export function initializePerpsSchema(db: DB): void {
     CREATE INDEX IF NOT EXISTS idx_perps_events_account ON perps_events (account);
     CREATE TABLE IF NOT EXISTS perps_funding_hour (instrument_id INTEGER NOT NULL, hour INTEGER NOT NULL, rate REAL NOT NULL, PRIMARY KEY (instrument_id, hour));
     CREATE INDEX IF NOT EXISTS idx_perps_funding_hour_hour ON perps_funding_hour (hour);
+    CREATE TABLE IF NOT EXISTS perps_liquidations (trade_id INTEGER PRIMARY KEY, instrument_id INTEGER NOT NULL, ts INTEGER NOT NULL, ts_ms INTEGER NOT NULL, side TEXT NOT NULL, liq_side TEXT NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, notional REAL NOT NULL, mark REAL, method TEXT);
+    CREATE INDEX IF NOT EXISTS idx_perps_liquidations_ts ON perps_liquidations (ts);
+    CREATE INDEX IF NOT EXISTS idx_perps_liquidations_inst ON perps_liquidations (instrument_id, ts);
+    CREATE TABLE IF NOT EXISTS perps_big_trades (trade_id INTEGER PRIMARY KEY, instrument_id INTEGER NOT NULL, ts INTEGER NOT NULL, ts_ms INTEGER NOT NULL, side TEXT NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, notional REAL NOT NULL, liq INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS idx_perps_big_trades_ts ON perps_big_trades (ts);
+    CREATE INDEX IF NOT EXISTS idx_perps_big_trades_inst ON perps_big_trades (instrument_id, ts);
+    CREATE TABLE IF NOT EXISTS perps_trade_hour (instrument_id INTEGER NOT NULL, hour INTEGER NOT NULL, buy_usd REAL NOT NULL DEFAULT 0, sell_usd REAL NOT NULL DEFAULT 0, trades INTEGER NOT NULL DEFAULT 0, liq_long_usd REAL NOT NULL DEFAULT 0, liq_short_usd REAL NOT NULL DEFAULT 0, liq_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (instrument_id, hour));
+    CREATE INDEX IF NOT EXISTS idx_perps_trade_hour_hour ON perps_trade_hour (hour);
   `);
   // 稳态库上只读：先看有没有，没有才 ALTER（lib/db.ts「初始化器不抢写锁」）。
   const have = (table: string) =>
@@ -454,6 +470,21 @@ export function writeStatsDay(
   ).run(day, s.volume, s.openInterest, s.fees, nowSec);
 }
 
+/** 成交与爆仓（Z5）的过期行：明细 90 天，小时汇总 400 天。返回删了几行。 */
+export function pruneTrades(db: DB, nowSec: number): number {
+  let n = 0;
+  n += db
+    .prepare("DELETE FROM perps_liquidations WHERE ts < ?")
+    .run(nowSec - PERPS_TRADES_KEEP_DAYS * 86_400).changes;
+  n += db
+    .prepare("DELETE FROM perps_big_trades WHERE ts < ?")
+    .run(nowSec - PERPS_TRADES_KEEP_DAYS * 86_400).changes;
+  n += db
+    .prepare("DELETE FROM perps_trade_hour WHERE hour < ?")
+    .run(nowSec - PERPS_TRADE_HOUR_KEEP_DAYS * 86_400).changes;
+  return n;
+}
+
 export function prunePerps(
   db: DB,
   nowSec: number,
@@ -464,6 +495,7 @@ export function prunePerps(
   checks: number;
   board: number;
   funding: number;
+  trades: number;
 } {
   const m1 = db
     .prepare("DELETE FROM perps_series_1m WHERE minute < ?")
@@ -500,5 +532,7 @@ export function prunePerps(
   } catch {
     board = 0;
   }
-  return { m1, h1, events, checks, board, funding };
+  // 成交与爆仓（Z5）：明细 90 天，小时汇总 400 天。
+  const trades = pruneTrades(db, nowSec);
+  return { m1, h1, events, checks, board, funding, trades };
 }

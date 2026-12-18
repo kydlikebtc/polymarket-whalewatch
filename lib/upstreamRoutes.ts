@@ -319,6 +319,13 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     migration: "n/a",
     note: "按 start_timestamp / end_timestamp 时间窗翻页;带 cursor 回 400",
   },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/trades",
+    usedBy: "永续成交与爆仓(Z5):每 2 分钟往后读成交,存上游标了爆仓的成交、≥ $5 万的成交和小时汇总",
+    state: "current",
+    migration: "n/a",
+    note: "instrument_id 必填;sort=asc 加 start_timestamp(含这一毫秒)跟 cursor 翻页,一页 100 行;权重 10",
+  },
 
   // ---- Kalshi(跨平台价差) ----
   {

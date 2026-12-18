@@ -29,6 +29,7 @@ import {
   PERPS_BOARD_DAY_TOP,
 } from "./store";
 import { detectPerpsEvents } from "./events";
+import { runPerpsTradesRound, type PerpsTradesRun } from "./trades";
 
 // 永续采集循环（Y5，T7，2026-12-17）。两条节奏共用一个请求闸门（两次请求之间至少 PERPS_GAP_MS）：
 // - 每分钟：tickers 一次 → perps_instruments + perps_series_1m；整点过后把上一小时汇总进 perps_series_1h；
@@ -44,6 +45,7 @@ import { detectPerpsEvents } from "./events";
 // Z2：品种信息改成每小时一次（先上架、后开盘的品种要在开盘前看到 opens_at），品种表里出现还没有品种信息的新品种时
 // 最快 5 分钟读一次。每分钟那一步写完状态以后，补资金费率历史：还没补过的品种每次最多 3 个，各往回读 30 天
 // （info/funding，100 条一页，30 天约 8 页）；大户仓位那一轮在跑时不补，补完一个品种马上记进状态。
+// Z5：每 2 分钟一步成交与爆仓（lib/perps/trades.ts），过同一个闸门；碰到 429 进同一个退避。
 
 export const PERPS_COLLECT_KEY = "perps_collect";
 export const PERPS_RUN_KEY = "perps_run";
@@ -233,6 +235,7 @@ export class PerpsCollector {
   private readonly fetcher: PerpsFetcher;
   private readonly clockMs: () => number;
   private positionsBusy = false;
+  private tradesBusy = false;
   private lastPruneHour = -1;
 
   constructor(
@@ -442,6 +445,33 @@ export class PerpsCollector {
       }
     }
     return n;
+  }
+
+  /**
+   * 每 2 分钟一步（Z5）：成交与爆仓一轮（lib/perps/trades.ts）。开关跟着 perps_collect；退避期里、上一轮还在跑时
+   * 跳过（返回 null）。和大户仓位那一轮可以同时跑：两边的请求都排在同一个闸门里。碰到 429 这一轮停下，整个采集进
+   * 退避（和每分钟行情一样从 60 秒起加倍）；别的错误只记在这一轮的记录里。
+   */
+  async trades(): Promise<PerpsTradesRun | null> {
+    const db = this.db;
+    if (this.tradesBusy || !isPerpsCollectOn(db)) return null;
+    const now = this.nowSec();
+    if (this.run().nextAllowedAt > now) return null;
+    this.tradesBusy = true;
+    try {
+      const r = await runPerpsTradesRound(db, {
+        fetcher: this.fetcher,
+        nowMs: this.clockMs,
+      });
+      if (r.rateLimited) {
+        const run = this.run();
+        this.fail(run, new PerpsRateLimited("trades", null), this.nowSec());
+        writeRun(db, run);
+      }
+      return r;
+    } finally {
+      this.tradesBusy = false;
+    }
   }
 
   /**

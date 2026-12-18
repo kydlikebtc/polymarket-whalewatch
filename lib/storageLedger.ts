@@ -7,6 +7,8 @@ import {
   PERPS_EVENTS_KEEP_DAYS,
   PERPS_BOARD_KEEP_DAYS,
   PERPS_FALSE_CHECKS_KEEP_DAYS,
+  PERPS_TRADE_HOUR_KEEP_DAYS,
+  PERPS_TRADES_KEEP_DAYS,
 } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
 import { API_USAGE_KEEP_DAYS } from "./apiUsage";
@@ -330,6 +332,33 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: PERPS_EVENTS_KEEP_DAYS,
     archive: false,
     what: "永续大户相邻两轮比出来的开仓、加仓、减仓、平仓、反手（T29）",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_liquidations",
+    column: "ts",
+    unit: "sec",
+    keepDays: PERPS_TRADES_KEEP_DAYS,
+    archive: false,
+    what: "永续成交流水里上游标了爆仓的每一笔（Z5）：只有保险基金接管的那部分，是下限",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_big_trades",
+    column: "ts",
+    unit: "sec",
+    keepDays: PERPS_TRADES_KEEP_DAYS,
+    archive: false,
+    what: "永续名义额 ≥ $50,000 的成交（Z5，含爆仓行）",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_trade_hour",
+    column: "hour",
+    unit: "sec",
+    keepDays: PERPS_TRADE_HOUR_KEEP_DAYS,
+    archive: false,
+    what: "永续品种 × 小时：主动买入额、主动卖出额、成交笔数、多空爆仓额和笔数（Z5）",
     prunedBy: "永续采集（每小时清一次）",
   },
   {

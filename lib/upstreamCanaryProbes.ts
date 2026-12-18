@@ -158,6 +158,7 @@ import {
   type PerpsFetcher,
 } from "./perps/client";
 import { judgeGateP1, runPerpsRound } from "./perps/collect";
+import { fetchPerpsTradesPage, type PerpsTrade } from "./perps/trades";
 import { parseLadderNumber, parseLadders } from "./ladder";
 import { fetchEventComments, fetchEventIds } from "./holderComments";
 import {
@@ -5013,6 +5014,76 @@ const perpsLoopProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Z5 永续成交与爆仓
+
+/**
+ * 永续成交流水(Z5,lib/perps/trades.ts):未平仓最大的品种(一般是 BTC)从 30 分钟前往后读两页(sort=asc 加
+ * start_timestamp,第二页跟 cursor),看字段、升序、cursor 接不接得上(第二页不早于第一页、没有重复的 trade_id),
+ * 数一数上游标了爆仓的行和结算行。容器连不上永续主机,在 PR 上真读一次。
+ */
+const perpsTradesProbe: Probe = {
+  id: "perps-trades",
+  group: "perps",
+  label: "永续 · 成交流水往后读两页(升序 + cursor),数爆仓行(只在 PR 上跑)",
+  optIn: PERPS_PASS_ENV,
+  timeoutMs: 60_000,
+  async run(c) {
+    const rawTickers = await getPerpsJson(perpsApiUrl("tickers"), defaultPerpsFetcher);
+    const tickers = (rowsOf(rawTickers) ?? []).map(parseTicker).filter((t) => t != null);
+    c.expectRows(tickers.length, "永续品种", { match: "perpetuals" });
+    if (tickers.length === 0) return;
+    const pick =
+      tickers.find((t) => t!.symbol.startsWith("BTC-")) ??
+      [...tickers].sort((a, b) => (b!.openInterestUsd ?? 0) - (a!.openInterestUsd ?? 0))[0]!;
+    const startMs = (c.nowSec - 1800) * 1000;
+    const p1 = await fetchPerpsTradesPage(pick!.instrumentId, startMs, null, {
+      fetcher: defaultPerpsFetcher,
+    });
+    c.requireKeys(
+      c.firstRow("info/trades"),
+      ["trade_id", "instrument_id", "side", "price", "quantity", "timestamp"],
+      "info/trades 的行",
+    );
+    c.expectRows(p1.rows.length, `${pick!.symbol} 近 30 分钟的成交`, { strict: true, match: "info/trades" });
+    const rows: PerpsTrade[] = [...p1.rows];
+    let p2Note = "只有一页";
+    if (p1.more) {
+      if (p1.cursor == null) {
+        c.fail("perps_trades_no_cursor", "第一页 more 是 true 却没有 cursor:翻不了页,Z5 会停在第一页");
+      } else {
+        await c.env.pause(300);
+        const p2 = await fetchPerpsTradesPage(pick!.instrumentId, startMs, p1.cursor, {
+          fetcher: defaultPerpsFetcher,
+        });
+        const seen = new Set(p1.rows.map((t) => t.tradeId));
+        const dup = p2.rows.filter((t) => seen.has(t.tradeId)).length;
+        const lastMs = p1.rows.length ? p1.rows[p1.rows.length - 1].tsMs : 0;
+        const back = p2.rows.length > 0 && p2.rows[0].tsMs < lastMs;
+        p2Note = `第二页 ${p2.rows.length} 行,more=${p2.more},和第一页重复 ${dup} 行`;
+        if (dup > 0 || back)
+          c.fail(
+            "perps_trades_cursor",
+            `跟 cursor 读的第二页${dup > 0 ? `和第一页重复 ${dup} 行` : ""}${back ? "比第一页最后一行还早" : ""}:Z5 的去重会算错`,
+          );
+        rows.push(...p2.rows);
+      }
+    }
+    const unsorted = rows.some((t, i) => i > 0 && t.tsMs < rows[i - 1].tsMs);
+    if (unsorted) c.fail("perps_trades_order", "sort=asc 读回来的成交不是从旧到新:Z5 的游标会漏行");
+    const early = rows.filter((t) => t.tsMs < startMs).length;
+    if (early > 0) c.warn("perps_trades_start", `${early} 行早于 start_timestamp:上游不按这个参数筛了`);
+    const liqs = rows.filter((t) => t.liq != null);
+    const settle = rows.filter((t) => t.settlement).length;
+    const methods = [...new Set(liqs.map((t) => t.liq!.method ?? "—"))].join("、");
+    const maxUsd = rows.reduce((m, t) => Math.max(m, t.notional), 0);
+    c.info(
+      `${pick!.symbol}(id ${pick!.instrumentId})从 30 分钟前读:第一页 ${p1.rows.length} 行(上游 ${p1.rawRows} 行),more=${p1.more};${p2Note};` +
+        `爆仓行 ${liqs.length}${liqs.length ? `(方式 ${methods})` : ""},结算行 ${settle},最大一笔 $${Math.round(maxUsd).toLocaleString("en-US")}`,
+    );
+    if (liqs.length > 0) c.info(`爆仓行样本:${JSON.stringify(liqs[0]).slice(0, 400)}`);
+  },
+};
+
 // ------------------------------------------------------------- Y4 链上大额成交对账
 
 export const Y4_PASS_ENV = "CANARY_Y4_PASS";
@@ -5306,6 +5377,7 @@ export const PROBES: Probe[] = [
   chainFillsHourProbe,
   // 只在 CANARY_PERPS_PASS=1 时跑(永续采集的 PR 上)。
   perpsLoopProbe,
+  perpsTradesProbe,
   gammaLadderProbe,
   gammaCommentsProbe,
   // 只在 CANARY_NEW_MARKETS_PASS=1 时跑(新盘雷达的 PR 上)。

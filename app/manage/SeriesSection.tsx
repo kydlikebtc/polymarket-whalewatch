@@ -15,6 +15,7 @@ import {
   gateView,
   kalshiLine,
   perpsLine,
+  perpsTradesLine,
   rewardsBooksLine,
   rewardsLine,
   oiLine,
@@ -410,6 +411,19 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           status.perpsStale,
           status.nowSec,
           status.perpsUncategorized,
+        )}
+      </p>
+      <p
+        className="ds-hint"
+        style={{
+          margin: "0 0 var(--s-2)",
+          ...(status.perpsTradesStale ? { color: "var(--ww-down)" } : {}),
+        }}
+      >
+        {perpsTradesLine(
+          status.perpsTrades,
+          status.perpsTradesStale,
+          status.nowSec,
         )}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
