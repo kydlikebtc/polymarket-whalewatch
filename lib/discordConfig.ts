@@ -4,7 +4,8 @@ import { parseConfig } from "./config";
 import { trackOverviewOutlets } from "./overviewOutlets";
 // moves = 每日聪明钱动向(2026-11-04,第二轮 N2,lib/smartMoneyDigest):研究读数,不是信号。
 // overview = 全站总览(2026-11-12,G29,lib/overviewDigest):每 4 小时一条,行情读数,不是信号。
-export const DISCORD_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", "overview"] as const;
+// perps_whale = 永续大户动作(2026-12-17,Y8 T30,lib/perps/whaleChannel):站点开关 perps_whale_alerts 默认关。
+export const DISCORD_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", "overview", "perps_whale"] as const;
 /**
  * 汇总:每日 / 每周的是已收盘的旧闻;全站总览写的是网站上本来就公开的读数(首页、资金流向页不分档、
  * 不延迟)。公开频道都不需要实时信号那道延迟。

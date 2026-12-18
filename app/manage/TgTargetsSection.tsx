@@ -59,6 +59,7 @@ const KINDS: { kind: keyof TgKinds; label: string; hint: string }[] = [
   { kind: "weekly", label: "📊 周报成绩单", hint: "每周一一条纸面战绩；默认关" },
   { kind: "moves", label: "🧭 聪明钱动向", hint: "每日一条研究读数：持仓变动、新钱、组合单、大赢家；默认关" },
   { kind: "overview", label: "🛰 全站总览", hint: "每 4 小时一条行情读数：全站指标、4 小时异动前五、大单净流向前五；默认关" },
+  { kind: "perps_whale", label: "🐋 永续大户动作", hint: "永续大户开仓、加仓、减仓、平仓、反手，每 5 分钟一轮、≥ $250k 的前 10 条合成一条；站点开关 perps_whale_alerts 也要开着；默认关" },
   { kind: "ops", label: "🩺 运维通知", hint: "自检/断更/熔断，建议只发给自己" },
 ];
 

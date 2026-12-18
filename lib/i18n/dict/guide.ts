@@ -1161,6 +1161,25 @@ export const DICT_GUIDE: Record<string, string> = {
     "Against false alarms: if an instrument was not read in full in this round or the last, it gets no events this round; when an instrument has more than 1,000 positions, opens and closes count only for positions of $50,000 or more and at least twice the 1,000th, so moving in or out of the top 1,000 is not taken for an open or a close.",
   "只陈述动作，不推断意图。全部是研究读数，不是信号：不发告警、不进战绩，不进数据接口和 CSV。":
     "It states moves and does not guess intent. All of it is research reading, not a signal: no alerts, no record, not in the data API or CSV.",
+  // -------- 永续大户开平仓流(/perps/flow,2026-12-17,Y8 T30)。页面上的字在 perps 分片。
+  "永续合约大户每一次开仓、加仓、减仓、平仓、反手，按时间排，可以订阅。":
+    "Every open, add, trim, close and flip by large perpetuals accounts, in time order, and you can subscribe to them.",
+  "顶上四个数：符合筛选的事件数、开仓加加仓的名义价值、减仓加平仓的名义价值、推送开没开。":
+    "Four numbers on top: events matching the filters, notional opened plus added, notional trimmed plus closed, and whether alerts are on.",
+  "按动作：五种动作各几条、多头空头各多少名义价值（跟着筛选，不跟动作）。":
+    "By move: how many of each of the five moves and how much long and short notional (following the filters except the move).",
+  "开平仓：每一条的时间、品种、地址、动作和方向、前后的净合约数、名义价值和那一轮的标记价，新的在前，每页 100 条。":
+    "The moves: time, instrument, account, move and side, net contracts before and after, notional and that round's mark price, newest first, 100 a page.",
+  "选品种、动作、方向、最低名义价值（任意、≥$250K、≥$1M）和时间窗（24 小时 / 7 天）；点一个地址只看这个地址。筛选写在地址栏里，复制链接打开是同一页。":
+    "Pick an instrument, a move, a side, a minimum notional (any, ≥$250K, ≥$1M) and a window (24 hours / 7 days); click an account to see only that account. The filters go into the address, so a copied link opens the same page.",
+  "想在大户动手时收到通知：在个人页「监控规则」里打开「永续大户动作提醒」，设最低名义价值（默认 $250,000）、品种、方向和动作。付费档可用，站点开关默认关。":
+    "To be told when big accounts move, switch on the perps whale-move alert under Monitoring on your account page, with a minimum notional ($250,000 by default), instruments, sides and moves. Paid tier only, and the site switch starts off.",
+  "事件和「永续大户仓位」页是同一份：相邻两轮大户仓位比出来的，某个品种一轮没读全就不出它的事件，榜没读全时开平仓只认 $50,000 以上、离榜尾够远的。":
+    "The events are the same as on the whale positions page: found by comparing two consecutive rounds of top positions; an instrument not read in full gets no events that round, and while a list is cut off only opens and closes of $50,000 or more, well clear of its tail, count.",
+  "平仓靠不靠得住，本站在核对：每小时抽最多 20 个平仓，10 分钟后重读那个账户，同一品种同方向还持有就算误报。近 7 天核对满 200 个、误报率低于 2% 才建议打开推送。":
+    "This site checks whether closes hold up: up to 20 closes an hour are sampled and the account is read again 10 minutes later; still holding the same instrument on the same side counts as a false alarm. Alerts are only recommended once 200 checks over 7 days show fewer than 2% false alarms.",
+  "只陈述动作，不推断意图。全部是研究读数，不是信号：不进战绩，不进数据接口和 CSV。":
+    "It states moves and does not guess intent. All of it is research reading, not a signal: not in the record, the data API or CSV.",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后自动生成的一页复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。":
     "A recap page generated after each big event settles: who won most, who lost most, whether smart money was on the right side, who got in before the news, and what this site flagged at the time.",

@@ -195,12 +195,24 @@ import { refreshReferralParams } from "../lib/referral";
 import { maybePruneAlertLatency } from "../lib/alertLatency";
 import { maybePruneApiUsage } from "../lib/apiUsage";
 import {
+  isPerpsCollectOn,
   PERPS_POSITIONS_SEC,
   PERPS_TICK_SEC,
   PerpsCollector,
   perpsLogLine,
   readPerpsRun,
 } from "../lib/perps/loop";
+import {
+  perpsWhaleLogLine,
+  recordWhaleRun,
+  runPerpsWhalePass,
+} from "../lib/perps/whaleAlerts";
+import {
+  checkDueCloses,
+  falseCheckLogLine,
+  sampleCloses,
+} from "../lib/perps/falseCheck";
+import { portfolioBudget } from "../lib/perps/portfolioBudget";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
@@ -2105,12 +2117,60 @@ export function startAlertEngine(): void {
           lastPerpsLogHour = hour;
           console.log(perpsLogLine(r));
         }
+        await perpsWhaleAfterRound();
       }
     } catch (e) {
       console.error("[engine] perps positions failed", e);
     }
     setTimeout(perpsPositionsLoop, PERPS_POSITIONS_SEC * 1000);
   }
+  // --- 永续大户动作推送和关口 P2 的误报核对(Y8,T30,lib/perps/whaleAlerts.ts、falseCheck.ts) ------
+  // 每轮仓位写完、事件认完以后:个人规则入队、Telegram 发一条(勾了 perps_whale 的目标,默认不勾);站点开关
+  // perps_whale_alerts 默认关,关着时只把游标挪到最新。误报核对不看开关(关口读数就是为了决定开不开):每轮抽
+  // 最多 2 个平仓、每小时最多 20 个,10 分钟后读 portfolio 核对,每分钟一次、和钱包页共用全站预算。
+  async function perpsWhaleAfterRound() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const pass = runPerpsWhalePass(db, nowSec);
+      let telegram: "sent" | "failed" | "none" = "none";
+      if (pass.telegram) {
+        const send = kindSender("perps_whale");
+        if (send) {
+          try {
+            await send(pass.telegram);
+            telegram = "sent";
+          } catch (e) {
+            telegram = "failed";
+            console.error("[engine] perps whale telegram failed", e);
+          }
+        }
+      }
+      recordWhaleRun(db, { ...pass.result, telegram }, nowSec);
+      if (!pass.result.skipped) console.log(perpsWhaleLogLine(pass.result));
+    } catch (e) {
+      console.error("[engine] perps whale pass failed", e);
+    }
+    try {
+      sampleCloses(db, nowSec);
+    } catch (e) {
+      console.error("[engine] perps close sampling failed", e);
+    }
+  }
+  async function perpsFalseCheckLoop() {
+    try {
+      if (isPerpsCollectOn(db)) {
+        const r = await checkDueCloses(db, Math.floor(Date.now() / 1000), {
+          read: (address) => perpsCollector.portfolio(address),
+          take: () => portfolioBudget.take("check"),
+        });
+        if (r.checked || r.failed || r.gaveUp) console.log(falseCheckLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] perps false check failed", e);
+    }
+    setTimeout(perpsFalseCheckLoop, 60_000);
+  }
+  setTimeout(perpsFalseCheckLoop, 200_000);
   setTimeout(perpsTickLoop, untilPerpsMinute() + PERPS_TICK_SEC * 1000);
   setTimeout(perpsPositionsLoop, 150_000);
 

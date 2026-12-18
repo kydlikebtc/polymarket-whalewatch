@@ -211,6 +211,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/perps/whales",
       },
       {
+        want: "永续大户刚刚在开仓还是平仓？能不能在他们动手时通知我？",
+        label: "永续大户开平仓流",
+        href: "/perps/flow",
+      },
+      {
         want: "同一件事在 Kalshi 上是什么价？两边差多少？",
         label: "跨平台价差",
         href: "/compare",
@@ -889,6 +894,30 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "资金费率看板", href: "/perps/funding" },
     ],
     guideId: "perps-whales",
+  },
+  {
+    id: "perps-flow",
+    group: "money",
+    title: "永续大户开平仓流",
+    href: "/perps/flow",
+    lead: "永续合约大户每一次开仓、加仓、减仓、平仓、反手，按时间排，可以按品种、方向、动作、金额、地址筛。",
+    what: [
+      "按动作：五种动作各几条、多头空头各多少名义价值。",
+      "开平仓：新的在前，每页 100 条，24 小时或 7 天。",
+    ],
+    steps: [
+      "先挑时间窗和最低金额，再缩到一个品种或一种动作。",
+      "点地址只看这个地址最近的动作；想收通知就去个人页打开「永续大户动作提醒」。",
+    ],
+    tips: [
+      "推送默认关：平仓误报核对过关（近 7 天 200 个样本、误报率低于 2%）以后才建议打开。",
+      "事件和「永续大户仓位」页同一份，规则一样。",
+    ],
+    links: [
+      { label: "永续大户仓位", href: "/perps/whales" },
+      { label: "监控规则与通知", href: "/me?tab=monitoring" },
+    ],
+    guideId: "perps-flow",
   },
   {
     id: "scan",

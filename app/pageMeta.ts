@@ -105,6 +105,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "The largest Polymarket perpetual positions across every instrument: account, side, leverage, entry, notional and unrealized P&L, filterable by instrument, side and leverage, with the last 24 hours of opens, adds, trims, closes and flips (research readings, not advice). 永续合约最大的仓位和 24 小时开平仓。",
   },
+  "/perps/flow": {
+    title: "Polymarket perpetuals whale flow — 永续大户开平仓流",
+    description:
+      "Every open, add, trim, close and flip by large Polymarket perpetuals accounts, newest first, filterable by instrument, side, move, size and account over 24 hours or 7 days, with totals by move (research readings, not advice). 永续合约大户每一次开仓、加仓、减仓、平仓、反手。",
+  },
   "/compare": {
     title: "Polymarket vs Kalshi — 跨平台价差",
     description:

@@ -56,6 +56,7 @@ export type TgKind =
   | "weekly"
   | "moves"
   | "overview"
+  | "perps_whale"
   | "ops";
 
 export type TgKinds = Record<TgKind, boolean>;
@@ -78,6 +79,9 @@ export const DEFAULT_TG_KINDS: TgKinds = {
   moves: false,
   // 全站总览(2026-11-12,G29,每 4 小时一条):同一条纪律,默认关。
   overview: false,
+  // 永续大户动作(2026-12-17,Y8 T30,lib/perps/whaleAlerts):同一条纪律,默认关;站点开关 perps_whale_alerts
+  // 也开着才发。
+  perps_whale: false,
   ops: false,
 };
 
@@ -144,6 +148,11 @@ export const TG_KINDS: { kind: TgKind; label: string; hint: string }[] = [
     kind: "overview",
     label: "③ 🛰 全站总览(汇总)",
     hint: "每 4 小时一条(UTC 00、04、08、12、16、20 点过 10 分钟):全站指标、4 小时异动前五、大单净流向前五。行情读数,不是信号;默认关",
+  },
+  {
+    kind: "perps_whale",
+    label: "① 🐋 永续大户动作(事件)",
+    hint: "Polymarket 永续合约大户的开仓、加仓、减仓、平仓、反手:每 5 分钟一轮,名义价值 ≥ $250k 的前 10 条合成一条。站点开关 perps_whale_alerts 也要开着;行情读数,不是信号;默认关",
   },
   {
     kind: "ops",

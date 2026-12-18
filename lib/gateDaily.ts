@@ -27,6 +27,8 @@ import {
   settleRiskPublicGate,
 } from "./settleRisk";
 import { loadCrosscheckReport } from "./settlementCrosscheck";
+import { falseCheckText, readFalseCheckStatus } from "./perps/falseCheck";
+import { getPerpsWhaleAlerts, readPerpsWhaleStatus } from "./perps/whaleAlerts";
 import {
   getPerpsFundingAlerts,
   perpsFundingGateText,
@@ -403,6 +405,26 @@ function readPerpsFunding(ctx: GateCtx): GateResult {
     text: perpsFundingGateText(s),
     reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
   };
+}
+
+function readPerpsWhale(ctx: GateCtx): GateResult {
+  const state: GateState = getPerpsWhaleAlerts(ctx.db) ? "on" : "off";
+  const p2 = readFalseCheckStatus(ctx.db, ctx.nowSec);
+  const users = readPerpsWhaleStatus(ctx.db, ctx.nowSec).users;
+  const reading = {
+    samples: p2.samples,
+    falsePositives: p2.falsePositives,
+    rate: p2.rate,
+    failed: p2.failed,
+    skipped: p2.skipped,
+    users,
+  };
+  const text = falseCheckText(p2);
+  // 关口 P2：样本满 200、误报率低于 2% 才报「可以开」；误报太多是等上游的榜稳下来，不是等样本。
+  if (p2.verdict === "ready") return { verdict: "ready", state, text, reading };
+  if (p2.verdict === "high")
+    return { verdict: "wait", state, text: `误报偏多：${text}`, reading };
+  return { verdict: "thin", state, text, reading };
 }
 
 function readIndexFresh(ctx: GateCtx): GateResult {
@@ -784,6 +806,22 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: true,
     read: readPerpsFunding,
+  },
+  {
+    id: "perps_whale_alerts",
+    kind: "switch",
+    label: "永续大户动作推送",
+    changes:
+      "永续大户的开仓、加仓、减仓、平仓、反手推给开了提醒的付费用户，以及勾了这一类的 Telegram 目标和 Discord 路由",
+    basis:
+      "关口 P2：近 7 天核对满 200 个平仓事件，误报率低于 2%（10 分钟后重读账户，同一品种同方向还持有算误报）",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: false,
+    read: readPerpsWhale,
   },
   {
     id: "index_fresh_public",

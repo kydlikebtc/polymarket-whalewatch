@@ -263,9 +263,9 @@ beforeEach(() => {
 });
 
 describe("清单", () => {
-  it("20 个开关和决定加一行研究读数，编号唯一", () => {
-    expect(GATES).toHaveLength(21);
-    expect(GATES.filter((g) => g.kind !== "research")).toHaveLength(20);
+  it("21 个开关和决定加一行研究读数，编号唯一", () => {
+    expect(GATES).toHaveLength(22);
+    expect(GATES.filter((g) => g.kind !== "research")).toHaveLength(21);
     expect(new Set(GATES.map((g) => g.id)).size).toBe(GATES.length);
   });
 });
@@ -452,13 +452,13 @@ describe("一天一次、存表、消息", () => {
   it("同一天重跑不重算；消息不超过 Telegram 的 4,096 字", () => {
     const db = openDb(":memory:");
     const run = maybeComputeGateDaily(db, DAY0 + 600, {});
-    expect(run?.rows).toHaveLength(21);
+    expect(run?.rows).toHaveLength(22);
     expect(maybeComputeGateDaily(db, DAY0 + 3_600, {})).toBeNull();
     const stored = readGateDaily(db);
     expect(stored?.day).toBe("2026-12-17");
     expect(stored?.rows.map((r) => r.id)).toEqual(GATES.map((g) => g.id));
     const section = renderGateSection(stored);
-    expect(section.split("\n")).toHaveLength(22);
+    expect(section.split("\n")).toHaveLength(23);
     expect(section.length).toBeLessThan(4_096);
     expect(section).toContain("合单推送：可以开");
     expect(section).toContain("对冲腿那一行：读数齐了");
@@ -529,5 +529,45 @@ describe("一天一次、存表、消息", () => {
       day: string;
     }[];
     expect(days.map((d) => d.day)).toEqual(["2026-12-17"]);
+  });
+});
+
+describe("永续大户动作推送（关口 P2）", () => {
+  const p2Row = (db: ReturnType<typeof openDb>) =>
+    computeGates({ db, nowSec: DAY0, env: {} }).find(
+      (r) => r.id === "perps_whale_alerts",
+    )!;
+  let seq = 0;
+  const add = (db: ReturnType<typeof openDb>, n: number, outcome: string) => {
+    const stmt = db.prepare(
+      "INSERT INTO perps_false_checks(round, symbol, account, instrument_id, side, close_ts, sampled_at, due_at, checked_at, outcome) VALUES (?, 'BTC-USDC', ?, 1, 'long', ?, ?, ?, ?, ?)",
+    );
+    for (let i = 0; i < n; i++)
+      stmt.run(
+        DAY0 - 3600,
+        `0x${seq++}`,
+        DAY0 - 3600,
+        DAY0 - 3600,
+        DAY0,
+        DAY0,
+        outcome,
+      );
+  };
+
+  it("样本不到 200 是 thin；满 200、误报低于 2% 是 ready；误报多是 wait", () => {
+    const db = openDb(":memory:");
+    expect(p2Row(db)).toMatchObject({ verdict: "thin", state: "off" });
+    add(db, 196, "ok");
+    add(db, 3, "false");
+    add(db, 5, "failed");
+    expect(p2Row(db).verdict).toBe("thin");
+    add(db, 1, "ok");
+    const ready = p2Row(db);
+    expect(ready.verdict).toBe("ready");
+    expect(ready.text).toContain("200/200");
+    expect(ready.text).toContain("1.5%");
+    add(db, 2, "false");
+    expect(p2Row(db).verdict).toBe("wait");
+    db.close();
   });
 });

@@ -4,12 +4,14 @@ import {
   fetchPerpsExchangeStats,
   fetchPerpsInstruments,
   fetchPerpsLeaderboard,
+  fetchPerpsPortfolio,
   fetchPerpsPositionsAll,
   fetchPerpsStatistics,
   fetchPerpsTickers,
   PERPS_GAP_MS,
   PerpsRateLimited,
   type PerpsFetcher,
+  type PerpsPortfolio,
 } from "./client";
 import {
   hourOf,
@@ -289,6 +291,14 @@ export class PerpsCollector {
     }
     writeRun(db, run);
     return true;
+  }
+
+  /**
+   * 读一个账户的持仓（info/portfolio，权重 5）。和采集共用一个请求闸门（两次请求至少隔 250 毫秒）。调用方先向
+   * 全站预算（lib/perps/portfolioBudget.ts）拿一次，这里不管预算。
+   */
+  portfolio(address: string): Promise<PerpsPortfolio> {
+    return fetchPerpsPortfolio(address, { fetcher: this.fetcher });
   }
 
   /** 每 5 分钟一步：大户仓位一轮。上一轮还在跑、退避期里、还没有品种时跳过。 */

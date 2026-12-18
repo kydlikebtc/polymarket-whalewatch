@@ -31,6 +31,7 @@ import type {
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
+export const PERPS_FALSE_CHECKS_KEEP_DAYS = 30;
 export const PERPS_EVENTS_KEEP_DAYS = 90;
 
 export function initializePerpsSchema(db: DB): void {
@@ -353,7 +354,7 @@ export function writeStatsDay(
 export function prunePerps(
   db: DB,
   nowSec: number,
-): { m1: number; h1: number; events: number } {
+): { m1: number; h1: number; events: number; checks: number } {
   const m1 = db
     .prepare("DELETE FROM perps_series_1m WHERE minute < ?")
     .run(nowSec - PERPS_1M_KEEP_DAYS * 86_400).changes;
@@ -363,5 +364,14 @@ export function prunePerps(
   const events = db
     .prepare("DELETE FROM perps_events WHERE ts < ?")
     .run(nowSec - PERPS_EVENTS_KEEP_DAYS * 86_400).changes;
-  return { m1, h1, events };
+  // 关口 P2 的误报核对（T30，lib/perps/falseCheck.ts）：读数只看 7 天，留 30 天。
+  let checks = 0;
+  try {
+    checks = db
+      .prepare("DELETE FROM perps_false_checks WHERE sampled_at < ?")
+      .run(nowSec - PERPS_FALSE_CHECKS_KEEP_DAYS * 86_400).changes;
+  } catch {
+    checks = 0;
+  }
+  return { m1, h1, events, checks };
 }
