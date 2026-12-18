@@ -155,6 +155,12 @@ import {
   SETTLE_RISK_STEP_SEC,
   settleRiskLogLine,
 } from "../lib/settleRisk";
+import {
+  EXIT_STEP_SEC,
+  positionExitLogLine,
+  recordExitRun,
+  runPositionExitPass,
+} from "../lib/myPositions";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { withSendHealth, wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1978,6 +1984,24 @@ export function startAlertEngine(): void {
   }
   // 首轮在启动 11 分钟后:行情快照(第 620 秒)的第一轮已经写完,有市场可打分。
   setTimeout(settleRiskLoop, 660_000);
+
+  // --- 聪明钱减仓提醒(Y16,T15,lib/myPositions.ts) -----------------------------------
+  // 每小时一轮:开了提醒(position_exit_rules)的付费用户的钱包读一次持仓(全站最多 200 个,3 个并发),
+  // 用户持有的那一边聪明钱 24 小时少了超过设定比例就进他的通知。站点开关 my_position_exit 默认关,
+  // 关着时这一轮只记一行「没跑」。不打心跳。
+  async function positionExitLoop() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const r = await runPositionExitPass(db, { nowSec });
+      recordExitRun(db, r, nowSec);
+      if (!r.skipped) console.log(positionExitLogLine(r));
+    } catch (e) {
+      console.error("[engine] position exit pass failed", e);
+    }
+    setTimeout(positionExitLoop, EXIT_STEP_SEC * 1000);
+  }
+  // 首轮在启动 13 分钟后:持仓快照和行情快照的第一轮都已经写完。
+  setTimeout(positionExitLoop, 780_000);
 
   // --- 跨平台价差(Coinglass 方向第五期 G18,2026-11-12) -----------------------------
   // /compare 要的 Kalshi 读数,每 10 分钟一轮(lib/kalshiSweep.ts):翻 Kalshi 开着的事件

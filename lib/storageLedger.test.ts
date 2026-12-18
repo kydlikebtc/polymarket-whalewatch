@@ -578,6 +578,8 @@ describe("PERMANENT_TABLES", () => {
       "perps_stats_day",
       "settle_risk",
       "saved_screens",
+      "user_wallets",
+      "position_exit_rules",
     ]);
     const db = openDb(":memory:");
     try {

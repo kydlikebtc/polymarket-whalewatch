@@ -25,6 +25,11 @@ import {
   settleRiskPublicGate,
 } from "./settleRisk";
 import { loadCrosscheckReport } from "./settlementCrosscheck";
+import {
+  getMyPositionExit,
+  positionExitGateText,
+  readPositionExitStatus,
+} from "./myPositions";
 import { listTargets } from "./tgTargets";
 import { webPushConfig } from "./webPush";
 import { readLeadsSummary } from "./winnerLeads";
@@ -370,6 +375,18 @@ function readSettleRiskGate(ctx: GateCtx): GateResult {
   };
 }
 
+function readMyPositionExit(ctx: GateCtx): GateResult {
+  const state: GateState = getMyPositionExit(ctx.db) ? "on" : "off";
+  const s = readPositionExitStatus(ctx.db, ctx.nowSec);
+  const reading = {
+    users: s.users,
+    wallets: s.wallets,
+    queued: s.queued,
+    lastRun: s.lastRun,
+  };
+  return { verdict: "ready", state, text: positionExitGateText(s), reading };
+}
+
 // ---------------------------------------------------------------------------
 // 要人看的几项
 
@@ -665,6 +682,21 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: false,
     read: readSettleRiskGate,
+  },
+  {
+    id: "my_position_exit",
+    kind: "switch",
+    label: "聪明钱减仓提醒",
+    changes:
+      "个人页「我的持仓」可以开「聪明钱减仓」提醒，开了的用户的钱包每小时读一次持仓",
+    basis: "运营者决定：每小时最多 200 个钱包的上游读数扛得住",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readMyPositionExit,
   },
   {
     id: "hedge_tag",
