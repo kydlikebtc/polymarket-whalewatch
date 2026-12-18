@@ -12,6 +12,7 @@ import {
   TONE_COLOR,
   usdShort,
 } from "../format";
+import { Panel } from "../home/Panel";
 import { useLang } from "../i18n";
 import { agoText, Dash, num } from "../markets/marketColumns";
 import { DataTable, type DataColumn } from "../table/DataTable";
@@ -26,6 +27,7 @@ import {
   Tag,
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
+import { OpensIn, opensAtText } from "./OpensIn";
 import {
   filterPerpsRows,
   fundingAnnualText,
@@ -41,9 +43,12 @@ import {
 // 永续总表（Y6，T27，2026-12-17）：Polymarket 永续合约的全部品种一页看完，点名字进品种页。
 //
 // 数全部来自本地：/api/perps/board（lib/perps/board.ts），是引擎的永续采集循环（T7）每分钟读的行情、
-// 每 5 分钟读的大户仓位和 24 小时统计、每天读的品种信息和全站统计。页面每 60 秒拉一次。
+// 每 5 分钟读的大户仓位和 24 小时统计、每小时读的品种信息（Z2 之前每天一次）和每天读的全站统计。页面每 60 秒拉一次。
 //
 // 只展示：永续数据这一期不进告警、战绩、带 key 的对外接口和 CSV 导出（表格没有「导出 CSV」）。
+//
+// Z2：上游先上架、后开盘的品种（品种信息带 opens_at，还没到点）不进总表，单列在表上方「即将开盘」：品种、品类、
+// 最高杠杆、开盘时间和倒计时；不计入品种数、未平仓合计和品类计数。过了开盘时间，下一次刷新回到总表。
 
 const REFRESH_MS = 60_000;
 const DEFAULT_SORT: SortState = { key: "oi", dir: "desc" };
@@ -324,7 +329,7 @@ export default function PerpsPage() {
             <ul style={{ margin: 0, paddingLeft: "1.2em" }}>
               <li>
                 {t(
-                  "数全部来自 Polymarket 永续合约公开的行情接口：本站每分钟读一次行情，每 5 分钟读一次每个品种的大户仓位和 24 小时统计，每天读一次品种信息和全站统计。",
+                  "数全部来自 Polymarket 永续合约公开的行情接口：本站每分钟读一次行情，每 5 分钟读一次每个品种的大户仓位和 24 小时统计，每小时读一次品种信息，每天读一次全站统计。",
                 )}
               </li>
               <li>
@@ -424,6 +429,38 @@ export default function PerpsPage() {
               </div>
             </StatCard>
           </section>
+
+          {board.upcoming.length > 0 ? (
+            <Panel
+              className="perps-upcoming-panel"
+              title={t("即将开盘")}
+              caveat={t(
+                "上游已经上架、还没开盘的品种：开盘前不能下单，没有成交和未平仓，标记价只是参考。不计入上面的品种数、未平仓合计和下面的品类计数，过了开盘时间回到总表。",
+              )}
+            >
+              <ul className="perps-upcoming">
+                {board.upcoming.map((r) => (
+                  <li key={r.instrumentId} className="perps-upcoming__item">
+                    <Link href={`/perps/${encodeURIComponent(r.slug)}`}>
+                      {r.display}
+                    </Link>
+                    <span className="muted">
+                      {t(PERPS_CATEGORY_LABEL[r.category])}
+                      {r.maxLeverage != null
+                        ? ` · ${t("最高 {n} 倍", { n: r.maxLeverage })}`
+                        : ""}
+                    </span>
+                    <span>
+                      {t("{time} 开盘", {
+                        time: opensAtText(r.opensAt!, lang),
+                      })}
+                    </span>
+                    <OpensIn at={r.opensAt!} />
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
 
           <DataTable<PerpsBoardRow>
             id="perps-board"

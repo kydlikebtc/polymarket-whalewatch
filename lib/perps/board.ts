@@ -17,6 +17,9 @@ import {
 //   null（读失败和真没有大户分不开，T29 补读取记录之前一律当读不到）。
 // - 已下架（settled）的品种不列；只能平仓（close_only）的照常列，带标记。
 // - 读不到的格子一律 null，页面显示横线。
+// - Z2：品种信息带的开盘时刻（opens_at）还没到的品种不进总表，单列在 upcoming（按开盘时刻排），不计入品种数、
+//   未平仓合计和品类计数；过了开盘时刻自动回到总表。
+// - Z2：资金费率曲线里本站没读到的小时，用上游的结算记录（perps_funding_hour，第一次见到品种时往回补 30 天）补。
 
 export const PERPS_LOOKBACK_SLACK_SEC = 5 * 60;
 /** 24 小时统计多久没更新就不算（每 5 分钟一轮，给两轮多一点余量）。 */
@@ -58,6 +61,8 @@ export interface PerpsBoardRow {
   markIndexGap: number | null;
   maxLeverage: number | null;
   updatedAt: number;
+  /** 还没开盘时是开盘时刻（秒）；已经开盘、或者上游没给是 null（Z2）。 */
+  opensAt: number | null;
 }
 
 export interface PerpsBoardKpis {
@@ -78,6 +83,8 @@ export interface PerpsBoard {
   stale: boolean;
   kpis: PerpsBoardKpis;
   rows: PerpsBoardRow[];
+  /** 已上架、还没开盘的品种，按开盘时刻从早到晚（Z2）。不在 rows 里，不计入 kpis。 */
+  upcoming: PerpsBoardRow[];
   /** 最新一轮大户仓位的时刻。 */
   positionsRound: number | null;
 }
@@ -103,6 +110,7 @@ interface InstRow {
   max_leverage: number | null;
   risk_tiers: string | null;
   updated_at: number;
+  opens_at: number | null;
 }
 
 const ratio = (now: number | null, then: number | null) =>
@@ -181,6 +189,7 @@ function rowOf(
     markIndexGap: ratio(r.mark_price, r.index_price),
     maxLeverage: r.max_leverage,
     updatedAt: r.updated_at,
+    opensAt: r.opens_at != null && r.opens_at > nowSec ? r.opens_at : null,
   };
 }
 
@@ -207,7 +216,7 @@ function whaleSides(
 
 const INST_SQL = `SELECT instrument_id, symbol, display_symbol, base_asset, category, close_only, settled, mark_price,
   index_price, oi_usd, funding_rate, funding_interval_sec, next_funding, long_count, short_count, volume_24h, stats_at,
-  max_leverage, risk_tiers, updated_at FROM perps_instruments`;
+  max_leverage, risk_tiers, updated_at, opens_at FROM perps_instruments`;
 
 export function readPerpsBoard(db: DB, nowSec: number): PerpsBoard {
   const insts = (db.prepare(INST_SQL).all() as InstRow[]).filter(
@@ -215,11 +224,17 @@ export function readPerpsBoard(db: DB, nowSec: number): PerpsBoard {
   );
   const round = latestRound(db);
   const whales = whaleSides(db, round);
-  const rows = insts
-    .map((r) => rowOf(db, r, whales, nowSec))
+  const all = insts.map((r) => rowOf(db, r, whales, nowSec));
+  const rows = all
+    .filter((r) => r.opensAt == null)
     .sort(
       (a, b) =>
         (b.oiUsd ?? -1) - (a.oiUsd ?? -1) || a.symbol.localeCompare(b.symbol),
+    );
+  const upcoming = all
+    .filter((r) => r.opensAt != null)
+    .sort(
+      (a, b) => a.opensAt! - b.opensAt! || a.symbol.localeCompare(b.symbol),
     );
   const asOf = insts.length
     ? Math.max(...insts.map((r) => r.updated_at))
@@ -251,6 +266,7 @@ export function readPerpsBoard(db: DB, nowSec: number): PerpsBoard {
       weekBoardDay: board?.day ?? null,
     },
     rows,
+    upcoming,
     positionsRound: round,
   };
 }
@@ -285,6 +301,8 @@ export interface PerpsInstrumentView {
   range: PerpsRange;
   /** 小时表第一行的时刻：本站从这时开始记。 */
   recordedSince: number | null;
+  /** 上游资金费率结算记录（Z2 补的）最早的一小时；没补过是 null。曲线从它和 recordedSince 里早的那个画起。 */
+  fundingHistorySince: number | null;
   points: PerpsHourPoint[];
   positionsRound: number | null;
   positions: PerpsPositionRow[];
@@ -313,7 +331,7 @@ export function readPerpsInstrument(
   const row = rowOf(db, inst, whaleSides(db, round), nowSec);
   const since =
     range === "all" ? 0 : nowSec - (range === "7d" ? 7 : 30) * 86_400;
-  const points = (
+  const own = (
     db
       .prepare(
         `SELECT hour, mark_close, oi_usd, funding_rate FROM perps_series_1h
@@ -331,9 +349,15 @@ export function readPerpsInstrument(
     oiUsd: p.oi_usd,
     fundingRate: p.funding_rate,
   }));
+  const points = withFundingHistory(db, inst.instrument_id, own, since);
   const first = db
     .prepare(
       "SELECT MIN(hour) AS h FROM perps_series_1h WHERE instrument_id = ?",
+    )
+    .get(inst.instrument_id) as { h: number | null };
+  const histFirst = db
+    .prepare(
+      "SELECT MIN(hour) AS h FROM perps_funding_hour WHERE instrument_id = ?",
     )
     .get(inst.instrument_id) as { h: number | null };
   const positions =
@@ -372,6 +396,7 @@ export function readPerpsInstrument(
     row,
     range,
     recordedSince: first.h ?? null,
+    fundingHistorySince: histFirst.h ?? null,
     points,
     positionsRound: round,
     positions,
@@ -386,6 +411,37 @@ export function readPerpsInstrument(
       inst.mark_price,
     ),
   };
+}
+
+/**
+ * 本站小时读数并上上游的资金费率结算记录（Z2）：本站这一小时有费率就用本站的；没有费率、或者这一小时本站根本没读到，
+ * 用结算记录补（没读到的小时补出来的点只有费率，标记价和未平仓是 null）。按小时从早到晚。
+ */
+export function withFundingHistory(
+  db: DB,
+  instrumentId: number,
+  own: readonly PerpsHourPoint[],
+  sinceSec: number,
+): PerpsHourPoint[] {
+  const hist = db
+    .prepare(
+      "SELECT hour, rate FROM perps_funding_hour WHERE instrument_id = ? AND hour >= ?",
+    )
+    .all(instrumentId, sinceSec) as { hour: number; rate: number }[];
+  if (hist.length === 0) return [...own];
+  const byHour = new Map(own.map((p) => [p.hour, { ...p }]));
+  for (const h of hist) {
+    const p = byHour.get(h.hour);
+    if (!p)
+      byHour.set(h.hour, {
+        hour: h.hour,
+        markClose: null,
+        oiUsd: null,
+        fundingRate: h.rate,
+      });
+    else if (p.fundingRate == null) p.fundingRate = h.rate;
+  }
+  return [...byHour.values()].sort((a, b) => a.hour - b.hour);
 }
 
 /** 站点地图：没下架的品种页路径段。 */

@@ -31,14 +31,17 @@ import {
 } from "../fundingView";
 import {
   fundingAnnualText,
+  fundingHistoryEarlier,
   fundingIntervalKey,
   fundingRateText,
   perpsChartModel,
+  perpsChartSince,
 } from "../perpsView";
 
 // 资金费率看板（Y7，T28，2026-12-17）：哪些永续品种的资金费率极端，以及它这几天怎么变的。三块：
 //   ① 当期费率排行，正负各一列（/api/perps/funding，lib/perps/funding.ts readFundingBoard）；
-//   ② 品种 × 小时的热力格，最近 7 天（或 48 小时），读本站的小时表 perps_series_1h，没读到的小时画斜线格；
+//   ② 品种 × 小时的热力格，最近 7 天（或 48 小时），读本站的小时表 perps_series_1h，本站没读到的小时用上游的
+//      资金费率结算记录补（Z2，perps_funding_hour），两边都没有的画斜线格；
 //   ③ 选中一个品种的费率曲线（/api/perps/instrument/<slug>?range=7d，和品种页同一个读法）。
 // 全部零上游。资金费率提醒（个人规则 perps_funding）在个人页「监控规则」里设，默认关。
 
@@ -213,7 +216,7 @@ export default function PerpsFundingPage() {
             curve.points,
             "7d",
             curve.updatedAt,
-            curve.recordedSince,
+            perpsChartSince(curve),
           )
         : null,
     [curve],
@@ -313,7 +316,7 @@ export default function PerpsFundingPage() {
               </li>
               <li>
                 {t(
-                  "排行用上游行情里的当期费率，本站每分钟读一次。热力格和曲线读本站自己记的小时表：每个整点小时记最后一次读到的费率，没读到的小时画成斜线格，不当成 0。",
+                  "排行用上游行情里的当期费率，本站每分钟读一次。热力格和曲线读本站自己记的小时表：每个整点小时记最后一次读到的费率；本站没读到的小时用上游的资金费率结算记录补（第一次见到一个品种时往回补 30 天），两边都没有的画成斜线格，不当成 0。",
                 )}
               </li>
               <li>
@@ -436,11 +439,23 @@ export default function PerpsFundingPage() {
                 </div>
                 <div>
                   {board.recordedSince != null
-                    ? t(
-                        "本站记录始于 {time}，更早的小时是斜线格。右边一列是这段时间绝对值最大的一小时。",
-                        { time: when(board.recordedSince) },
+                    ? fundingHistoryEarlier(
+                        board.recordedSince,
+                        board.historySince,
                       )
-                    : t("本站还没有整点小时的读数。")}
+                      ? t(
+                          "本站记录始于 {time}；更早的格子用上游的资金费率结算记录补（往回最多 30 天），两边都没有的是斜线格。右边一列是这段时间绝对值最大的一小时。",
+                          { time: when(board.recordedSince) },
+                        )
+                      : t(
+                          "本站记录始于 {time}，更早的小时是斜线格。右边一列是这段时间绝对值最大的一小时。",
+                          { time: when(board.recordedSince) },
+                        )
+                    : board.historySince != null
+                      ? t(
+                          "本站还没有整点小时的读数；格子是上游的资金费率结算记录（往回最多 30 天）。",
+                        )
+                      : t("本站还没有整点小时的读数。")}
                 </div>
               </>
             }
@@ -478,10 +493,22 @@ export default function PerpsFundingPage() {
             }
             note={
               curve?.recordedSince != null
-                ? t("近 7 天，每小时一段。本站从 {time} 开始记这个品种。", {
-                    time: when(curve.recordedSince),
-                  })
-                : undefined
+                ? fundingHistoryEarlier(
+                    curve.recordedSince,
+                    curve.fundingHistorySince,
+                  )
+                  ? t(
+                      "近 7 天，每小时一段。本站从 {time} 开始记这个品种，更早的资金费率是上游的结算记录。",
+                      { time: when(curve.recordedSince) },
+                    )
+                  : t("近 7 天，每小时一段。本站从 {time} 开始记这个品种。", {
+                      time: when(curve.recordedSince),
+                    })
+                : curve?.fundingHistorySince != null
+                  ? t(
+                      "近 7 天，每小时一段。资金费率是上游的结算记录，本站还没记满一个整点小时。",
+                    )
+                  : undefined
             }
           >
             {curveError ? (

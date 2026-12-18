@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  PERPS_BOARD_SORTS,
   PERPS_BOARD_WINDOWS,
+  PERPS_LEADER_TABS,
   PERPS_LEADER_TOP,
   type PerpsLeaderRowView,
-  type PerpsLeaderSort,
+  type PerpsLeaderTab,
   type PerpsLeaderView,
   type PerpsLeaderWindow,
+  type PerpsWinRowView,
+  type PerpsWinsView,
 } from "../../../lib/perps/leaderboard";
 import {
   count,
@@ -30,6 +32,8 @@ import { PerpsAddr } from "../PerpsAddr";
 // 永续排行榜（Y10，T32）：Polymarket 永续官方排行榜，日、周、月、全部四个窗口 × 盈亏、回报率、成交、账户价值
 // 四种排序，各取前 100。/api/perps/leaderboard 按需读上游、缓存 10 分钟（lib/perps/leaderboard.ts）。周 × 盈亏
 // 多一列「7 天前」：本站每天存的周盈亏榜前 500 名里 7 天前那天的名次。点地址进永续钱包页。
+// Z2：第五个页签「单笔盈利」（sort=wins）：上游的单笔平仓盈利榜，一行一次平仓，同一个地址可以占好几行，最多 100 行，
+// 缓存 5 分钟；列名次 · 地址、品种、方向、盈利、杠杆、平仓时间。
 
 const WINDOW_LABEL: Record<PerpsLeaderWindow, string> = {
   day: "日",
@@ -37,11 +41,12 @@ const WINDOW_LABEL: Record<PerpsLeaderWindow, string> = {
   month: "月",
   all: "全部",
 };
-const SORT_LABEL: Record<PerpsLeaderSort, string> = {
+const SORT_LABEL: Record<PerpsLeaderTab, string> = {
   pnl: "盈亏",
   roi: "回报率",
   volume: "成交额",
   value: "账户价值",
+  wins: "单笔盈利",
 };
 const DEFAULT_SORT: SortState = { key: "rank", dir: "asc" };
 
@@ -68,8 +73,9 @@ export default function PerpsLeaderboardPage() {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const [win, setWin] = useState<PerpsLeaderWindow>("week");
-  const [by, setBy] = useState<PerpsLeaderSort>("pnl");
+  const [by, setBy] = useState<PerpsLeaderTab>("pnl");
   const [view, setView] = useState<PerpsLeaderView | null>(null);
+  const [wins, setWins] = useState<PerpsWinsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [hydrated, setHydrated] = useState(false);
@@ -93,10 +99,13 @@ export default function PerpsLeaderboardPage() {
       const res = await fetch(
         `/api/perps/leaderboard?window=${win}&sort=${by}`,
       );
-      const j = (await res.json()) as PerpsLeaderView & { error?: string };
+      const j = (await res.json()) as (PerpsLeaderView | PerpsWinsView) & {
+        error?: string;
+      };
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
       if (mine !== seq.current) return;
-      setView(j);
+      if (by === "wins") setWins(j as PerpsWinsView);
+      else setView(j as PerpsLeaderView);
       setError(null);
       setSort(DEFAULT_SORT);
     } catch (e) {
@@ -113,8 +122,8 @@ export default function PerpsLeaderboardPage() {
     if ((PERPS_BOARD_WINDOWS as readonly string[]).includes(w ?? ""))
       setWin(w as PerpsLeaderWindow);
     const s = q.get("sort");
-    if ((PERPS_BOARD_SORTS as readonly string[]).includes(s ?? ""))
-      setBy(s as PerpsLeaderSort);
+    if ((PERPS_LEADER_TABS as readonly string[]).includes(s ?? ""))
+      setBy(s as PerpsLeaderTab);
     setHydrated(true);
   }, []);
   useEffect(() => {
@@ -208,8 +217,122 @@ export default function PerpsLeaderboardPage() {
     return cols;
   }, [t, weekAgo]);
 
-  const nowSec = view?.updatedAt ?? Math.floor(Date.now() / 1000);
+  const winColumns = useMemo<DataColumn<PerpsWinRowView>[]>(
+    () => [
+      {
+        key: "rank",
+        label: t("名次 · 地址"),
+        locked: true,
+        card: "head",
+        firstDir: "asc",
+        sortValue: (r) => r.rank,
+        render: (r) => (
+          <span className="cell-stack cell-stack--start">
+            <span>
+              <span className="num muted">#{r.rank}</span>{" "}
+              <PerpsAddr account={r.account} />
+            </span>
+            {r.inPrediction ? (
+              <Link className="cell-sub" href={`/wallet/${r.account}`}>
+                {t("预测盘也有这个地址")}
+              </Link>
+            ) : null}
+          </span>
+        ),
+      },
+      {
+        key: "symbol",
+        label: t("品种"),
+        sortValue: (r) => r.display,
+        render: (r) =>
+          r.display == null ? (
+            <Dash />
+          ) : r.slug ? (
+            <Link href={`/perps/${encodeURIComponent(r.slug)}`}>
+              {r.display}
+            </Link>
+          ) : (
+            r.display
+          ),
+      },
+      {
+        key: "side",
+        label: t("方向"),
+        sortValue: (r) => r.side,
+        render: (r) =>
+          r.side == null ? (
+            <Dash />
+          ) : (
+            <span
+              style={{ color: TONE_COLOR[r.side === "long" ? "up" : "down"] }}
+            >
+              {t(r.side === "long" ? "多头" : "空头")}
+            </span>
+          ),
+      },
+      {
+        key: "pnl",
+        label: t("盈利"),
+        tip: t("这一次平仓实现的盈利，上游给的数。"),
+        align: "right",
+        sortValue: (r) => r.pnl,
+        bar: { kind: "amount", value: (r) => r.pnl },
+        render: (r) =>
+          r.pnl == null ? (
+            <Dash />
+          ) : (
+            <span style={{ color: TONE_COLOR[toneOf(r.pnl)] }}>
+              {signedUsdShort(r.pnl)}
+            </span>
+          ),
+      },
+      {
+        key: "leverage",
+        label: t("杠杆"),
+        tip: t(
+          "平仓成交那一刻的杠杆，上游 2026-11-19 起才有，之前的单子是「—」。",
+        ),
+        align: "right",
+        sortValue: (r) => r.leverage,
+        render: (r) => (r.leverage == null ? <Dash /> : num(`${r.leverage}×`)),
+      },
+      {
+        key: "at",
+        label: t("平仓时间"),
+        tip: t("上游给的这一笔平仓的时间，按你的本地时间写。"),
+        align: "right",
+        sortValue: (r) => r.at,
+        render: (r) =>
+          r.at == null ? (
+            <Dash />
+          ) : (
+            <span className="cell-stack">
+              <span>
+                {num(
+                  new Date(r.at * 1000).toLocaleString(locale, {
+                    month: "numeric",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: false,
+                  }),
+                )}
+              </span>
+              <span className="cell-sub">
+                {agoText(r.at, wins?.updatedAt ?? r.at, t)}
+              </span>
+            </span>
+          ),
+      },
+    ],
+    [t, locale, wins?.updatedAt],
+  );
+
+  const nowSec =
+    (by === "wins" ? wins?.updatedAt : view?.updatedAt) ??
+    Math.floor(Date.now() / 1000);
   const sep = lang === "en" ? " " : "";
+  const winsShown = by === "wins" && wins != null && wins.window === win;
 
   return (
     <main className="ds-main ds-main--wide">
@@ -231,6 +354,11 @@ export default function PerpsLeaderboardPage() {
               </li>
               <li>
                 {t(
+                  "「单笔盈利」是上游的单笔平仓盈利榜：每一行是一次平仓赚的钱，同一个地址可以占好几行；每个窗口最多前 100 笔，本站缓存 5 分钟。",
+                )}
+              </li>
+              <li>
+                {t(
                   "同一个地址在预测盘钱包表里也有时给一个链接；地址一样不等于是同一个人。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。",
                 )}
               </li>
@@ -238,7 +366,7 @@ export default function PerpsLeaderboardPage() {
           </CaveatChip>
         }
         desc={t(
-          "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名。点地址看这个账户的永续持仓。",
+          "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名；另有单笔盈利榜（一次平仓赚得最多的前 100 笔）。点地址看这个账户的永续持仓。",
           { n: PERPS_LEADER_TOP },
         )}
       />
@@ -253,9 +381,9 @@ export default function PerpsLeaderboardPage() {
           value={win}
           onChange={setWin}
         />
-        <Segmented<PerpsLeaderSort>
+        <Segmented<PerpsLeaderTab>
           ariaLabel={t("排序")}
-          options={PERPS_BOARD_SORTS.map((s) => ({
+          options={PERPS_LEADER_TABS.map((s) => ({
             value: s,
             label: t(SORT_LABEL[s]),
           }))}
@@ -265,10 +393,66 @@ export default function PerpsLeaderboardPage() {
       </div>
 
       {error ? <LoadError error={error} onRetry={() => void load()} /> : null}
-      {!view && !error ? <div className="ds-empty">{t("加载中…")}</div> : null}
-      {view && loading ? <div className="ds-hint">{t("加载中…")}</div> : null}
+      {(by === "wins" ? !winsShown : !view) && !error ? (
+        <div className="ds-empty">{t("加载中…")}</div>
+      ) : null}
+      {(by === "wins" ? winsShown : view) && loading ? (
+        <div className="ds-hint">{t("加载中…")}</div>
+      ) : null}
 
-      {view ? (
+      {winsShown ? (
+        <>
+          {wins.stale ? (
+            <div
+              className="ds-callout ds-callout--warn"
+              style={{ marginBottom: "var(--s-4)" }}
+            >
+              {t("这次没读到上游的排行榜，表里是 {ago} 读到的。", {
+                ago: agoText(wins.readAt ?? nowSec, nowSec, t),
+              })}
+            </div>
+          ) : null}
+          {wins.readAt == null && wins.error ? (
+            <div
+              className="ds-callout ds-callout--warn"
+              style={{ marginBottom: "var(--s-4)" }}
+            >
+              {t("没读到上游的排行榜，稍后再试。")}
+              <div className="ds-hint">{wins.error}</div>
+            </div>
+          ) : null}
+          <DataTable<PerpsWinRowView>
+            id="perps-wins"
+            ariaLabel={t("永续单笔盈利榜")}
+            columns={winColumns}
+            rows={wins.rows}
+            rowKey={(r) => `${r.rank}:${r.account}:${r.at ?? ""}`}
+            sort={sort}
+            onSort={setSort}
+            exportable={false}
+            empty={
+              <div className="ds-empty">
+                {wins.readAt == null
+                  ? t("还没有读到这个窗口的单笔盈利榜。")
+                  : t("上游这个窗口的单笔盈利榜是空的。")}
+              </div>
+            }
+            footer={
+              wins.readAt != null ? (
+                <div className="note-strip">
+                  {t("{window}榜，单笔盈利前 {n} 笔，读于 {ago}。", {
+                    window: t(WINDOW_LABEL[wins.window]),
+                    n: count(wins.rows.length),
+                    ago: agoText(wins.readAt, nowSec, t),
+                  })}
+                </div>
+              ) : undefined
+            }
+          />
+        </>
+      ) : null}
+
+      {by !== "wins" && view ? (
         <>
           {view.stale ? (
             <div

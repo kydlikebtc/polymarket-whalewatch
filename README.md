@@ -182,7 +182,7 @@ Requirements: **Node 22** (what the Docker image builds and ships on; `package.j
 npm install
 
 npm run dev            # dashboard + embedded engine → http://localhost:3000
-npm run test           # 8336 tests across 744 files, no network, ~2.5 min
+npm run test           # 8362 tests across 744 files, no network, ~2.5 min
 npm run typecheck      # tsc --noEmit
 npm run worker         # optional: run the engine as a standalone process instead
 
@@ -279,7 +279,7 @@ scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkfo
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
 ```
 
-Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8336 tests across 744 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
+Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8362 tests across 744 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
 State lives in one SQLite file (178 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
@@ -428,6 +428,8 @@ State lives in one SQLite file (178 tables). Most of it is **rebuildable cache**
 - [x] Perps leaderboard and wallet pages (Y10, `/perps/leaderboard`, `/perps/wallet/<address>`, `lib/perps/leaderboard.ts`, `lib/perps/wallet.ts`): the official leaderboard (day/week/month/all × P&L/return/volume/account value, top 100, cached 10 minutes) with the weekly rank 7 days ago from `perps_leaderboard_day` (weekly P&L top 500 stored daily, 400 days); any address's equity and positions read on demand (cached 5 minutes, shared 30-a-minute budget, 429 + `Retry-After` past it, the site's own events and ranks still shown). No leverage or liquidation price upstream, so none shown; notional is the site's. Perps and prediction-market wallet pages link to each other.
 - [x] Follow check on alerts (Y21, `lib/followVerdict.ts`): within 10 minutes of each large or smart-money buy alert (and each pushed order root) the engine reads the best ask once and gives 可跟 / 贵了 / 别追 / 不评 from the chase (ask − whale average), the wallet's followable verdict, similar alerts' 90-day return when followed 5 minutes later, and later the settlement risk. The two chase limits are derived once from the last 90 days and frozen as rule v1 (`follow_verdict_v1`). Every call is graded at settlement at the recorded ask (`follow_verdicts`, 400 days); /alerts shows the tag, /manage 信号健康度 the record by verdict. Not in pushes, the record page or the external API.
 - [x] Follow check in pushes (Y21, switch `verdict_push`, default off): when on, Telegram large alerts (the call is made right before sending, at most 1.5 s more), order roots (added on the next edit once the call exists), Discord large cards and personal-rule notices carry one line 「🧭 跟单参考：可跟 · 现价比鲸鱼均价贵 1¢」 (no line for 不评), and personal rules can tick 「只收可跟」. Off = every message byte for byte as before. The switch sits under /manage 下游管线 → 合单引擎; the daily ops self-check reports when it is ready (可跟 group ≥ 30 settled markets, mean return above 别追).
+- [x] Directional markets (Z1, `lib/ladder.ts`): Protocol V2 directional events (gamma `moduleType: "directional"`) are read the way upstream labels them: threshold lines form an at-or-above ladder ordered by `instrumentIndex`, buckets form a range ladder whose edges come from the lines, voids stay out; wallet holdings carry a 「方向型 · 第 i/n 格」 tag from `/v2/positions` metadata. Other events parse exactly as before.
+- [x] Perps listings, biggest wins and funding history (Z2): instrument info is read every hour (and within 5 minutes of a new instrument), so an instrument listed before it opens (`opens_at`) sits above `/perps` under 「即将开盘」 with a countdown, outside the counts, until the opening time; `/perps/leaderboard` gains a 「单笔盈利」 tab from `leaderboard/wins` (top 100 single closes with leverage, cached 5 minutes); the first time the collector sees an instrument it backfills 30 days of upstream funding settlements into `perps_funding_hour` (3 instruments a step, 400 days), which fill the funding grid and curves where the site's own hourly record has no reading.
 - [ ] Order-book walls (large resting orders by price level): the one item of the market-data plan left out, because watching order books live needs its own process, and this round kept one machine, one process and one SQLite file
 
 ---

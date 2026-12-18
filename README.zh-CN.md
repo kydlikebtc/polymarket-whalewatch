@@ -181,7 +181,7 @@ docker compose logs -f     # 引擎心跳：[engine] starting · [consensus] win
 npm install
 
 npm run dev            # 看板 + 嵌入式引擎 → http://localhost:3000
-npm run test           # 712 个文件共 8132 个测试，不联网，约 2 分钟
+npm run test           # 744 个文件共 8362 个测试，不联网，约 2.5 分钟
 npm run typecheck      # tsc --noEmit
 npm run worker         # 可选：把引擎作为独立进程跑
 
@@ -273,7 +273,7 @@ scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkfo
 docs/           接口契约、设计与实现文档、截图  → docs/README.md
 ```
 
-技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。712 个文件共 8132 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
+技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。744 个文件共 8362 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
 
 状态全部落在一个 SQLite 文件里（178 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
 
@@ -422,6 +422,8 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 - [x] 永续排行榜和永续钱包页（Y10，`/perps/leaderboard`、`/perps/wallet/<地址>`，`lib/perps/leaderboard.ts`、`lib/perps/wallet.ts`）：官方排行榜（日、周、月、全部 × 盈亏、回报率、成交额、账户价值，各前 100，缓存 10 分钟），周榜按盈亏排时带「7 天前」名次（`perps_leaderboard_day`：每天存周盈亏榜前 500，留 400 天）；任意地址的权益和持仓按需读（缓存 5 分钟，全站每分钟 30 次，超了回 429 和 Retry-After，本站已有的开平仓和名次照样显示）。上游没有杠杆和清算价，所以不显示；名义价值是本站算的。永续和预测盘两个钱包页互相给链接。
 - [x] 跟单参考（Y21，`lib/followVerdict.ts`）：每条大额、聪明钱的买入提醒（和推送模式的合单首发）入库后 10 分钟内，引擎读一次卖一价，按追价（卖一价 − 鲸鱼均价）、钱包跟不跟得上、同类提醒 90 天「5 分钟后跟」的回报（之后还有结算风险）给出可跟 / 贵了 / 别追 / 不评。两个追价门槛按过去 90 天的数据推导一次后冻结成规则 v1（`follow_verdict_v1`）。每个结论结算后按记录的卖一价算对错（`follow_verdicts`，保留 400 天）；`/alerts` 每行显示标签，`/manage` 信号健康度看按结论分组的战绩。不进推送、战绩页和对外接口。
 - [x] 跟单参考进推送（Y21，开关 `verdict_push`，默认关）：打开后 Telegram 大额推送（发之前下结论，最多多等 1.5 秒）、合单根消息（结论有了之后随下一次编辑补上）、Discord 大额卡片和个人规则的通知多一行「🧭 跟单参考：可跟 · 现价比鲸鱼均价贵 1¢」（不评不出这一行），个人规则可以勾「只收可跟」。关着时所有消息和以前逐字节一样。开关在 `/manage` 下游管线 → 合单引擎；每日运维自检会报能不能开（可跟组满 30 个已结算市场、平均回报高于别追组）。
+- [x] 方向型市场（Z1，`lib/ladder.ts`）：Protocol V2 的方向型事件（gamma `moduleType: "directional"`）按上游的标注读：门槛线按 `instrumentIndex` 排成「不低于」梯，区间格的边界取门槛线、排成区间梯，void 不进梯；钱包持仓按 `/v2/positions` 的 metadata 标「方向型 · 第 i/n 格」。别的事件解析一字不改。
+- [x] 永续上新、单笔盈利榜和资金费率历史（Z2）：品种信息改成每小时读一次（新品种出现 5 分钟内也读），先上架、后开盘（`opens_at`）的品种在 `/perps` 表上方「即将开盘」单列、带倒计时，不计入各项合计，过了开盘时间回到总表；`/perps/leaderboard` 加「单笔盈利」页签（`leaderboard/wins`，一次平仓赚得最多的前 100 笔，带杠杆，缓存 5 分钟）；采集第一次见到一个品种时往回补 30 天上游的资金费率结算记录（`perps_funding_hour`，每步最多 3 个品种，留 400 天），本站小时表没有读数的格子和曲线用它补。
 - [ ] 盘口大单墙（按价位挂着的大额挂单）：行情方案里唯一没做的一项——实时盯盘口要单独一个进程，而这一轮定的是一台机器、一个进程、一个 SQLite 文件
 
 ---

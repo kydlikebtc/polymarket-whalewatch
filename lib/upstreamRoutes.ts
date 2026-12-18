@@ -272,6 +272,39 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     state: "current",
     migration: "n/a",
   },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/instruments",
+    usedBy: "永续采集:品种信息(品类、最高杠杆、分档、结算间隔、开盘时刻 opens_at),每小时一次",
+    state: "current",
+    migration: "n/a",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/statistics",
+    usedBy: "永续采集:每个品种的 24 小时成交额和开盘价,每轮大户仓位一次",
+    state: "current",
+    migration: "n/a",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/portfolio",
+    usedBy: "永续钱包页和误报核对:一个地址的权益和持仓",
+    state: "current",
+    migration: "n/a",
+    note: "address 必填;权重 5,和钱包页共用全站每分钟 30 次的预算",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/leaderboard/wins",
+    usedBy: "永续排行榜的「单笔盈利」页签(Z2)",
+    state: "current",
+    migration: "n/a",
+    note: "limit 只收 1–100,不认 offset",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/funding",
+    usedBy: "永续采集:第一次见到一个品种时往回补 30 天资金费率结算记录(Z2)",
+    state: "current",
+    migration: "n/a",
+    note: "按 start_timestamp / end_timestamp 时间窗翻页;带 cursor 回 400",
+  },
 
   // ---- Kalshi(跨平台价差) ----
   {

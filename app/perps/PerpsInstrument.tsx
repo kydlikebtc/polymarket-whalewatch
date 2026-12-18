@@ -46,12 +46,15 @@ import {
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import type { PairEvent } from "../../lib/perps/pairs";
 import { LiqCaveats } from "./LiqCaveats";
+import { OpensIn, opensAtText } from "./OpensIn";
 import { PerpEventsStrip } from "./PerpsPairStrip";
 import { PerpsAddr } from "./PerpsAddr";
 import {
   fundingAnnualText,
+  fundingHistoryEarlier,
   fundingRateText,
   perpsChartModel,
+  perpsChartSince,
   perpsPriceText,
 } from "./perpsView";
 
@@ -126,7 +129,8 @@ export function PerpsInstrumentPage({
 
   const nowSec = view.updatedAt;
   const model = useMemo(
-    () => perpsChartModel(view.points, view.range, nowSec, view.recordedSince),
+    () =>
+      perpsChartModel(view.points, view.range, nowSec, perpsChartSince(view)),
     [view, nowSec],
   );
 
@@ -386,6 +390,21 @@ export function PerpsInstrumentPage({
 
       <PerpEventsStrip events={pairedEvents} />
 
+      {r.opensAt != null ? (
+        <div
+          className="ds-callout perps-upcoming__item"
+          style={{ marginBottom: "var(--s-4)" }}
+        >
+          <span>
+            {t("还没开盘：{time} 开盘。", {
+              time: opensAtText(r.opensAt, lang),
+            })}
+          </span>
+          <OpensIn at={r.opensAt} />
+          <span>{t("开盘前不能下单，没有成交和未平仓，标记价只是参考。")}</span>
+        </div>
+      ) : null}
+
       <section className="kpi kpi--four" style={{ marginBottom: "var(--s-5)" }}>
         <StatCard label={t("标记价")}>
           <div className="kpi-value">{perpsPriceText(r.markPrice)}</div>
@@ -448,10 +467,22 @@ export function PerpsInstrumentPage({
         }
         note={
           view.recordedSince != null
-            ? t("本站从 {time} 开始记这个品种。", {
-                time: when(view.recordedSince, "hour"),
-              })
-            : undefined
+            ? fundingHistoryEarlier(
+                view.recordedSince,
+                view.fundingHistorySince,
+              )
+              ? t(
+                  "本站从 {time} 开始记这个品种；更早的资金费率是上游的结算记录（往回最多 30 天）。",
+                  { time: when(view.recordedSince, "hour") },
+                )
+              : t("本站从 {time} 开始记这个品种。", {
+                  time: when(view.recordedSince, "hour"),
+                })
+            : view.fundingHistorySince != null
+              ? t(
+                  "本站还没记满一个整点小时；资金费率是上游的结算记录（往回最多 30 天）。",
+                )
+              : undefined
         }
       >
         {model == null ? (

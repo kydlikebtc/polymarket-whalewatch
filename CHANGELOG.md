@@ -38,6 +38,34 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perps: opening soon, biggest wins, funding history (Z2)
+
+Polymarket lists some perpetuals a few hours before they open (`opens_at` on `info/instruments`, since 12-15; orders
+are refused with `instrument_not_open` until then). Read live on 12-18: H200-USD carried `opens_at` 17:00 UTC and was
+already in `tickers` with zero open interest, so it sat in the `/perps` table as an ordinary row. Instrument info is
+now read every hour instead of once a day (and within 5 minutes when `tickers` brings an instrument with no info yet),
+`perps_instruments` keeps `opens_at`, and an instrument whose opening time is still ahead is listed above the table
+under 「即将开盘」 with its category, maximum leverage, opening time and a live countdown. It is left out of the
+instrument count, the open-interest total, the category tabs and the funding rankings, and it moves into the table on
+the first refresh after the opening time; its own page says it is not open yet.
+
+`/perps/leaderboard` gains a fifth tab, 「单笔盈利」, from `leaderboard/wins`: one row per close (address, instrument,
+side, profit, the leverage when the closing fills executed, and when), the same address can hold several rows, and
+upstream gives at most the top 100 (`limit` 1–100, no `offset`) for day, week, month or all. Cached 5 minutes and
+sharing the leaderboard's back-off after a 429.
+
+The first time the collector sees an instrument it backfills 30 days of upstream funding settlements from
+`info/funding` (paged back by `end_timestamp`; a `cursor` is refused) into a new table, `perps_funding_hour` (one row
+per instrument and settled hour, 400 days), at most 3 instruments a minute and never while a positions round is
+running. The funding grid on `/perps/funding` and the funding curves use the site's own hourly reading where it has
+one and the settlement record otherwise; the notes say when earlier cells come from upstream. `/manage` shows when
+instrument info was last read and how many instruments have their history. The upstream route registry now lists the
+perps routes the site calls (instruments, statistics, portfolio, leaderboard wins, funding).
+
+Correction: a funding rate below 0.001% (an hourly settlement of 2.2e-9, seen in the backfilled record) was printed in
+exponent form, `+2.2e-7%`. Tiny rates now print as plain decimals with two significant digits (`+0.00000022%`), and a
+rate that rounds to nothing prints `0.0000%`.
+
 ### 2026-12-18 — Directional markets read the way upstream labels them (Z1)
 
 Protocol V2 directional events (`moduleType: "directional"` on the gamma event) mark each market as a threshold line,

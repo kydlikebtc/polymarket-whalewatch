@@ -1312,8 +1312,8 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- 永续总表(/perps,2026-12-17,Y6)。页面上的字在 perps 分片。
   "Polymarket 永续合约的全部品种：价格、涨跌、未平仓、资金费率和大户多空，点进去看单个品种的曲线和大户仓位。":
     "Every Polymarket perpetual: price, change, open interest, funding and whales long vs short; click through for an instrument's history and largest positions.",
-  "总表：顶上四个数（24 小时成交、未平仓合计、一天手续费、本周盈亏榜账户数），下面一个品种一行。":
-    "The table: four numbers on top (24h volume, total open interest, one day's fees, accounts on the weekly P/L board), then one instrument per row.",
+  "总表：顶上四个数（24 小时成交、未平仓合计、一天手续费、本周盈亏榜账户数），下面一个品种一行；还没开盘的品种单列在表上方「即将开盘」，带倒计时。":
+    "The table: four numbers on top (24h volume, total open interest, one day's fees, accounts on the weekly P/L board), then one instrument per row; instruments not open yet sit above the table under “Opening soon”, with a countdown.",
   "品种页：标记价、未平仓、资金费率三格历史曲线，清算地图（估算清算价的分布和离清算价最近的大仓位），和最近一轮名义价值最大的 20 个大户仓位。":
     "Instrument page: mark price, open interest and funding history in three panes, a liquidation map (where estimated liquidation prices cluster and the largest positions close to theirs), and the 20 largest positions by notional in the latest round.",
   "用表上面的品类页签只看加密、美股、Pre-IPO、商品或指数；点表头换排序。":
@@ -1394,8 +1394,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Who makes the most on Polymarket perpetuals? What perpetual positions does an address hold right now?",
   "Polymarket 永续的官方排行榜，和任意地址的永续钱包页：当前仓位、权益、开平仓和名次变化。":
     "The official Polymarket perpetuals leaderboard, and a perps wallet page for any address: current positions, equity, opens and closes, and rank over time.",
-  "排行榜：日、周、月、全部 × 盈亏、回报率、成交、账户价值，各取前 100 名。":
-    "Leaderboard: day, week, month, all time × P&L, return, volume, account value, top 100 each.",
+  "排行榜：日、周、月、全部 × 盈亏、回报率、成交、账户价值，各取前 100 名；「单笔盈利」页签列一次平仓赚得最多的前 100 笔。":
+    "Leaderboard: day, week, month, all time × P&L, return, volume, account value, top 100 each; the “Biggest wins” tab lists the 100 single closes that made the most.",
   "永续钱包页：权益和当前仓位、本站记下的近 90 天开平仓、周盈亏榜名次和近 60 天走势。":
     "Perps wallet page: equity and current positions, the opens and closes the site recorded over 90 days, and the weekly P&L rank with its 60-day trend.",
   "选窗口和排序，看谁排在前面；周榜按盈亏排时看「7 天前」一列，找名次升得快的。":

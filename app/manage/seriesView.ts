@@ -423,9 +423,17 @@ export function perpsLine(
           ? `，${count(r.positionsFailed)} 个品种没读到`
           : "");
   const stats = r.statsDay ? `；全站统计读到 ${r.statsDay}` : "";
-  // T27：品种信息每天一次、24 小时统计每轮一次；没分到上游四个品类里的品种在总表上归「其他」。
+  // T27：24 小时统计每轮一次；没分到上游四个品类里的品种在总表上归「其他」。Z2：品种信息每小时一次（以前每天一次，
+  // 旧状态只有 infoDay），资金费率历史补了几个品种。
   const info =
-    (r.infoDay ? `；品种信息读到 ${r.infoDay}` : "；品种信息还没读到") +
+    (r.infoAt != null
+      ? `；品种信息 ${utcStamp(r.infoAt)} UTC 读（每小时一次）`
+      : r.infoDay
+        ? `；品种信息读到 ${r.infoDay}`
+        : "；品种信息还没读到") +
+    ((r.fundingBackfilled?.length ?? 0) > 0
+      ? `，资金费率历史补了 ${count(r.fundingBackfilled.length)} 个品种`
+      : "") +
     (r.statsOkAt != null ? `，24 小时统计 ${utcStamp(r.statsOkAt)} UTC` : "") +
     (uncategorized.length > 0
       ? `；${count(uncategorized.length)} 个品种没分类（总表归「其他」）：${uncategorized.slice(0, 8).join("、")}${uncategorized.length > 8 ? " 等" : ""}`

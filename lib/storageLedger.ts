@@ -287,6 +287,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "永续采集（每小时清一次）",
   },
   {
+    table: "perps_funding_hour",
+    column: "hour",
+    unit: "sec",
+    keepDays: PERPS_1H_KEEP_DAYS,
+    archive: false,
+    what: "永续品种 × 小时：上游的资金费率结算记录，采集第一次见到一个品种时往回补 30 天（Z2）",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
     table: "perps_positions",
     column: "round",
     unit: "sec",

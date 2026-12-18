@@ -18,7 +18,8 @@ import { hourOf } from "./store";
 // 看板三块，全部读本站自己的表，零上游：
 // - 当前费率排行：最新行情里费率最高的 10 个（正的，多头付空头）和最低的 10 个（负的）。
 // - 品种 × 小时热力格：最近 168 个整点小时（7 天），每格是那一小时最后一分钟的费率（perps_series_1h）；
-//   本站没读到的小时是空格（斜纹），不是 0。不读上游的 funding 历史接口：本站从 T7 开始记，够 7 天。
+//   本站没读到的小时是空格（斜纹），不是 0。Z2 起采集第一次见到一个品种时往回补 30 天上游的结算记录
+//   （perps_funding_hour），本站没读到的小时用它补；两边都没有才是空格。
 // - 单品种曲线：品种页同一份小时表（/api/perps/instrument/<symbol>）。
 //
 // 规则 perps_funding：某个品种的每期费率绝对值不低于设定值（默认 0.05%；上游的结算间隔是 1 小时，所以
@@ -78,6 +79,8 @@ export interface FundingBoard {
   grid: FundingGridRow[];
   /** 小时表最早的一小时：本站从这时开始记。 */
   recordedSince: number | null;
+  /** 上游结算记录（Z2 补的）最早的一小时；没补过是 null。 */
+  historySince: number | null;
   thresholdPct: number;
 }
 
@@ -126,6 +129,20 @@ export function readFundingBoard(db: DB, nowSec: number): FundingBoard {
     if (!m) byInst.set(r.instrument_id, (m = new Map()));
     m.set(r.hour, r.funding_rate);
   }
+  // Z2：本站这一小时没有费率的格子，用上游的结算记录补。
+  for (const r of db
+    .prepare(
+      "SELECT instrument_id, hour, rate FROM perps_funding_hour WHERE hour >= ? AND hour <= ?",
+    )
+    .all(first, last) as {
+    instrument_id: number;
+    hour: number;
+    rate: number;
+  }[]) {
+    let m = byInst.get(r.instrument_id);
+    if (!m) byInst.set(r.instrument_id, (m = new Map()));
+    if (m.get(r.hour) == null) m.set(r.hour, r.rate);
+  }
   const grid = board.rows.map((r) => {
     const m = byInst.get(r.instrumentId);
     const cells = hours.map((h) => m?.get(h) ?? null);
@@ -143,6 +160,9 @@ export function readFundingBoard(db: DB, nowSec: number): FundingBoard {
   const since = db
     .prepare("SELECT MIN(hour) AS h FROM perps_series_1h")
     .get() as { h: number | null };
+  const hist = db
+    .prepare("SELECT MIN(hour) AS h FROM perps_funding_hour")
+    .get() as { h: number | null };
   return {
     updatedAt: nowSec,
     asOf: board.asOf,
@@ -152,6 +172,7 @@ export function readFundingBoard(db: DB, nowSec: number): FundingBoard {
     hours,
     grid,
     recordedSince: since.h ?? null,
+    historySince: hist.h ?? null,
     thresholdPct: FUNDING_PCT_DEFAULT,
   };
 }

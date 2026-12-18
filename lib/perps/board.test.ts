@@ -9,7 +9,9 @@ import {
   readPerpsUncategorized,
 } from "./board";
 import {
+  fundingHourOf,
   rollupHour,
+  writeFundingHistory,
   writeInstrumentInfo,
   writeInstrumentStats,
   writePositionsRound,
@@ -363,5 +365,98 @@ describe("categories", () => {
     const { db, now } = seed();
     writeTickers(db, [tick(4, "NEW-USD", 1, 1)], now);
     expect(readPerpsUncategorized(db)).toEqual(["NEW-USD"]);
+  });
+});
+
+describe("Z2 即将开盘", () => {
+  it("opens_at 还没到的品种不进总表、不计入合计，单列在 upcoming；过了开盘时刻回到总表", () => {
+    const { db, now } = seed();
+    writeTickers(
+      db,
+      [
+        tick(1, "BTC-USD", 100_000, 2e6),
+        tick(2, "ETH-USD", 3_000, 6e5),
+        tick(4, "H200-USD", 5, 1e5),
+        tick(5, "RAMP-USD", 7, null),
+      ],
+      now,
+    );
+    writeInstrumentInfo(
+      db,
+      [
+        info(1, "BTC-USD", "crypto"),
+        info(2, "ETH-USD", "crypto"),
+        { ...info(4, "H200-USD", "equity"), opensAt: now + 3600 },
+        { ...info(5, "RAMP-USD", "pre_ipo"), opensAt: now + 600 },
+      ],
+      now,
+    );
+    const b = readPerpsBoard(db, now);
+    expect(b.rows.map((r) => r.symbol)).toEqual(["BTC-USD", "ETH-USD"]);
+    // 开盘早的在前
+    expect(b.upcoming.map((r) => [r.symbol, r.opensAt])).toEqual([
+      ["RAMP-USD", now + 600],
+      ["H200-USD", now + 3600],
+    ]);
+    expect(b.upcoming[0].category).toBe("preipo");
+    expect(b.kpis.oiUsd).toBe(2e6 + 6e5);
+    expect(b.rows.every((r) => r.opensAt == null)).toBe(true);
+    // 品种页照样能开，带开盘时刻。
+    expect(readPerpsInstrument(db, "h200-usd", "7d", now)!.row.opensAt).toBe(
+      now + 3600,
+    );
+    // RAMP 到点了：回到总表，H200 还在 upcoming。
+    const later = readPerpsBoard(db, now + 600);
+    expect(later.upcoming.map((r) => r.symbol)).toEqual(["H200-USD"]);
+    expect(later.rows.map((r) => r.symbol)).toContain("RAMP-USD");
+    expect(later.rows.find((r) => r.symbol === "RAMP-USD")!.opensAt).toBeNull();
+  });
+});
+
+describe("Z2 资金费率补历史", () => {
+  it("结算时刻 → 刚结束的那一期的整点小时；整点前几十毫秒也算同一期", () => {
+    expect(fundingHourOf(1797609600022)).toBe(1797606000);
+    expect(fundingHourOf(1797609599980)).toBe(1797606000);
+  });
+
+  it("品种页曲线：本站有费率的小时用本站的，没有的用上游结算记录补，早于本站记录的小时也补出来", () => {
+    const db = openDb(":memory:");
+    const h1 = T0 + 10 * 3600;
+    const h0 = h1 - 3600;
+    const h2 = h1 + 3600;
+    writeTickers(
+      db,
+      [tick(1, "BTC-USD", 100, 1e6, { fundingRate: 0.0002 })],
+      h1 + 60,
+    );
+    rollupHour(db, h1);
+    writeTickers(
+      db,
+      [tick(1, "BTC-USD", 101, 1e6, { fundingRate: null })],
+      h2 + 60,
+    );
+    rollupHour(db, h2);
+    const at = (h: number) => (h + 3600) * 1000 + 22;
+    expect(
+      writeFundingHistory(db, 1, [
+        { atMs: at(h0), rate: 0.0003 },
+        { atMs: at(h1), rate: 0.0009 },
+        { atMs: at(h2), rate: 0.0004 },
+      ]),
+    ).toBe(3);
+    const v = readPerpsInstrument(db, "btc-usd", "7d", h2 + 3600)!;
+    expect(v.points.map((p) => [p.hour, p.markClose, p.fundingRate])).toEqual([
+      [h0, null, 0.0003],
+      [h1, 100, 0.0002],
+      [h2, 101, 0.0004],
+    ]);
+    expect(v.recordedSince).toBe(h1);
+    expect(v.fundingHistorySince).toBe(h0);
+    // 没补过的品种：fundingHistorySince 是 null，点和以前一样。
+    writeTickers(db, [tick(2, "ETH-USD", 10, 1e5)], h1 + 60);
+    rollupHour(db, h1);
+    const eth = readPerpsInstrument(db, "eth-usd", "7d", h2 + 3600)!;
+    expect(eth.fundingHistorySince).toBeNull();
+    expect(eth.points).toHaveLength(1);
   });
 });

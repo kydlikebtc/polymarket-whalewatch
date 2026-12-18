@@ -31,6 +31,11 @@ import type {
 //   - perps_events：相邻两轮比出来的开仓 / 加仓 / 减仓 / 平仓 / 反手（lib/perps/events.ts），留 90 天。
 //
 // T32（Y10）：perps_leaderboard_day（建表在 ./boardSchema.ts）每天存周盈亏榜前 500 名，留 400 天。
+//
+// Z2：perps_instruments 加 opens_at（秒，品种信息里有才写）：先上架、后开盘的品种，开盘前总表单列「即将开盘」。品种
+// 信息改成每小时读一次，新品种出现时提前读。另加 perps_funding_hour：上游的资金费率结算记录（info/funding），只在
+// 第一次见到一个品种时往回补 30 天，一个品种 × 一期（整点小时）一行，留 400 天。本站自己的小时表
+// （perps_series_1h.funding_rate）有读数的小时以本站为准，没有的小时才用这张表补。
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
@@ -54,6 +59,8 @@ export function initializePerpsSchema(db: DB): void {
     CREATE TABLE IF NOT EXISTS perps_events (round INTEGER NOT NULL, ts INTEGER NOT NULL, instrument_id INTEGER NOT NULL, symbol TEXT NOT NULL, account TEXT NOT NULL, type TEXT NOT NULL, side TEXT NOT NULL, size_before REAL, size_after REAL, notional REAL, price REAL, PRIMARY KEY (round, symbol, account));
     CREATE INDEX IF NOT EXISTS idx_perps_events_ts ON perps_events (ts);
     CREATE INDEX IF NOT EXISTS idx_perps_events_account ON perps_events (account);
+    CREATE TABLE IF NOT EXISTS perps_funding_hour (instrument_id INTEGER NOT NULL, hour INTEGER NOT NULL, rate REAL NOT NULL, PRIMARY KEY (instrument_id, hour));
+    CREATE INDEX IF NOT EXISTS idx_perps_funding_hour_hour ON perps_funding_hour (hour);
   `);
   // 稳态库上只读：先看有没有，没有才 ALTER（lib/db.ts「初始化器不抢写锁」）。
   const have = (table: string) =>
@@ -91,6 +98,7 @@ const INSTRUMENT_EXTRA_COLUMNS: [string, string][] = [
   ["volume_24h", "REAL"],
   ["open_24h", "REAL"],
   ["stats_at", "INTEGER"],
+  ["opens_at", "INTEGER"],
 ];
 
 const minuteOf = (sec: number) => Math.floor(sec / 60) * 60;
@@ -279,9 +287,10 @@ export const PERPS_DELIST_STALE_SEC = 3600;
 export const PERPS_DELIST_MIN_ROWS = 10;
 
 /**
- * 品种信息（每天一次）。只更新已经在 tickers 里出现过的品种：品种表的行由 tickers 建，信息接口多出来的
- * （比如还没开盘的）不建行。品种表里有、这份单子里没有、行情一小时以上没更新的，记成已下架（settled = 1）；
- * 以后哪天又出现在单子里，照常更新时 settled 回到 0。返回更新了几个。
+ * 品种信息（每小时一次，新品种出现时提前读，Z2）。只更新已经在 tickers 里出现过的品种：品种表的行由 tickers 建，
+ * 信息接口多出来的不建行（12-18 实读：还没开盘的品种 tickers 里已经有）。opens_at 照上游写，上游不给了就清成 NULL。
+ * 品种表里有、这份单子里没有、行情一小时以上没更新的，记成已下架（settled = 1）；以后哪天又出现在单子里，照常更新时
+ * settled 回到 0。返回更新了几个。
  */
 export function writeInstrumentInfo(
   db: DB,
@@ -290,7 +299,7 @@ export function writeInstrumentInfo(
 ): number {
   const up = db.prepare(
     `UPDATE perps_instruments SET category = ?, display_symbol = ?, base_asset = ?, max_leverage = ?, risk_tiers = ?,
-       funding_interval_sec = ?, isolated_only = ?, close_only = ?, settled = ?, info_at = ?
+       funding_interval_sec = ?, isolated_only = ?, close_only = ?, settled = ?, info_at = ?, opens_at = ?
      WHERE instrument_id = ?`,
   );
   const bit = (b: boolean | null) => (b == null ? null : b ? 1 : 0);
@@ -308,6 +317,7 @@ export function writeInstrumentInfo(
         bit(i.closeOnly),
         i.settled ? 1 : 0,
         nowSec,
+        i.opensAt ?? null,
         i.instrumentId,
       ).changes;
     }
@@ -331,6 +341,34 @@ export function writeInstrumentInfo(
         )
           gone.run(nowSec, r.instrument_id);
       }
+    }
+  })();
+  return n;
+}
+
+/**
+ * 一次结算记录属于哪个整点小时（Z2）：结算发生在整点（上游的时刻比整点晚几十毫秒），费率属于刚结束的那一期，也就是
+ * 整点前那一小时。和本站小时表的 hour 对齐：perps_series_1h 那一小时的 funding_rate 是这一小时最后一分钟读到的当期
+ * 费率，正是整点要结算的那个。
+ */
+export function fundingHourOf(atMs: number): number {
+  return Math.round(atMs / 3_600_000) * 3600 - 3600;
+}
+
+/** 一个品种的资金费率结算记录（Z2 补历史）。同一小时已有的行用新读到的覆盖。返回写了几行。 */
+export function writeFundingHistory(
+  db: DB,
+  instrumentId: number,
+  points: readonly { atMs: number; rate: number }[],
+): number {
+  const ins = db.prepare(
+    "INSERT OR REPLACE INTO perps_funding_hour (instrument_id, hour, rate) VALUES (?, ?, ?)",
+  );
+  let n = 0;
+  db.transaction(() => {
+    for (const p of points) {
+      if (!Number.isFinite(p.rate) || !Number.isFinite(p.atMs)) continue;
+      n += ins.run(instrumentId, fundingHourOf(p.atMs), p.rate).changes;
     }
   })();
   return n;
@@ -419,12 +457,23 @@ export function writeStatsDay(
 export function prunePerps(
   db: DB,
   nowSec: number,
-): { m1: number; h1: number; events: number; checks: number; board: number } {
+): {
+  m1: number;
+  h1: number;
+  events: number;
+  checks: number;
+  board: number;
+  funding: number;
+} {
   const m1 = db
     .prepare("DELETE FROM perps_series_1m WHERE minute < ?")
     .run(nowSec - PERPS_1M_KEEP_DAYS * 86_400).changes;
   const h1 = db
     .prepare("DELETE FROM perps_series_1h WHERE hour < ?")
+    .run(nowSec - PERPS_1H_KEEP_DAYS * 86_400).changes;
+  // 上游的资金费率结算记录（Z2）：和小时表一样留 400 天。
+  const funding = db
+    .prepare("DELETE FROM perps_funding_hour WHERE hour < ?")
     .run(nowSec - PERPS_1H_KEEP_DAYS * 86_400).changes;
   const events = db
     .prepare("DELETE FROM perps_events WHERE ts < ?")
@@ -451,5 +500,5 @@ export function prunePerps(
   } catch {
     board = 0;
   }
-  return { m1, h1, events, checks, board };
+  return { m1, h1, events, checks, board, funding };
 }

@@ -48,8 +48,8 @@ export const DICT_PERPS: Record<string, string> = {
   "标记 / 指数偏离": "Mark vs index",
   "标记价相对指数价（多个现货来源的参考价）偏离多少。偏得多说明合约价和现货价拉开了。":
     "How far the mark price is from the index price (a reference price from several spot sources). A wide gap means the contract has moved away from spot.",
-  "数全部来自 Polymarket 永续合约公开的行情接口：本站每分钟读一次行情，每 5 分钟读一次每个品种的大户仓位和 24 小时统计，每天读一次品种信息和全站统计。":
-    "Everything comes from Polymarket's public perpetuals market data: tickers every minute, each instrument's largest positions and 24-hour statistics every 5 minutes, instrument info and exchange statistics once a day.",
+  "数全部来自 Polymarket 永续合约公开的行情接口：本站每分钟读一次行情，每 5 分钟读一次每个品种的大户仓位和 24 小时统计，每小时读一次品种信息，每天读一次全站统计。":
+    "Everything comes from Polymarket's public perpetuals market data: tickers every minute, each instrument's largest positions and 24-hour statistics every 5 minutes, instrument info every hour and exchange statistics once a day.",
   "1h、24h 涨跌和未平仓变化是拿本站自己记下的分钟读数比的，本站开始记录不满 24 小时的品种是「—」。":
     "The 1h and 24h changes and the open-interest change compare this site's own minute readings, so they are “—” for an instrument recorded for less than 24 hours.",
   "品类用上游给的（加密、美股、商品、指数），未上市公司单列 Pre-IPO；上游没给品类的归「其他」。已下架的品种不列。":
@@ -126,8 +126,8 @@ export const DICT_PERPS: Record<string, string> = {
   每期费率: "Rate per period",
   "资金费率是永续合约多空双方之间定期互付的费用：费率为正时多头付给空头，为负时空头付给多头。Polymarket 永续每小时结算一期，这里的「每期」就是每小时。":
     "Funding is the payment longs and shorts on a perpetual make to each other at fixed times: when the rate is positive longs pay shorts, when negative shorts pay longs. Polymarket perpetuals settle funding every hour, so “per period” here means per hour.",
-  "排行用上游行情里的当期费率，本站每分钟读一次。热力格和曲线读本站自己记的小时表：每个整点小时记最后一次读到的费率，没读到的小时画成斜线格，不当成 0。":
-    "The rankings use the current rate from upstream's market data, read every minute. The heat grid and the curve read this site's own hourly table: the last rate read in each clock hour; hours not read are hatched, never taken as zero.",
+  "排行用上游行情里的当期费率，本站每分钟读一次。热力格和曲线读本站自己记的小时表：每个整点小时记最后一次读到的费率；本站没读到的小时用上游的资金费率结算记录补（第一次见到一个品种时往回补 30 天），两边都没有的画成斜线格，不当成 0。":
+    "The rankings use the current rate from upstream's market data, read every minute. The heat grid and the curve read this site's own hourly table: the last rate read in each clock hour; hours the site did not read are filled from upstream's funding settlement records (backfilled 30 days the first time an instrument is seen), and hours with neither are hatched, never taken as zero.",
   "年化是每期费率 × 一年的期数，不算复利，只是换个单位方便比，不是收益承诺。":
     "Annualized is the rate per period × periods per year, not compounded; it is only a unit for comparison, not a promised return.",
   "这一页不发告警、不进战绩。资金费率提醒是个人规则，在个人页「监控规则」里设，付费档可用，站点开关默认关。":
@@ -315,8 +315,8 @@ export const DICT_PERPS: Record<string, string> = {
     "“7 days ago” shows only on the weekly board ranked by P&L: the site stores the weekly P&L board's top 500 once a day and compares with the rank 7 days ago.",
   "同一个地址在预测盘钱包表里也有时给一个链接；地址一样不等于是同一个人。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
     "When the same address is also in the prediction-market wallet table it gets a link; the same address is not proof of the same person. This page sends no alerts and is not in the track record, and perpetuals data stays out of the data API and CSV export.",
-  "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名。点地址看这个账户的永续持仓。":
-    "The official Polymarket perpetuals leaderboard: day, week, month or all time, ranked by P&L, return, volume or account value, top {n} each. Click an address for that account's perpetuals positions.",
+  "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名；另有单笔盈利榜（一次平仓赚得最多的前 100 笔）。点地址看这个账户的永续持仓。":
+    "The official Polymarket perpetuals leaderboard: day, week, month or all time, ranked by P&L, return, volume or account value, top {n} each, plus a biggest-wins board (the 100 single closes that made the most). Click an address for that account's perpetuals positions.",
   "这次没读到上游的排行榜，表里是 {ago} 读到的。":
     "This read of the upstream leaderboard failed; the table is from {ago}.",
   "没读到上游的排行榜，稍后再试。":
@@ -400,4 +400,45 @@ export const DICT_PERPS: Record<string, string> = {
   同一标的的永续: "Perpetuals on the same asset",
   "资金费率 {v}（年化 {a}）": "funding {v} ({a} annualized)",
   相关的预测盘事件: "Related prediction-market events",
+
+  // -------- Z2（2026-12-18）：即将开盘、单笔盈利榜、资金费率补历史。
+  即将开盘: "Opening soon",
+  "上游已经上架、还没开盘的品种：开盘前不能下单，没有成交和未平仓，标记价只是参考。不计入上面的品种数、未平仓合计和下面的品类计数，过了开盘时间回到总表。":
+    "Instruments upstream has listed but not opened yet: no orders before the open, so there are no trades or open interest, and the mark price is only a reference. They are not counted in the instrument count, the open-interest total or the category counts, and they move into the table once the opening time passes.",
+  "{time} 开盘": "opens {time}",
+  "到点了，下一次刷新进总表": "Open now; moves into the table on the next refresh",
+  "还有 {d} 天 {hms}": "in {d}d {hms}",
+  "还有 {hms}": "in {hms}",
+  "还没开盘：{time} 开盘。": "Not open yet: opens {time}.",
+  "开盘前不能下单，没有成交和未平仓，标记价只是参考。":
+    "No orders before the open, so there are no trades or open interest yet; the mark price is only a reference.",
+  "本站从 {time} 开始记这个品种；更早的资金费率是上游的结算记录（往回最多 30 天）。":
+    "This site has recorded this instrument since {time}; earlier funding rates are upstream's settlement records (up to 30 days back).",
+  "本站还没记满一个整点小时；资金费率是上游的结算记录（往回最多 30 天）。":
+    "This site has not recorded a full clock hour yet; the funding rates are upstream's settlement records (up to 30 days back).",
+  "本站记录始于 {time}；更早的格子用上游的资金费率结算记录补（往回最多 30 天），两边都没有的是斜线格。右边一列是这段时间绝对值最大的一小时。":
+    "This site's record starts at {time}; earlier cells are filled from upstream's funding settlement records (up to 30 days back), and cells with neither are hatched. The right-hand column is the most extreme hour in the window.",
+  "本站还没有整点小时的读数；格子是上游的资金费率结算记录（往回最多 30 天）。":
+    "This site has no clock-hour readings yet; the cells are upstream's funding settlement records (up to 30 days back).",
+  "近 7 天，每小时一段。本站从 {time} 开始记这个品种，更早的资金费率是上游的结算记录。":
+    "Last 7 days, one segment per hour. This site started recording this instrument at {time}; earlier funding rates are upstream's settlement records.",
+  "近 7 天，每小时一段。资金费率是上游的结算记录，本站还没记满一个整点小时。":
+    "Last 7 days, one segment per hour. The funding rates are upstream's settlement records; this site has not recorded a full clock hour yet.",
+  单笔盈利: "Biggest wins",
+  平仓时间: "Closed at",
+  永续单笔盈利榜: "Perps biggest wins",
+  "这一次平仓实现的盈利，上游给的数。":
+    "Profit realized by this one close, as upstream reports it.",
+  "平仓成交那一刻的杠杆，上游 2026-11-19 起才有，之前的单子是「—」。":
+    "Leverage when the closing fills executed; upstream has reported it only since 2026-11-19, so older trades show “—”.",
+  "上游给的这一笔平仓的时间，按你的本地时间写。":
+    "When upstream says this close happened, in your local time.",
+  "「单笔盈利」是上游的单笔平仓盈利榜：每一行是一次平仓赚的钱，同一个地址可以占好几行；每个窗口最多前 100 笔，本站缓存 5 分钟。":
+    "“Biggest wins” is upstream's board of single closes: each row is the profit from one close, and one address can hold several rows; at most the top 100 per window, cached here for 5 minutes.",
+  "还没有读到这个窗口的单笔盈利榜。":
+    "This window's biggest-wins board has not been read yet.",
+  "上游这个窗口的单笔盈利榜是空的。":
+    "Upstream's biggest-wins board for this window is empty.",
+  "{window}榜，单笔盈利前 {n} 笔，读于 {ago}。":
+    "{window} board, top {n} single wins, read {ago}.",
 };

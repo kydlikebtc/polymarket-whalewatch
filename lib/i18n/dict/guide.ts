@@ -1113,6 +1113,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Four numbers on top: 24-hour volume across instruments, total open interest, one day's exchange-wide fees from upstream's statistics, and the number of accounts on upstream's weekly P/L board.",
   "总表一个品种一行：标记价、1 小时和 24 小时涨跌、未平仓和 24 小时变化、24 小时成交、资金费率（每期和年化）、持多持空人数、大户多空（最近一轮大户仓位里多头、空头的名义价值合计）、标记价相对指数价的偏离。按品类分页签：加密、美股、Pre-IPO、商品、指数，上游没给品类的归「其他」。":
     "The table has one instrument per row: mark price, 1h and 24h change, open interest and its 24h change, 24h volume, funding rate (per period and annualized), long and short accounts, whales long vs short (total long and short notional in the latest round of largest positions) and the mark-to-index gap. Category tabs: crypto, US equities, Pre-IPO, commodities and index; instruments upstream gives no category go under Other.",
+  "表上方「即将开盘」：上游已经上架、还没开盘的品种，列品种、品类、最高杠杆、开盘时间和倒计时；它们不计入品种数和未平仓合计，过了开盘时间回到总表。":
+    "Above the table, “Opening soon” lists instruments upstream has listed but not opened yet, with category, maximum leverage, opening time and a countdown; they are not counted in the instrument count or the open-interest total, and they move into the table once the opening time passes.",
   "点品种名进品种页：标记价、未平仓、资金费率三格历史曲线（近 7 天、近 30 天、全部），清算地图（估算），和最近一轮名义价值最大的 20 个大户仓位。":
     "Click an instrument for its page: mark price, open interest and funding rate history in three panes (7 days, 30 days, all), a liquidation map (estimate) and the 20 largest positions by notional in the latest round.",
   "点表头按那一列排序，默认按未平仓从大到小；品类页签写在地址里（?cat=），复制链接打开是同一张表。":
@@ -1142,8 +1144,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "To be told when funding gets extreme, switch on the perps funding-rate alert under Monitoring on your account page, with a threshold (±0.05% an hour by default) and instruments; at most one alert per instrument every 6 hours. Paid tier only, and the site switch starts off.",
   "Polymarket 永续每小时结算一期，所以「每期」就是每小时。年化 = 每期费率 × 一年的期数，不算复利。":
     "Polymarket perpetuals settle funding every hour, so “per period” means per hour. Annualized = rate per period × periods per year, not compounded.",
-  "热力格和曲线读本站自己记的小时表（每个整点小时记最后一次读到的费率），页上写本站记录始于哪一刻；更早的小时是空格。全部是研究读数，不是信号，不进战绩。":
-    "The grid and the curve read this site's own hourly table (the last rate read in each clock hour), and the page says when that record starts; earlier hours are blank. All of it is research reading, not a signal, and none of it counts toward the record.",
+  "热力格和曲线读本站自己记的小时表（每个整点小时记最后一次读到的费率），页上写本站记录始于哪一刻；本站没读到的小时用上游的资金费率结算记录补（采集第一次见到一个品种时往回补 30 天），两边都没有的小时是空格。全部是研究读数，不是信号，不进战绩。":
+    "The grid and the curve read this site's own hourly table (the last rate read in each clock hour), and the page says when that record starts; hours the site did not read are filled from upstream's funding settlement records (the collector backfills 30 days the first time it sees an instrument), and hours with neither are blank. All of it is research reading, not a signal, and none of it counts toward the record.",
   // -------- 永续大户仓位(/perps/whales,2026-12-17,Y8)。页面上的字在 perps 分片。
   "全站永续合约最大的仓位和最近 24 小时的开仓、加仓、减仓、平仓、反手。":
     "The largest perpetual positions across Polymarket and the last 24 hours of opens, adds, trims, closes and flips.",
@@ -1202,8 +1204,8 @@ export const DICT_GUIDE: Record<string, string> = {
   // -------- 永续排行榜和永续钱包页(/perps/leaderboard、/perps/wallet/<地址>,2026-12-18,Y10 T32)。页面上的字在 perps 分片。
   "Polymarket 永续的官方排行榜，点进任意一个地址看它的永续持仓、开平仓和名次变化。":
     "The official Polymarket perpetuals leaderboard; open any address to see its perpetuals positions, opens and closes, and rank over time.",
-  "排行榜：日、周、月、全部四个窗口，按盈亏、回报率、成交或账户价值排，各取前 100 名，列名次、地址、盈亏、回报率、成交和账户价值。周榜按盈亏排时多一列「7 天前」的名次。":
-    "The leaderboard: day, week, month and all-time windows, ranked by P&L, return, volume or account value, top 100 each, with rank, address, P&L, return, volume and account value. The weekly board ranked by P&L adds a “7 days ago” rank.",
+  "排行榜：日、周、月、全部四个窗口，按盈亏、回报率、成交或账户价值排，各取前 100 名，列名次、地址、盈亏、回报率、成交和账户价值。周榜按盈亏排时多一列「7 天前」的名次。第五个页签「单笔盈利」是上游的单笔平仓盈利榜：一行一次平仓（地址、品种、方向、盈利、平仓那一刻的杠杆和时间），同一个地址可以占好几行，最多前 100 笔。":
+    "The leaderboard: day, week, month and all-time windows, ranked by P&L, return, volume or account value, top 100 each, with rank, address, P&L, return, volume and account value. The weekly board ranked by P&L adds a “7 days ago” rank. A fifth tab, “Biggest wins”, is upstream's board of single closes: one close per row (address, instrument, side, profit, leverage at the close and its time); one address can hold several rows, at most the top 100.",
   "永续钱包页（点地址进去，/perps/wallet/<地址>）：权益和当前仓位（品种、方向、数量、开仓价、本站算的名义价值、浮盈、权益回报）、本站记下的这个地址近 90 天的开平仓、在周盈亏榜上的名次和近 60 天的走势。":
     "The perps wallet page (click an address, /perps/wallet/<address>): equity and current positions (instrument, side, size, entry, notional computed by the site, unrealized P&L, return on equity), the opens and closes the site recorded for the address over 90 days, and its weekly P&L rank with a 60-day trend.",
   "用表上面的两排按钮换窗口和排序，写在地址栏里（?window=、?sort=），复制链接打开是同一张表。":

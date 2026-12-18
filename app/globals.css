@@ -8089,6 +8089,28 @@ button.heat__group-head:focus-visible {
   gap: var(--s-2) var(--s-4);
   margin-bottom: var(--s-4);
 }
+/* 永续总表的「即将开盘」（Z2）：已上架、还没开盘的品种一行一个，窄屏折行；倒计时用等宽数字，每秒走不跳宽度。 */
+.perps-upcoming-panel {
+  margin-bottom: var(--s-5);
+}
+.perps-upcoming {
+  list-style: none;
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  display: grid;
+  gap: var(--s-2);
+}
+.perps-upcoming__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  font-size: var(--t-sm);
+}
+.perps-upcoming__count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
 /* 永续钱包页：开平仓面板和上面的仓位表隔开。 */
 .pwl-events {
   margin-top: var(--s-5);

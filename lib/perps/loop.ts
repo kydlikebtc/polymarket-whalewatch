@@ -2,6 +2,7 @@ import type { DB } from "../db";
 import {
   defaultPerpsFetcher,
   fetchPerpsExchangeStats,
+  fetchPerpsFundingHistory,
   fetchPerpsInstruments,
   fetchPerpsLeaderboardTop,
   fetchPerpsPortfolio,
@@ -17,6 +18,7 @@ import {
   hourOf,
   prunePerps,
   rollupHour,
+  writeFundingHistory,
   writeInstrumentInfo,
   writeInstrumentStats,
   writePositionsRound,
@@ -39,6 +41,9 @@ import { detectPerpsEvents } from "./events";
 // T27（Y6）多读三样，按官方接口文档写，12-18 用网页读取工具对过一次真接口（见 client.ts）：每天一次品种信息（instruments）和周盈亏榜
 // 第一页（只要 total）；每轮仓位之前一次 24 小时统计（statistics，一个请求拿全部品种）。读失败只记在状态里，
 // 不挡后面的仓位扫描。
+// Z2：品种信息改成每小时一次（先上架、后开盘的品种要在开盘前看到 opens_at），品种表里出现还没有品种信息的新品种时
+// 最快 5 分钟读一次。每分钟那一步写完状态以后，补资金费率历史：还没补过的品种每次最多 3 个，各往回读 30 天
+// （info/funding，100 条一页，30 天约 8 页）；大户仓位那一轮在跑时不补，补完一个品种马上记进状态。
 
 export const PERPS_COLLECT_KEY = "perps_collect";
 export const PERPS_RUN_KEY = "perps_run";
@@ -48,6 +53,16 @@ export const PERPS_BACKOFF_MIN_SEC = 60;
 export const PERPS_BACKOFF_MAX_SEC = 1800;
 /** 状态卡：tickers 多久没成功算过期。 */
 export const PERPS_STALE_AFTER_SEC = 10 * 60;
+/** 品种信息多久读一次（Z2：从每天一次改成每小时一次）。 */
+export const PERPS_INFO_EVERY_SEC = 3600;
+/** 品种表里有还没读到品种信息的新品种时，最快多久再读一次。 */
+export const PERPS_INFO_NEW_GAP_SEC = 300;
+/** 资金费率历史往回补几天（Z2）。 */
+export const PERPS_FUNDING_BACKFILL_DAYS = 30;
+/** 每一步最多补几个品种（Z2）。 */
+export const PERPS_FUNDING_BACKFILL_PER_ROUND = 3;
+/** 补一个品种失败（不是 429）以后，过多久再试。 */
+export const PERPS_FUNDING_RETRY_SEC = 3600;
 
 export interface PerpsRun {
   tickersAt: number | null;
@@ -66,6 +81,17 @@ export interface PerpsRun {
   statsDay: string | null;
   /** 品种信息读到的那天（UTC）。 */
   infoDay: string | null;
+  /** 品种信息最近一次读成功的时刻（Z2：每小时一次）。 */
+  infoAt: number | null;
+  /** 品种信息最近一次去读的时刻（成功失败都算）。 */
+  infoTriedAt: number | null;
+  /** 已经补过资金费率历史的品种（Z2）。 */
+  fundingBackfilled: number[];
+  /** 补资金费率历史失败的品种 → 最早什么时候再试（秒）。 */
+  fundingRetryAt: Record<string, number>;
+  /** 最近一次补到的结算记录行数和时刻。 */
+  fundingBackfillRows: number;
+  fundingBackfillAt: number | null;
   /** 周盈亏榜总人数读到的那天（UTC）。 */
   boardDay: string | null;
   /** 24 小时统计最近一次读成功的时刻。 */
@@ -92,6 +118,12 @@ export const EMPTY_PERPS_RUN: PerpsRun = {
   rolledHour: null,
   statsDay: null,
   infoDay: null,
+  infoAt: null,
+  infoTriedAt: null,
+  fundingBackfilled: [],
+  fundingRetryAt: {},
+  fundingBackfillRows: 0,
+  fundingBackfillAt: null,
   boardDay: null,
   statsOkAt: null,
   rateLimitedAt: null,
@@ -107,9 +139,20 @@ export function readPerpsRun(db: DB): PerpsRun | null {
     .get(PERPS_RUN_KEY) as { value: string | null } | undefined;
   if (!row?.value) return null;
   try {
+    const parsed = JSON.parse(row.value) as Partial<PerpsRun>;
+    // 数组和对象每次给新的一份：调用方会原地改它们，不能改到 EMPTY_PERPS_RUN 上。
     return {
       ...EMPTY_PERPS_RUN,
-      ...(JSON.parse(row.value) as Partial<PerpsRun>),
+      ...parsed,
+      fundingBackfilled: Array.isArray(parsed.fundingBackfilled)
+        ? parsed.fundingBackfilled.filter((x) => Number.isInteger(x))
+        : [],
+      fundingRetryAt:
+        parsed.fundingRetryAt &&
+        typeof parsed.fundingRetryAt === "object" &&
+        !Array.isArray(parsed.fundingRetryAt)
+          ? { ...parsed.fundingRetryAt }
+          : {},
     };
   } catch {
     return null;
@@ -131,6 +174,17 @@ export function isPerpsCollectOn(db: DB): boolean {
 }
 
 const utcDay = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
+
+/** 品种表里有没有还没读到品种信息的品种（tickers 刚带来的新品种）。 */
+function hasInstrumentWithoutInfo(db: DB): boolean {
+  return (
+    db
+      .prepare(
+        "SELECT 1 FROM perps_instruments WHERE info_at IS NULL AND COALESCE(settled, 0) = 0 LIMIT 1",
+      )
+      .get() != null
+  );
+}
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** 两次请求之间至少 gapMs，所有请求排成一队（两条节奏同时跑也不会挤在一起）。 */
@@ -201,7 +255,13 @@ export class PerpsCollector {
   }
 
   private run(): PerpsRun {
-    return readPerpsRun(this.db) ?? { ...EMPTY_PERPS_RUN };
+    return (
+      readPerpsRun(this.db) ?? {
+        ...EMPTY_PERPS_RUN,
+        fundingBackfilled: [],
+        fundingRetryAt: {},
+      }
+    );
   }
 
   private fail(run: PerpsRun, e: unknown, nowSec: number): void {
@@ -276,14 +336,23 @@ export class PerpsCollector {
         this.fail(run, e, now);
       }
     }
-    // 品种信息和周盈亏榜的人数：每天各读一次（今天 UTC），读到就不再读。
+    // 品种信息：每小时一次（Z2）；品种表里有还没读到品种信息的新品种时，最快 5 分钟读一次。
+    // 周盈亏榜的人数：每天一次（今天 UTC），读到就不再读。
     const today = utcDay(now);
-    if (run.infoDay !== today && run.nextAllowedAt <= now) {
+    const infoDue =
+      run.infoAt == null || now - run.infoAt >= PERPS_INFO_EVERY_SEC;
+    const infoNew =
+      !infoDue &&
+      now - (run.infoTriedAt ?? 0) >= PERPS_INFO_NEW_GAP_SEC &&
+      hasInstrumentWithoutInfo(db);
+    if ((infoDue || infoNew) && run.nextAllowedAt <= now) {
+      run.infoTriedAt = now;
       try {
         const info = await fetchPerpsInstruments({ fetcher: this.fetcher });
         if (info.rows.length > 0) {
           writeInstrumentInfo(db, info.rows, now);
           run.infoDay = today;
+          run.infoAt = now;
         }
       } catch (e) {
         this.fail(run, e, now);
@@ -312,7 +381,67 @@ export class PerpsCollector {
       prunePerps(db, now);
     }
     writeRun(db, run);
+    await this.backfillFunding(now);
     return true;
+  }
+
+  /**
+   * 补资金费率历史（Z2）：还没补过、已经开盘、没下架的品种，按 id 从小到大每次最多 3 个，各往回读 30 天写进
+   * perps_funding_hour。大户仓位那一轮在跑、或者在退避期里时不补。每补完一个品种马上重读状态、记进去再写回（这一步
+   * 跨好几次请求，不能拿着一份旧状态最后一起写，会盖掉大户仓位那一轮同时写的状态）。读到 0 条也算补过：上游没有
+   * 更早的记录，以后的小时由本站自己记。429 进退避并停下；别的错误这个品种一小时后再试。返回补完了几个品种。
+   */
+  async backfillFunding(nowSec: number): Promise<number> {
+    const db = this.db;
+    if (this.positionsBusy) return 0;
+    const run0 = this.run();
+    if (run0.nextAllowedAt > nowSec) return 0;
+    const done = new Set(run0.fundingBackfilled);
+    const ids = (
+      db
+        .prepare(
+          `SELECT instrument_id FROM perps_instruments
+           WHERE COALESCE(settled, 0) = 0 AND (opens_at IS NULL OR opens_at <= ?)
+           ORDER BY instrument_id`,
+        )
+        .all(nowSec) as { instrument_id: number }[]
+    )
+      .map((r) => r.instrument_id)
+      .filter(
+        (id) =>
+          !done.has(id) && (run0.fundingRetryAt[String(id)] ?? 0) <= nowSec,
+      )
+      .slice(0, PERPS_FUNDING_BACKFILL_PER_ROUND);
+    let n = 0;
+    for (const id of ids) {
+      try {
+        const hist = await fetchPerpsFundingHistory(
+          id,
+          (nowSec - PERPS_FUNDING_BACKFILL_DAYS * 86_400) * 1000,
+          { fetcher: this.fetcher },
+        );
+        const rows = writeFundingHistory(db, id, hist.rows);
+        const run = this.run();
+        if (!run.fundingBackfilled.includes(id)) run.fundingBackfilled.push(id);
+        delete run.fundingRetryAt[String(id)];
+        run.fundingBackfillRows = rows;
+        run.fundingBackfillAt = nowSec;
+        writeRun(db, run);
+        n++;
+      } catch (e) {
+        const run = this.run();
+        if (e instanceof PerpsRateLimited) {
+          this.fail(run, e, nowSec);
+          writeRun(db, run);
+          break;
+        }
+        run.fundingRetryAt[String(id)] = nowSec + PERPS_FUNDING_RETRY_SEC;
+        run.lastError = `funding ${id}: ${msg(e)}`;
+        run.lastErrorAt = nowSec;
+        writeRun(db, run);
+      }
+    }
+    return n;
   }
 
   /**
