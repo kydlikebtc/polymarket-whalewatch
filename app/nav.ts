@@ -47,6 +47,7 @@ export const NAV: NavEntry[] = [
       { href: "/calendar", label: "结算与开赛日历" },
       { href: "/pulse", label: "市场脉搏" },
       { href: "/compare", label: "跨平台价差" },
+      { href: "/new", label: "新盘雷达" },
     ],
   },
   {

@@ -19,6 +19,7 @@ import { initializePerpsSchema } from "./perps/store";
 import { initializePerpsFundingSchema } from "./perps/fundingSchema";
 import { initializePerpsBoardSchema } from "./perps/boardSchema";
 import { initializeLadderSchema } from "./ladderSchema";
+import { initializeNewMarketsSchema } from "./newMarketsSchema";
 import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
@@ -1445,6 +1446,8 @@ export function openDb(path = "data.sqlite") {
   initializePerpsWhaleSchema(db);
   initializePerpsBoardSchema(db);
   initializeLadderSchema(db);
+  // 新盘雷达(Y13 / T36,lib/newMarkets.ts):WebSocket 推来的新盘 90 天,「新盘首批大单」提醒一人一条。
+  initializeNewMarketsSchema(db);
   // 指数(Y27 / T16,lib/indices.ts):四个指数每天定稿一行,永久保留。
   initializeIndicesSchema(db);
   // 事件复盘(Y28 / T18,lib/eventRecap.ts):大事件结算满 24 小时后定稿一页,永久保留。

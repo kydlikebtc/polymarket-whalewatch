@@ -4402,6 +4402,179 @@ const wsMarketSeqProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Y13 新盘雷达(T36,只在 PR 上跑)
+//
+// 市场 WebSocket 订阅时带 custom_feature_enabled: true 会多推 best_bid_ask、new_market、market_resolved
+// (docs.polymarket.com/api-reference/wss/market,2026-12-18 读)。开发环境连不上 ws-subscriptions-clob,新盘
+// 雷达(lib/newMarkets.ts)按文档写:ws-market-features 在运行器上照引擎的订阅方式连一次,收 90 秒,确认三种事件
+// 真的会来、new_market 是不是不管订了什么都推、字段在不在。只在 CANARY_NEW_MARKETS_PASS=1 时跑(新盘一小时
+// 才几个,每天那一轮收 90 秒常常一个都碰不到,会天天报提醒)。
+export const NEW_MARKETS_PASS_ENV = "CANARY_NEW_MARKETS_PASS";
+/** ws-market-features 收多久。 */
+export const WS_FEATURES_LISTEN_MS = 90_000;
+/** new_market / market_resolved 里引擎要用的字段。 */
+export const NEW_MARKET_FIELDS = ["market", "assets_ids", "outcomes", "question", "slug", "timestamp"] as const;
+export const RESOLVED_FIELDS = ["market", "winning_asset_id", "winning_outcome", "timestamp"] as const;
+
+export interface WsFeatureSummary {
+  messages: number;
+  byType: Record<string, number>;
+  newMarket: { count: number; missing: string[]; eventSlug: number; sample: unknown };
+  resolved: { count: number; missing: string[]; sample: unknown };
+  bestBidAsk: { count: number; sample: unknown };
+}
+
+/** 一串帧里三种扩展事件的样子。纯函数。missing = 至少一条缺这个字段。 */
+export function analyzeWsFeatures(frames: readonly unknown[]): WsFeatureSummary {
+  const out: WsFeatureSummary = {
+    messages: 0,
+    byType: {},
+    newMarket: { count: 0, missing: [], eventSlug: 0, sample: null },
+    resolved: { count: 0, missing: [], sample: null },
+    bestBidAsk: { count: 0, sample: null },
+  };
+  const miss = (o: Record<string, unknown>, fields: readonly string[], into: string[]) => {
+    for (const f of fields) {
+      const v = o[f];
+      const empty = v == null || v === "" || (Array.isArray(v) && v.length === 0);
+      if (empty && !into.includes(f)) into.push(f);
+    }
+  };
+  for (const f of frames) {
+    for (const m of Array.isArray(f) ? f : [f]) {
+      const o = asObj(m);
+      if (!o) continue;
+      out.messages++;
+      const type = String(o.event_type ?? "?");
+      out.byType[type] = (out.byType[type] ?? 0) + 1;
+      if (type === "new_market") {
+        out.newMarket.count++;
+        miss(o, NEW_MARKET_FIELDS, out.newMarket.missing);
+        if (typeof asObj(o.event_message)?.slug === "string") out.newMarket.eventSlug++;
+        out.newMarket.sample ??= clipSample(o);
+      } else if (type === "market_resolved") {
+        out.resolved.count++;
+        miss(o, RESOLVED_FIELDS, out.resolved.missing);
+        out.resolved.sample ??= clipSample(o);
+      } else if (type === "best_bid_ask") {
+        out.bestBidAsk.count++;
+        out.bestBidAsk.sample ??= clipSample(o);
+      }
+    }
+  }
+  return out;
+}
+
+const wsMarketFeaturesProbe: Probe = {
+  id: "ws-market-features",
+  group: "clob",
+  label: "WSS /ws/market · 扩展事件 new_market、market_resolved、best_bid_ask(只在 PR 上跑)",
+  optIn: NEW_MARKETS_PASS_ENV,
+  needs: ["updownToken"],
+  timeoutMs: 120_000,
+  async run(c) {
+    // 和引擎一样:订一两个普通资产当种子(订阅不能为空),打开扩展事件、不要首份盘口。
+    const tokens = new Set<string>();
+    if (c.fx.market?.tokenId) tokens.add(c.fx.market.tokenId);
+    if (tokens.size === 0) tokens.add(c.fx.updownToken!);
+    c.info(`订阅 ${tokens.size} 个 token,打开 custom_feature_enabled,收 ${WS_FEATURES_LISTEN_MS / 1000} 秒`);
+    const frames: unknown[] = [];
+    const ex: Exchange = {
+      method: "WS",
+      rawUrl: MARKET_WS_URL,
+      url: displayUrl(MARKET_WS_URL),
+      status: null,
+      error: null,
+      ms: 0,
+      notices: [],
+      rawRows: null,
+      firstRow: null,
+    };
+    c.exchanges.push(ex);
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      let ws: WsLike | null = null;
+      let finished = false;
+      let ping: ReturnType<typeof setInterval> | null = null;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        if (ping) clearInterval(ping);
+        if (ws) {
+          ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+          try {
+            ws.close();
+          } catch {
+            // 已经关了
+          }
+        }
+        resolve();
+      };
+      void c.env.pause(WS_FEATURES_LISTEN_MS).then(done);
+      try {
+        ws = c.env.wsFactory(MARKET_WS_URL);
+      } catch (e) {
+        c.fail("ws_connect", `连不上:${errorMessage(e)}`);
+        done();
+        return;
+      }
+      ws.onopen = () => {
+        ex.status = 101;
+        ws?.send(
+          JSON.stringify({
+            assets_ids: [...tokens],
+            type: "market",
+            custom_feature_enabled: true,
+            initial_dump: false,
+          }),
+        );
+        // 90 秒比上游的静默判死长:每 10 秒 PING 一次,和引擎一样。
+        ping = setInterval(() => {
+          try {
+            ws?.send("PING");
+          } catch {
+            // 连接没了,等 onclose
+          }
+        }, 10_000);
+      };
+      ws.onmessage = (ev) => {
+        const s = typeof ev.data === "string" ? ev.data : String(ev.data);
+        if (s === "PONG") return;
+        try {
+          frames.push(JSON.parse(s));
+        } catch {
+          // 非 JSON 帧不计
+        }
+      };
+      ws.onerror = () => {
+        c.fail("ws_error", "连接出错");
+        done();
+      };
+      ws.onclose = () => done();
+    });
+    ex.ms = Math.round(performance.now() - started);
+    const s = analyzeWsFeatures(frames);
+    ex.rawRows = s.messages;
+    c.info(`${Math.round(ex.ms / 1000)} 秒收到 ${s.messages} 条消息:${JSON.stringify(s.byType)}`);
+    c.info(
+      `new_market ${s.newMarket.count} 条(带 event_message.slug 的 ${s.newMarket.eventSlug} 条,缺字段:${s.newMarket.missing.join("、") || "没有"});market_resolved ${s.resolved.count} 条(缺字段:${s.resolved.missing.join("、") || "没有"});best_bid_ask ${s.bestBidAsk.count} 条`,
+    );
+    if (s.newMarket.sample) c.info(`new_market 样本:${JSON.stringify(s.newMarket.sample).slice(0, 700)}`);
+    if (s.resolved.sample) c.info(`market_resolved 样本:${JSON.stringify(s.resolved.sample).slice(0, 500)}`);
+    if (s.bestBidAsk.sample) c.info(`best_bid_ask 样本:${JSON.stringify(s.bestBidAsk.sample).slice(0, 400)}`);
+    if (s.messages === 0) c.warn("ws_features_silent", "这段时间一条消息都没收到");
+    else if (s.newMarket.count === 0)
+      c.warn(
+        "ws_no_new_market",
+        "这段时间没收到 new_market:可能只是没有新盘上线,也可能上游只给订了的资产推(那新盘雷达收不到),再跑一次确认",
+      );
+    if (s.newMarket.missing.length)
+      c.warn("new_market_fields", `new_market 缺字段:${s.newMarket.missing.join("、")}`);
+    if (s.resolved.missing.length)
+      c.warn("market_resolved_fields", `market_resolved 缺字段:${s.resolved.missing.join("、")}`);
+  },
+};
+
 // ------------------------------------------------------------- Y5 永续一轮采集(关口 P1)
 
 export const PERPS_PASS_ENV = "CANARY_PERPS_PASS";
@@ -4748,6 +4921,8 @@ export const PROBES: Probe[] = [
   // 只在 CANARY_PERPS_PASS=1 时跑(永续采集的 PR 上)。
   perpsLoopProbe,
   gammaLadderProbe,
+  // 只在 CANARY_NEW_MARKETS_PASS=1 时跑(新盘雷达的 PR 上)。
+  wsMarketFeaturesProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮

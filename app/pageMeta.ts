@@ -85,6 +85,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "A recap page for every big Polymarket event after it settles, frozen 24 hours after the last market and never rewritten: biggest winners and losers, whether smart money was on the winning side, who got in before the news, and what this site flagged at the time. 大事件结算以后的复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。",
   },
+  "/new": {
+    title: "New Polymarket markets — 新盘雷达",
+    description:
+      "Markets that just went live on Polymarket, seen on the live market feed, with the first big trades after launch, the new wallets that came in and each market's first-hour price path (research readings, not advice). Polymarket 新上线的市场：首批大单、进场的新钱包、第一小时的价格。",
+  },
   "/wipeouts": {
     title: "Settlement wipe-outs — 结算清零",
     description:

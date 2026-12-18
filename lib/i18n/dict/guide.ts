@@ -1225,4 +1225,23 @@ export const DICT_GUIDE: Record<string, string> = {
     "Ladder inversions judge which rung should cost more from the rung names (“↑ 100,000”, “↓ 60,000”); the legs are only riskless if one condition really contains the other, and Polymarket's market rules decide settlement. Read: the events the neg-risk sums already fetched plus the 60 non-neg-risk events that trade most, every 10 minutes. Paid members can switch on a “Ladder inversion alert” under Monitoring on their account page; the site switch is off by default.",
   "隐含分布：这个事件是阶梯盘（同一个问题问了几个门槛或几个区间）时，区间盘画每个区间的价格柱，门槛盘画每格现在和 24 小时前的价格，标出隐含中位数、24 小时前的中位数，有盘口倒挂就列出来；配上了永续的，再标永续现价落在哪一格。":
     "Implied distribution: when the event is a ladder (one question at several levels or ranges), range ladders show a price bar per bin and threshold ladders show each rung's price now and 24 hours ago, with the implied median and the median 24 hours ago marked and any book inversions listed; when a perpetual is paired with the event, its price is marked on the nearest rung.",
+  // -------- 新盘雷达(/new,2026-12-18,Y13 T36)。页面上的字在 newMarkets 分片。
+  "Polymarket 新上线的市场，谁先进场：首批大单、进场的新钱包、第一小时的价格怎么走。":
+    "Markets that just went live on Polymarket and who got in first: the first big trades, the new wallets that came in, and how the price moved in the first hour.",
+  "顶上四格：这段时间上线了几个新盘、上线 24 小时内出现首批大单的有几个、实时推送连着没有、个人提醒在哪里设。":
+    "Four boxes on top: how many new markets went live in the window, how many had first big trades within 24 hours of launch, whether the live feed is connected, and where to set your own alert.",
+  "新盘表：一行一个新盘，新的在前：市场和所属事件、上线多久（结算了的标结果）、上线后最早的三笔大单（几分钟后、买卖、结果、金额、价格，聪明钱和新钱包带标记）、新钱包 / 钱包数、第一小时的价格小图和起止价、现价、24 小时成交。":
+    "The new-markets table, one row per new market, newest first: the market and its event, how long ago it went live (settled ones show the result), the earliest three big trades after launch (minutes after, buy or sell, outcome, size, price, with smart money and new wallets tagged), new wallets / wallets, a small first-hour price chart with start and end prices, the current price and 24h volume.",
+  "选时间窗（24 小时 / 6 小时）；「只看有大单的」只留下上线 24 小时内出现过大单的新盘。筛选写在地址里，页面每 60 秒自己刷新。":
+    "Pick a window (24 hours / 6 hours); \"With big trades only\" keeps the new markets that had a big trade within 24 hours of launch. The filters go into the address, and the page refreshes itself every 60 seconds.",
+  "点市场名打开市场卡，点事件名打开事件页。想在新盘一出现大单就收到通知：在个人页「监控规则」里打开「新盘首批大单提醒」，设单笔最低金额（默认 $10,000）。付费档可用，站点开关默认关。":
+    "Click a market for its market card and an event for the event page. To be told when a new market gets a big trade, switch on the new-market alert under Monitoring on your account page and set a minimum per trade ($10,000 by default). Paid tier only, and the site switch starts off.",
+  "新盘来自 Polymarket 市场实时推送里的 new_market 事件，上线时刻是本站收到的时刻；本站没连着的那段时间上线的市场不在这里。5 分钟、15 分钟、整点、4 小时这类短周期涨跌盘一天上千个，只计数不列。":
+    "New markets come from the new_market events in Polymarket's live market feed, and the launch time is when this site received it; markets that went live while this site was not connected are not here. Short up/down markets (5-minute, 15-minute, hourly, 4-hour) number over a thousand a day and are counted but not listed.",
+  "首批大单是本站告警门槛以上的成交，不是全部成交。新钱包只数打出这些大单的钱包：第一笔活动离这一笔不到 7 天，或一共只做过不超过 5 个市场；没读过年龄的不算，所以是下限。":
+    "First big trades are trades above this site's alert floor, not every trade. New wallets counts only the wallets behind those trades whose first activity was less than 7 days before it, or that have traded 5 markets or fewer in all; wallets whose age was never read are left out, so it is a lower bound.",
+  "第一小时的价格是首个结果每分钟的买一卖一中间价（价差超过 10¢ 用成交价），本站同时最多跟 100 个新盘；没跟上的用行情快照的 5 分钟线补，都没有就是「—」。":
+    "The first-hour price is the first outcome's mid between best bid and best ask each minute (the last trade when the spread is over 10¢), for up to 100 new markets at a time; missed ones are filled from the market snapshot's 5-minute line, and with neither it shows \"—\".",
+  "同一条推送里的 market_resolved（市场结算）会让持仓榜的结算进度和结算清零记录早一点去查，口径不变。全部是研究读数，不是信号：不进战绩。":
+    "The market_resolved events in the same feed make the holdings resolution tracker and the settlement wipe-out record check sooner, with the same rules. All of it is research reading, not a signal: not in the record.",
 };

@@ -38,6 +38,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/flow", priority: 0.7 },
   // 结算清零(Coinglass 方向第三期 G26):结算时输的一侧清零了多少建仓成本。
   { path: "/wipeouts", priority: 0.6 },
+  // 新盘雷达(Y13):最近 24 小时上线的新盘、首批大单、第一小时价格。
+  { path: "/new", priority: 0.5 },
   // 指数(Y27):每天定稿的几个读数;每个公开指数的 /indices/<短名> 在下面按定义列。
   { path: "/indices", priority: 0.7 },
   // 永续总表(Y6):Polymarket 永续合约的全部品种;每个品种的 /perps/<symbol> 在下面按品种表列。

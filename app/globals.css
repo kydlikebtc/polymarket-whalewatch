@@ -8146,3 +8146,16 @@ button.heat__group-head:focus-visible {
   font-size: var(--t-sm);
   font-variant-numeric: tabular-nums;
 }
+
+/* 新盘雷达（/new，T36）：市场列给个宽度范围，窄屏横向滚动时不占满一屏。 */
+.pw-events__scroll .nm-table td:first-child {
+  white-space: normal;
+  min-width: 200px;
+  max-width: 320px;
+}
+@media (max-width: 700px) {
+  .pw-events__scroll .nm-table td:first-child {
+    min-width: 160px;
+    max-width: 200px;
+  }
+}

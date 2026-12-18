@@ -45,6 +45,7 @@ import {
   SWEEP_LOG_KEEP_DAYS,
 } from "./seriesRollup";
 import { WIPEOUT_LOSER_KEEP_DAYS } from "./settleWipeout";
+import { NEW_MARKETS_KEEP_DAYS } from "./newMarkets";
 import { diskFreeRatio, diskLow } from "./storageRules";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import { LAG_KEEP_SEC } from "./upstreamLag";
@@ -317,6 +318,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "阶梯盘读数（T34）：事件 × 组只留最新一轮，两小时没再读到的删掉；随时能从 gamma 重读",
     prunedBy: "收益循环（每 10 分钟）",
+  },
+  {
+    table: "new_markets",
+    column: "first_seen",
+    unit: "sec",
+    keepDays: NEW_MARKETS_KEEP_DAYS,
+    archive: false,
+    what: "市场 WebSocket 推来的新盘（T36）：首次看到的时刻、第一小时每分钟的价格、结算结果；短周期涨跌盘不存",
+    prunedBy: "新盘雷达（每小时清一次）",
   },
   {
     table: "perps_false_checks",
@@ -673,6 +683,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
   {
     table: "ladder_alert_rules",
     what: "用户的「阶梯倒挂提醒」设置（T35）",
+    why: "一人一条，账户删掉时一起删，不随时间增长",
+  },
+  {
+    table: "new_market_alert_rules",
+    what: "用户的「新盘首批大单」提醒设置（T36）",
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
 ];

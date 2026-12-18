@@ -63,3 +63,15 @@ T35–T44 在做到之前各自再读一遍上游，写进这份文件的新小�
 - 门槛按扣费后每股的美分（默认 1¢，0.1–20），随收益循环每 10 分钟判断一次，一个用户一轮至多一条消息，同一条阶梯 3 小时一次。
 - 图用现成组件：区间盘 `BarList`（概率柱），阈值盘 `Dumbbell`（每格现在和 24 小时前）；中位数、24 小时前的中位数、永续现价都用标签标在对应的格上。
 - 机会榜四个预设都加一栏：这个市场作为倒挂两腿之一时最大的差额。
+
+## T36 新盘雷达（12-18 补）
+
+- 上游（docs.polymarket.com/api-reference/wss/market，12-18 读）：订阅消息带 `custom_feature_enabled: true` 时多推 `best_bid_ask`、`new_market`、`market_resolved`。`new_market` 有 `id`、`question`、`market`（condition id）、`slug`、`assets_ids`、`outcomes`、`event_message{id, ticker, slug, title, description}`、`timestamp`（毫秒字符串）、`tags`，可选 `condition_id`、`clob_token_ids` 等；`market_resolved` 有 `market`、`assets_ids`、`winning_asset_id`、`winning_outcome`、`timestamp`。心跳每 10 秒发 `PING`。文档没写 `new_market` 是不是不管订了什么都推。
+- 开发环境连不上 ws-subscriptions-clob，运行器也停着：按文档写，探针 `ws-market-features`（只在 PR 上跑，`CANARY_NEW_MARKETS_PASS`）照引擎的订阅方式收 90 秒，报三种事件来没来、字段缺没缺；`new_market` 一条都没有时提醒（也可能只是没有新盘上线）。
+- 单独一条连接，种子是行情快照里排名最靠后的一个长周期市场的两个 token（订阅不能为空，消息最少），`initial_dump: false`；`price_change`、`book` 只做字符串预筛不解析。
+- 短周期涨跌盘（5 分钟、15 分钟、整点、4 小时）一天上千个，只计数不存——存 90 天会有十几万行没人看的行。判定只能看 slug（`new_market` 不带截止时间）。
+- 第一小时的价格路径：规格只说「第一小时的价格路径」，行情快照只覆盖全站前 1,000，新盘多半不在里面，所以新盘入库后订它首个结果一小时，按分钟存中间价（价差 ≤ 10¢，否则成交价）；同时最多跟 100 个。没跟上的用 5 分钟线补。
+- 「提前放进现有的结算查询队列」：`settlement_watch` 里还在查的这一行下一次查改成现在，并叫醒结算进度循环（30 秒后，两轮至少隔 2 分钟）；累计成交 ≥ $100,000 的叫醒结算清零循环（3 分钟后，给 gamma 时间把它列进已结算列表；两轮至少隔 5 分钟）。两个循环改用 `lib/loopTimer.ts`，平时的节奏不变。
+- 个人规则「新盘首批大单」：和 T28/T30/T35 一样存在自己的表 `new_market_alert_rules`，站点开关 `new_market_alerts` 默认关，登记进开关总表（手动）。门槛按单笔金额（默认 $10,000，$1,000–$1,000,000）；每 5 分钟看游标之后的大额 / 聪明钱告警；同一个新盘一人一次；开关关着时只挪游标（打开后不补发）。
+- Discord 服务菜单到了 1,924 / 1,900：拿掉不在导航和站点地图里的 /guide（功能说明书），和 T27 拿掉 /status 一样。
+
