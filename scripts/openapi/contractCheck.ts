@@ -19,9 +19,9 @@ export function contractErrors(
   body: unknown,
 ): string[] {
   const d = theDoc();
-  const op = (d.paths as Record<string, Json | undefined>)[path]?.get as
-    | Json
-    | undefined;
+  const item = (d.paths as Record<string, Json | undefined>)[path];
+  // 一条路径只有一个方法(GET,或者 POST 的钱包情报)。
+  const op = (item?.get ?? item?.post) as Json | undefined;
   if (!op) return [`${path}: 不在 OpenAPI 路径表里`];
   const res = (op.responses as Record<string, Json | undefined>)[
     String(status)
@@ -45,9 +45,9 @@ export function sseEventErrors(
   data: unknown,
 ): string[] {
   const d = theDoc();
-  const op = (d.paths as Record<string, Json | undefined>)[path]?.get as
-    | Json
-    | undefined;
+  const item = (d.paths as Record<string, Json | undefined>)[path];
+  // 一条路径只有一个方法(GET,或者 POST 的钱包情报)。
+  const op = (item?.get ?? item?.post) as Json | undefined;
   if (!op) return [`${path}: 不在 OpenAPI 路径表里`];
   const res = (op.responses as Record<string, Json | undefined>)["200"];
   const content = res?.content as

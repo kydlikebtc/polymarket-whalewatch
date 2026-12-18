@@ -12,7 +12,8 @@ import {
 } from "vitest";
 
 // 2026-11-03 批次的七个对外端点、2026-11-04 的持仓变动流与未平仓量走势、
-// 2026-11-05 的事件卡、2026-12-04 的两个合单状态查询(§25,要 large 范围),同一张表走一遍「门」:
+// 2026-11-05 的事件卡、2026-12-04 的两个合单状态查询(§25,要 large 范围)、2026-12-17 的批量钱包
+// 情报(§27,POST),同一张表走一遍「门」:
 // 公开部署 + 真库 + 真 key,只 mock 网络边界。逐路由的响应形状在各自的
 // route.test.ts 里;这里钉的是这些路由**一致**的那部分 —— 鉴权、tier、范围、限流、
 // 免责声明、不被 CDN 公开缓存、不漏原始评分。哪条路由忘了过 gateContract,这里
@@ -140,6 +141,7 @@ import { GET as oiHistory } from "../app/api/oi-history/[conditionId]/route";
 import { GET as orderDetail } from "../app/api/orders/[id]/route";
 import { GET as ordersList } from "../app/api/orders/route";
 import { GET as walletPnl } from "../app/api/wallet-card/[address]/pnl/route";
+import { POST as walletsIntel } from "../app/api/wallets/intel/route";
 import { contractErrors } from "../scripts/openapi/contractCheck";
 import { resetRateLimiter } from "./apiGuard";
 import { issueApiKey } from "./apiKeys";
@@ -198,6 +200,15 @@ function key(tier: "realtime" | "delayed", scopes: string[] | null = null) {
 const get = (path: string, token?: string) =>
   new Request(`http://localhost${path}`, {
     headers: token ? { "x-feed-token": token } : {},
+  });
+const post = (path: string, body: unknown, token?: string) =>
+  new Request(`http://localhost${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { "x-feed-token": token } : {}),
+    },
+    body: JSON.stringify(body),
   });
 
 type Scope = "market" | "wallet" | "large" | null;
@@ -297,6 +308,13 @@ const ROUTES: {
       orderDetail(get("/api/orders/1", t), {
         params: Promise.resolve({ id: "1" }),
       }),
+  },
+  {
+    // 批量钱包情报(§27,T24):零上游,但点名的是钱包,和钱包卡同一道范围。
+    name: "/api/wallets/intel",
+    scope: "wallet",
+    call: (t) =>
+      walletsIntel(post("/api/wallets/intel", { addresses: [ADDR] }, t)),
   },
 ];
 

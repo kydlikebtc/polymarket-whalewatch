@@ -15,6 +15,7 @@
 | `/api/market-card/{cid}`         | `GET`                 | API key       | 30s   | 单市场深度卡（`realtime` + `market` 范围）    |
 | `/api/market-card/{cid}/*`       | `GET`                 | API key       | 见§19 | 深度卡子段：持仓 / 结算 / 复盘 / 筹码（§19）  |
 | `/api/wallet-card/{address}/pnl` | `GET`                 | API key       | 600s  | 钱包盈亏拆解（`realtime` + `wallet` 范围）    |
+| `/api/wallets/intel`             | `POST`                | API key       | 无    | 批量钱包情报：一次最多 100 个地址（§27）      |
 | `/api/holdings-board`            | `GET`                 | API key       | 无    | 聪明钱持仓榜（读物，每小时一张快照，§18）     |
 | `/api/holdings-moves`            | `GET`                 | API key       | 无    | 持仓变动流（读物，每小时比一次，§20）         |
 | `/api/combo-radar`               | `GET`                 | API key       | 无    | 组合单雷达（读物，每分钟收一次，§18）         |
@@ -63,6 +64,7 @@
 | **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`、`/api/data/index/{id}` | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号               |
 | **实时流**       | `/api/stream`                                                                                                                               | **零上游调用**——每 5 秒读一次本地表，有新的就推；断线最多补 1 小时，**不保证送达**；不是信号             |
 | **合单**         | `/api/orders`、`/api/orders/{id}`                                                                                                           | **零上游调用**——读本地的合单表，回答每张合单现在的样子；事件本身走 `bus[]`、webhook 和实时流；不是信号   |
+| **钱包情报**     | `/api/wallets/intel`                                                                                                                        | **零上游调用**——只读本站本地库里已有的钱包读数；本站没见过的地址回 `known: false`，不去上游补；不是信号 |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
 | **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`、`/api/event-card/{slug}`                            | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
 | **账号**         | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/*`                                                                    | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据                                                |
@@ -1525,6 +1527,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-12-17** 新增 `POST /api/wallets/intel`（§27，批量钱包情报）：一次最多 100 个地址，回本站本地库里
+  的成绩、聪明钱池、标签、跟单结论、首次出现时间；本站没见过的地址回 `known: false`，不调上游。要 `wallet`
+  范围、`realtime` 专属；有套餐的 key 要 Pro 及以上，没有套餐的 key 按主人的会员档折算（开发者档可用、付费档
+  不可用）。计量和限速都按地址数扣。错误正文 `ApiError` 补写了套餐的门（§26）带的 `plan` / `requiredPlan` /
+  `limitPerMin` / `retryAfterSec` 四个可选字段（T22 起就会出现，之前没写进机读描述）。additive，既有端点零变更。
 
 - **2026-12-17** 新增 **API 套餐**（§26）：Free / Hobby / Pro / Business / Enterprise，每把 key 可以属于一个
   套餐（管理页指定，或主人买的 API 套餐）。有套餐的 key：所有带 key 的接口共用一个每分钟的总桶，超了回 `429`
@@ -3942,3 +3950,67 @@ interface OrderEvent {
 - **Webhook** 投递时看 key 的套餐：不含 Webhook 的跳过，端点的登记不删，换回含 Webhook 的套餐就接着投。
 - **用量**按 key、按 UTC 日、按五组（`signals` `market` `wallet` `data` `stream`）计数，留 400 天；本人在
   `/me` 的 API key 一栏下面看，接口是 `GET /api/me/usage`（§17）。
+- **钱包情报**（`POST /api/wallets/intel`，§27）要 Pro 及以上；没有套餐的 key 按主人的会员档折算（开发者档当
+  Pro、付费档当 Hobby）。按地址数计量、按地址数扣总桶。
+
+## 27. 钱包情报：一次查一批地址
+
+### `POST /api/wallets/intel`
+
+一次给最多 100 个钱包地址，回本站本地库里每个地址的读数。**零上游调用**：成绩是引擎定时从 Polymarket 读来存下
+的，这次请求不去现取；本站没见过的地址回 `{ "address": "0x…", "known": false }`，不补。要现取一个钱包的盈亏
+拆解，用钱包卡（§19）。
+
+- **鉴权**：API key（`x-feed-token` 或 `Bearer`），要 `wallet` 范围，`realtime` 专属。
+- **套餐**：有套餐的 key 要 Pro 及以上（套餐表的「钱包情报」一项，§26），不够回 `403`
+  `{ error, plan, requiredPlan }`。没有套餐的 key 按主人的会员档折算：开发者档可用，付费档不可用（同样的
+  `403`，`plan` 是 `hobby`、`requiredPlan` 是 `pro`）。运营者也可以直接给一把老 key 指定 Pro 套餐。
+- **计量和限速按地址数**：去重后 n 个地址记 n 次（`wallet` 组），有套餐的 key 从总桶里扣 n 次；没有套餐的
+  key 每分钟最多 600 个地址。
+- **请求体**：`{ "addresses": ["0x…", …] }`。大小写不限，按小写去重后 1–100 个；有一个格式不对整批 `400`，
+  `error` 写明是第几个（`addresses[3] is not a wallet address …`）。
+
+```bash
+curl -s -X POST "$BASE/api/wallets/intel" \
+  -H "x-feed-token: $KEY" -H "content-type: application/json" \
+  -d '{"addresses":["0x1111111111111111111111111111111111111111","0x2222222222222222222222222222222222222222"]}'
+```
+
+```json
+{
+  "updatedAt": 1766000000,
+  "count": 2,
+  "wallets": [
+    {
+      "address": "0x1111111111111111111111111111111111111111",
+      "known": true,
+      "stats": {
+        "pnl": 412000, "economicPnl": 425300, "pnl7d": 18200, "pnl30d": 61000,
+        "winRate": 0.64, "roi": 0.21, "settledMarkets": 182, "marketsTraded": 240,
+        "fetchedAt": 1765990000
+      },
+      "smartMoney": { "inPool": true, "whitelist": false, "scoreBand": "high" },
+      "labels": ["smart_money", "official_board"],
+      "follow": { "verdict": "followable", "computedAt": 1765980000 },
+      "firstActivityAt": 1701000000
+    },
+    { "address": "0x2222222222222222222222222222222222222222", "known": false }
+  ],
+  "notice": "研究用途读物 · 不是信号 · 非投资建议 · 只读非托管"
+}
+```
+
+字段：
+
+| 字段 | 说明 |
+| ---- | ---- |
+| `wallets[]` | 按请求里第一次出现的顺序，一个地址一行（小写）。 |
+| `known` | `false` = 本站本地库里没有这个地址的任何读数；这一行只有 `address` 和 `known`。 |
+| `stats` | 本站存下的成绩：`pnl`（已实现盈亏，主页口径，手续费前）、`economicPnl`（全口径，含返佣奖励）、`pnl7d` / `pnl30d`、`winRate`、`roi`、`settledMarkets`、`marketsTraded`、`fetchedAt`（读的时刻）。没读过是 `null`，单个字段读不到也是 `null`。 |
+| `smartMoney` | `inPool` 在不在本站的聪明钱池，`whitelist` 运营者手加的，`scoreBand` 池里评分的分档 `high` / `mid` / `low`（原始分数不对外，不在池里是 `null`）。 |
+| `labels` | 开放集，今天有：`smart_money`（在聪明钱池）、`whitelist`、`official_board`（上过 Polymarket 官方盈利榜）、`big_winner`（本站记下过它一笔大赢）、`winner_lead`（大赢家线索）、`fresh_wallet`（第一次活动在 7 天内）、`market_maker`（交易过 ≥ 1,000 个市场，多半是做市）。不认识的请忽略。 |
+| `follow` | 跟单结论（钱包页「跟得上」那一块）：`verdict` 是 `followable` 跟得上 / `runsAway` 跑得快 / `unprofitable` 跟了不赚钱 / `thin` 样本不够（开放集），`computedAt` 是算的时刻（每 6 小时重算）。近 90 天没进任何一档提醒是 `null`。 |
+| `firstActivityAt` | 第一次在 Polymarket 上有活动的时刻（Unix 秒）；本站没查过是 `null`。 |
+| `sameEntity` | 疑似同一人：`{ wallets, strong }`，`wallets` 是同一组的其他钱包，`strong` = 有链上资金往来的证据（否则只是动作高度同步）。**站点没公开这项时整个字段不出现**；公开时不在任何组里是 `null`。 |
+
+别把 `known: false` 读成「这个钱包没交易过」：它只说明本站没注意过它（没进过提醒、没上过榜、没被查过）。

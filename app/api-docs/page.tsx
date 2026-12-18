@@ -647,7 +647,9 @@ function EnglishOverview({ t }: { t: T }) {
                       gap: "var(--s-2)",
                     }}
                   >
-                    <MethodBadge method="GET" />
+                    <MethodBadge
+                      method={(op.method ?? "get").toUpperCase()}
+                    />
                     <span
                       style={{
                         fontFamily: "var(--ww-font-mono)",

@@ -1,4 +1,5 @@
 import type { ApiKeyTier } from "./apiKeys";
+import type { ApiPlanId } from "./apiPlans";
 import type { CalibrationReport } from "./calibration";
 import type { ComboStatusFilter } from "./comboRules";
 import type { ContinuityReport } from "./continuity";
@@ -11,6 +12,7 @@ import type {
 } from "./dataApi";
 import type { DataInterval, DataPlan } from "./dataApiRules";
 import type { DataIndexHistory } from "./indexBoard";
+import type { WalletIntelWallet } from "./walletIntel";
 import type {
   BigWinnersBody,
   ComboRadarFill,
@@ -94,6 +96,17 @@ export type { OrderFill, OrderQuote, OrderView } from "./contractViews";
 export interface ApiError {
   /** 人读的说明;别按文案做分支,按 HTTP 状态码分支。 */
   error: string;
+  /**
+   * 只在撞到 API 套餐的门时出现(403 / 429,§26):这把 key 此刻的套餐。没有套餐的
+   * 老 key 撞到的还是只有 error 的正文。
+   */
+  plan?: ApiPlanId;
+  /** 403 时:最低要哪个套餐才有这项能力;null = 此刻没有任何套餐包含它。 */
+  requiredPlan?: ApiPlanId | null;
+  /** 429 时:这个套餐每分钟能调几次(所有带 key 的接口合计)。 */
+  limitPerMin?: number;
+  /** 429 时:多少秒后再试(和 Retry-After 一样)。 */
+  retryAfterSec?: number;
 }
 
 /** 市场深度卡的 429:上游预算用完了,按 Retry-After 退避(§14)。 */
@@ -192,6 +205,22 @@ export type WalletPnlResponse = WalletPnlBody & {
   updatedAt: number;
   notice: string;
 };
+
+/** POST /api/wallets/intel 的请求体(§27)。 */
+export interface WalletIntelRequest {
+  /** 钱包地址(0x + 40 位十六进制),大小写不限;去重后 1–100 个。有一个格式不对整批 400。 */
+  addresses: string[];
+}
+
+/** POST /api/wallets/intel 的响应体(§27)。 */
+export interface WalletIntelResponse {
+  updatedAt: number;
+  /** 去重后的地址数(也是这次计量和限速扣的次数)。 */
+  count: number;
+  /** 按请求里第一次出现的顺序,一个地址一行(小写)。 */
+  wallets: WalletIntelWallet[];
+  notice: string;
+}
 
 /** 事件卡的口径数字(§22)。 */
 export type EventCardRules = ReturnType<typeof eventRules>;

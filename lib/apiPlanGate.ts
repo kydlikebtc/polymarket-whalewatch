@@ -85,7 +85,7 @@ export function planHas(plan: ApiPlan, cap: PlanCapability): boolean {
 
 export function planForbidden(
   db: DB,
-  kp: KeyPlan,
+  kp: Pick<KeyPlan, "id">,
   cap: PlanCapability,
   what?: string,
 ): Response {

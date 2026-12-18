@@ -12,6 +12,8 @@ dist/
 __pycache__/
 *.pyc
 *.py
+# …except the API examples /developers reads from the repo (T23)
+!docs/examples/python/*.py
 probe_result.json
 abi_*.json
 sample_*.json

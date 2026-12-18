@@ -78,6 +78,10 @@ export interface ParamSpec {
 export interface OperationSpec {
   /** OpenAPI 路径;占位符与 app/ 下的动态目录同名(`{conditionId}` ↔ `[conditionId]`)。 */
   path: string;
+  /** HTTP 方法;不写是 get。 */
+  method?: "get" | "post";
+  /** method 为 post 时:JSON 请求体是 lib/contractResponses 里的哪个类型。 */
+  requestBody?: string;
   operationId: string;
   tag: OperationTag;
   summary: string;
@@ -353,6 +357,25 @@ export const OPERATIONS: OperationSpec[] = [
     ok: "WalletPnlResponse",
     errors: [400, 401, 403, 429, 500, 502],
     retryAfter: true,
+  },
+  {
+    path: "/api/wallets/intel",
+    method: "post",
+    requestBody: "WalletIntelRequest",
+    operationId: "postWalletsIntel",
+    tag: "lookups",
+    summary:
+      "一批钱包(最多 100 个)的本站读数:成绩、聪明钱池、标签、跟单结论、首次出现",
+    description: `${ZERO_UPSTREAM}要 wallet 范围,${REALTIME_ONLY}有套餐的 key 要 Pro 及以上;老 key 按主人的会员档折算(dev 可用,paid 不可用)。计量和限速都按去重后的地址数扣。本站没见过的地址回 known: false,不去上游补。`,
+    anchor: "post-apiwalletsintel",
+    auth: "key",
+    ok: "WalletIntelResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: {
+      400: "请求体不是 { addresses: [...] }、为空、去重后超过 100 个,或者有一个地址格式不对(error 写明是第几个)。",
+      403: "key 没有 wallet 范围、不是 realtime tier,或者套餐(老 key 按会员档折算)不含钱包情报;套餐的 403 带 plan 和 requiredPlan。",
+    },
   },
   {
     path: "/api/event-card/{slug}",

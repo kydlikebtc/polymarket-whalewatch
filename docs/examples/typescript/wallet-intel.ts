@@ -26,8 +26,8 @@ for (const w of body.wallets) {
   const pnl =
     w.stats?.pnl == null
       ? "—"
-      : `$${Math.round(w.stats.pnl).toLocaleString("en-US")}`;
+      : `${w.stats.pnl < 0 ? "-" : ""}$${Math.abs(Math.round(w.stats.pnl)).toLocaleString("en-US")}`;
   console.log(
-    `${w.address}  pool=${w.smartMoney?.inPool ? "yes" : "no"}  score=${w.smartMoney?.score ?? "—"}  pnl=${pnl}  labels=${(w.labels ?? []).join(",") || "—"}`,
+    `${w.address}  pool=${w.smartMoney?.inPool ? "yes" : "no"}  band=${w.smartMoney?.scoreBand ?? "—"}  pnl=${pnl}  labels=${(w.labels ?? []).join(",") || "—"}`,
   );
 }

@@ -151,6 +151,9 @@ function operation(op: OperationSpec, base: string): Json {
             [{}, { feedToken: [] }, { bearer: [] }]
           : [],
   };
+  if (op.requestBody) {
+    out.requestBody = { required: true, content: json(ref(op.requestBody)) };
+  }
   if (op.params?.length) {
     out.parameters = op.params.map((p) => ({
       name: p.name,
@@ -216,7 +219,7 @@ function webhooks(base: string): Json {
 export function buildOpenApiDocument(base: string): Json {
   const paths: Json = {};
   for (const op of OPERATIONS) {
-    paths[op.path] = { get: operation(op, base) };
+    paths[op.path] = { [op.method ?? "get"]: operation(op, base) };
   }
   return {
     openapi: "3.1.0",
