@@ -1,5 +1,7 @@
 import { isPublicDeployment, tokenMatches, type EnvLike } from "./apiGuard";
 import { verifyApiKey, type ApiKeyTier } from "./apiKeys";
+import { chargePlanBucket, planRateLimited } from "./apiPlanGate";
+import type { KeyPlan } from "./apiPlanStore";
 import { countApiCall } from "./apiUsage";
 import { openDb, type DB } from "./db";
 
@@ -17,8 +19,29 @@ export type FeedAccess =
       keyId?: number;
       /** 订阅范围;null/缺省 = 不限(env token 与本地开发都是不限)。 */
       busTypes?: string[] | null;
+      /** 有套餐的 key 才有(Y30);老 key、env 令牌、本地开发都没有这个字段。 */
+      apiPlan?: KeyPlan;
     }
-  | { ok: false; status: 401 | 403; error: string };
+  | {
+      ok: false;
+      status: 401 | 403 | 429;
+      error: string;
+      /**
+       * 套餐的门给的完整响应(429 的 { error, plan, limitPerMin, retryAfterSec } +
+       * Retry-After)。有它就原样回它,没有就是今天的 { error }(feedDenied)。
+       */
+      response?: Response;
+    };
+
+/** 鉴权没过时回什么:套餐的门给了完整响应就用它,否则是今天的 { error }。 */
+export function feedDenied(
+  access: Extract<FeedAccess, { ok: false }>,
+): Response {
+  return (
+    access.response ??
+    Response.json({ error: access.error }, { status: access.status })
+  );
+}
 
 export function checkFeedAccess(
   req: Request,
@@ -37,6 +60,25 @@ export function checkFeedAccess(
   const viaKey = provided ? verifyApiKey(db, provided, nowSec) : null;
   // 计量(Y30 / T21):认出 key 就记一次,只进内存,60 秒合并落库;不影响响应。
   if (viaKey) countUsage(req, db, viaKey.id, nowSec);
+  if (viaKey?.apiPlan) {
+    // 套餐总桶(T22):所有带 key 的接口共用。老 key 不进这里。
+    const charged = chargePlanBucket(viaKey.id, viaKey.apiPlan);
+    if (!charged.ok) {
+      return {
+        ok: false,
+        status: 429,
+        error: "rate limited",
+        response: planRateLimited(viaKey.apiPlan, charged.retryAfterSec),
+      };
+    }
+    return {
+      ok: true,
+      tier: viaKey.tier,
+      keyId: viaKey.id,
+      busTypes: viaKey.busTypes,
+      apiPlan: viaKey.apiPlan,
+    };
+  }
   if (viaKey)
     return {
       ok: true,

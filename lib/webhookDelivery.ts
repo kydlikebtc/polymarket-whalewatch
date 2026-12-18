@@ -458,8 +458,14 @@ function activeWebhooks(db: DB, nowSec: number, endpointId?: number): WebhookEnd
   return rows.flatMap((r) => {
     const access = getApiKeyAccessById(db, r.api_key_id, nowSec);
     if (!access || access.tier !== "realtime" || r.owner_user_id == null) return [];
-    const owner = getUser(db, r.owner_user_id);
-    if (!owner || entitlementFor(db, effectiveTierFor(owner, nowSec)).webhookLimit <= 0) return [];
+    if (access.apiPlan) {
+      // 有套餐的 key(Y30 / T22):看套餐有没有 Webhook,不看会员。没有就跳过,登记不删,
+      // 管理页的 API 客户表会标出来(webhookBlockedByPlan)。
+      if (!access.apiPlan.plan.webhook) return [];
+    } else {
+      const owner = getUser(db, r.owner_user_id);
+      if (!owner || entitlementFor(db, effectiveTierFor(owner, nowSec)).webhookLimit <= 0) return [];
+    }
     return [{ id: r.id, apiKeyId: r.api_key_id, url: r.url, secret: r.secret,
       active: r.active, consecutiveFailures: r.consecutive_failures, busTypes: access.busTypes,
       selectedTypes: parseBusTypes(r.ep_bus_types), createdAt: r.created_at }];

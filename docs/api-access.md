@@ -1526,6 +1526,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-12-17** 新增 **API 套餐**（§26）：Free / Hobby / Pro / Business / Enterprise，每把 key 可以属于一个
+  套餐（管理页指定，或主人买的 API 套餐）。有套餐的 key：所有带 key 的接口共用一个每分钟的总桶，超了回 `429`
+  `{ error, plan, limitPerMin, retryAfterSec }`；套餐不含的能力回 `403` `{ error, plan, requiredPlan }`；数据接口
+  的历史深度、信号实时与否、实时流和连接数、Webhook 都按套餐。新增 `GET /api/me/usage`（§17，本人最近 30 天的
+  调用数）。**没有套餐的 key（今天所有的 key）一切照旧**：没有总桶，撞到的 `403` / `429` 正文不变。
+
 - **2026-12-17** 新增**每日指数**：数据接口 `GET /api/data/index/{id}`（§23，key 可带可不带，只有日线，分档同
   其他数据端点）、公开数据集 `GET /api/dataset/index/{id}`（§13，CC BY 4.0）、嵌入卡 `GET /embed/index/{id}`
   （§13）。四个指数：聪明钱买入占比（有品类值）、鲸鱼净流入、结算清零额（下限）、新钱包押冷门数（公开开关
@@ -1829,6 +1835,13 @@ cookie 并 `302` 到 `/me`。
 
 失败一律 `302` 回 `/login?e=…`，且只区分 `expired`（可重试）与 `unknown`——
 不向可能的攻击者反馈"你差在哪一步"。
+
+### `GET /api/me/usage`
+
+登录后的本人用量（Y30）：本人没吊销的 key 各一行 —— `plan`（`{ id, source, until, ratePerMin, commercial }`，
+`source` 是 `key` 管理页指定 / `grant` 购买 / `member` 老 key 按会员折算；没有就是 `null`）、`lastUsedAt`、
+`calls30d`；加 `days[]`：最近 30 天（UTC，含今天）每天按五组（`signals` `market` `wallet` `data` `stream`）的
+调用数，这些 key 合起来。计数在进程里攒一分钟才写库，最近一分钟还没算进来，服务重启时最多少记一分钟。
 
 ### `GET|POST|DELETE /api/me/webhooks`
 
@@ -3888,3 +3901,44 @@ interface OrderEvent {
 - `events[]` 是这条链的，不只是这张合单的：一条链上的几张合单查到的是同一份。反手开出的新链只有它自己的
   事件，`flipOf` 指回原来那条。
 - `quotes[]` 是合单推送读盘口的记录，推送打开之前没有。读不到的价格是 `null`。
+
+## 26. API 套餐：限速、能力与用量
+
+每把 key 可以属于一个 API 套餐。套餐从哪来，按顺序：管理页直接给这把 key 指定的；否则 key 主人买的、还在
+有效期里的 API 套餐（同时有几个取最高的）；都没有就是**没有套餐的 key**（今天所有的 key 都是），走本文前面
+写的每一条规则，下面这些都不适用。
+
+| 套餐 | 每分钟（所有接口合计） | 数据接口深度（§23） | 信号 | 实时流（§24） | Webhook（§10） | 商用 |
+| ---- | ---- | ---- | ---- | ---- | ---- | ---- |
+| Free | 30 | 免费档 | 延迟档 | — | — | 否，要署名 |
+| Hobby | 120 | 付费档 | 实时 | — | — | 否，要署名 |
+| Pro | 300 | 开发者档 | 实时 | 2 条连接 | 有 | 否，要署名 |
+| Business | 1,200 | 开发者档 | 实时 | 5 条连接 | 有 | 可以 |
+| Enterprise | 6,000 | 开发者档 | 实时 | 10 条连接 | 有 | 可以 |
+
+这是出厂值，运营者可以改；以 `/developers/pricing` 上写的为准。
+
+- **总桶。** 有套餐的 key，所有带 key 的接口（信号、市场卡和子段、钱包卡、读物、数据接口、实时流的建连）
+  共用一个每分钟的桶，窗口 60 秒。各接口原来的限流（会打上游的接口每 key 的预算、数据接口和全站的上限）
+  照旧叠在上面，那些护的是上游配额。超了回：
+
+  ```json
+  HTTP/1.1 429
+  Retry-After: 37
+
+  { "error": "rate limited — …", "plan": "hobby", "limitPerMin": 120, "retryAfterSec": 37 }
+  ```
+
+- **套餐不含的能力**回 `403`，写明要哪个套餐（`requiredPlan` 是此刻第一个含这项能力的套餐，一个都没有时是
+  `null`）：
+
+  ```json
+  { "error": "the live stream is not included in the Hobby plan — it needs Pro or above", "plan": "hobby", "requiredPlan": "pro" }
+  ```
+
+  Free 套餐的 key 拿信号按延迟档（`tier` 是 `delayed`），要实时的接口回这个 `403`（`requiredPlan: "hobby"`）。
+- **实时流**的每 key 连接数按套餐，`hello.limits.maxConnectionsPerKey` 写的是这把 key 的上限。套餐换成不含
+  实时流的，已开的连接在下一次重新核对时断开（`bye`，`access_changed`）。
+- **Webhook** 投递时看 key 的套餐：不含 Webhook 的跳过，端点的登记不删，换回含 Webhook 的套餐就接着投。
+- **用量**按 key、按 UTC 日、按五组（`signals` `market` `wallet` `data` `stream`）计数，留 400 天；本人在
+  `/me` 的 API key 一栏下面看，接口是 `GET /api/me/usage`（§17）。

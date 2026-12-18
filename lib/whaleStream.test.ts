@@ -629,6 +629,22 @@ describe("每条连接", () => {
     ).toBe(2);
   });
 
+  it("有套餐的 key(T22):连接数按套餐给的上限,hello 里写的也是它", () => {
+    const hub = makeHub({ maxConnections: 20, maxPerKey: 2 });
+    for (let i = 0; i < 4; i++) {
+      expect(hub.admission("apikey:9", 5)).toBe("ok");
+      hub.attach(open({ subject: "apikey:9", maxPerKey: 5 }), sink());
+    }
+    expect(hub.admission("apikey:9")).toBe("per_key");
+    expect(hub.admission("apikey:9", 5)).toBe("ok");
+    const fifth = hub.attach(
+      open({ subject: "apikey:9", maxPerKey: 5 }),
+      sink(),
+    );
+    expect(fifth.hello.limits.maxConnectionsPerKey).toBe(5);
+    expect(hub.admission("apikey:9", 5)).toBe("per_key");
+  });
+
   it("没人连了两分钟停掉轮询;再连是新的一轮,续传只能按时间补", () => {
     const hub = makeHub();
     const s = sink();

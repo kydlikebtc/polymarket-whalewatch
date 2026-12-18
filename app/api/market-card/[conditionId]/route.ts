@@ -1,5 +1,6 @@
 import { openDb } from "../../../../lib/db";
-import { checkFeedAccess } from "../../../../lib/feedAuth";
+import { planForbidden } from "../../../../lib/apiPlanGate";
+import { checkFeedAccess, feedDenied } from "../../../../lib/feedAuth";
 import { keyAllows } from "../../../../lib/apiKeys";
 import { getEngineStart, getHeartbeats } from "../../../../lib/heartbeat";
 import { evaluateHealth } from "../../../../lib/health";
@@ -51,9 +52,7 @@ export async function GET(
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
     const access = checkFeedAccess(req, db);
-    if (!access.ok) {
-      return Response.json({ error: access.error }, { status: access.status });
-    }
+    if (!access.ok) return feedDenied(access);
     if (!keyAllows(access.busTypes, "market")) {
       return Response.json(
         { error: "scope 'market' not granted for this key" },
@@ -61,6 +60,10 @@ export async function GET(
       );
     }
     if (access.tier !== "realtime") {
+      // 有套餐的 key 回套餐的 403 正文(写明要哪个套餐);老 key 照旧。
+      if (access.apiPlan) {
+        return planForbidden(db, access.apiPlan, "realtimeSignals");
+      }
       return Response.json(
         { error: "market cards require the realtime tier" },
         { status: 403 },

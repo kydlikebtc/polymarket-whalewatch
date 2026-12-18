@@ -56,7 +56,10 @@ export async function GET(req: Request) {
   let db: ReturnType<typeof openDb> | null = null;
   try {
     db = openDb(process.env.DASH_DB ?? "data.sqlite");
-    gate = gateContract(req, db, { what: "the live stream" });
+    gate = gateContract(req, db, {
+      what: "the live stream",
+      capability: "stream",
+    });
   } catch (e) {
     console.error("[/api/stream] gate failed:", e);
     return error(500, e instanceof Error ? e.message : String(e));
@@ -80,12 +83,14 @@ export async function GET(req: Request) {
   }
   const subject =
     access.keyId != null ? `apikey:${access.keyId}` : "feed-token";
-  const admission = hub.admission(subject);
+  // 有套餐的 key 的连接数按套餐(T22);老 key 照旧是全站的每 key 上限。
+  const maxPerKey = access.apiPlan?.plan.streamConnections ?? hub.maxPerKey;
+  const admission = hub.admission(subject, maxPerKey);
   if (admission !== "ok") {
     return error(
       429,
       admission === "per_key"
-        ? `this key already has ${hub.maxPerKey} live streams open — close one, or retry after the Retry-After seconds`
+        ? `this key already has ${maxPerKey} live streams open — close one, or retry after the Retry-After seconds`
         : "too many live streams open on this server — retry after the Retry-After seconds",
       { "retry-after": String(CONTRACT_RETRY_AFTER_SEC) },
     );
@@ -103,6 +108,7 @@ export async function GET(req: Request) {
           cat: parsed.params.cat,
           since: parsed.params.since,
           lastEventId: req.headers.get("last-event-id"),
+          ...(access.apiPlan ? { maxPerKey } : {}),
         },
         sink,
       ).detach,

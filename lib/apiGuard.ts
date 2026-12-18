@@ -164,6 +164,19 @@ export function rateLimit(
   return b.count <= limit;
 }
 
+/**
+ * 一个桶还要多少秒才重置(向上取整,至少 1)。桶不存在或已过期是 0 —— 429 正文里的
+ * retryAfterSec 用它,比固定写 60 更准。
+ */
+export function rateLimitResetInSec(
+  key: string,
+  nowMs: number = Date.now(),
+): number {
+  const b = buckets.get(key);
+  if (!b || nowMs >= b.resetAt) return 0;
+  return Math.max(1, Math.ceil((b.resetAt - nowMs) / 1000));
+}
+
 /** Test hook: clear the shared limiter state between cases. */
 export function resetRateLimiter(): void {
   buckets.clear();

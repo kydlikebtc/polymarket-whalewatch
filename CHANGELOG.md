@@ -38,6 +38,15 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Per-plan limits and the usage panel (API 分档与用量面板, Y30)
+
+Keys with an API plan now share one per-minute bucket across every keyed endpoint (the plan's rate); over it they
+get `429 { error, plan, limitPerMin, retryAfterSec }` with `Retry-After`. A capability the plan lacks answers
+`403 { error, plan, requiredPlan }`. Free-plan keys get delayed signals; data API depth, live-stream access and
+connections per key, and webhook delivery follow the plan (a webhook on a plan without webhooks is skipped, not
+deleted). Keys without a plan, which is every key today, see no change. `/me` shows the last 30 days of calls per
+day in five groups plus one row per key (`GET /api/me/usage`); /manage 账单 lists API customers. API reference §26.
+
 ### 2026-12-17 — API plans and per-key usage metering (API 套餐与计量, Y30)
 
 Five API plans (Free, Hobby, Pro, Business, Enterprise) are defined in one table, editable on /manage under 账单

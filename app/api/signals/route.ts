@@ -5,7 +5,7 @@ import {
   SIGNAL_WINDOW_HOURS,
 } from "../../../lib/signalFeed";
 import { buildStrategyFeed } from "../../../lib/strategyFeed";
-import { checkFeedAccess } from "../../../lib/feedAuth";
+import { checkFeedAccess, feedDenied } from "../../../lib/feedAuth";
 import { getEngineStart, getHeartbeats } from "../../../lib/heartbeat";
 import { evaluateHealth } from "../../../lib/health";
 import { createPromiseCache } from "../../../lib/promiseCache";
@@ -64,9 +64,7 @@ export async function GET(req: Request) {
   } finally {
     authDb.close();
   }
-  if (!access.ok) {
-    return Response.json({ error: access.error }, { status: access.status });
-  }
+  if (!access.ok) return feedDenied(access);
   const delaySec = access.tier === "delayed" ? SIGNAL_PUBLIC_DELAY_MIN * 60 : 0;
   const windowHours = clampWindow(
     new URL(req.url).searchParams.get("windowHours"),
