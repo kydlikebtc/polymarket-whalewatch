@@ -38,6 +38,12 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — English check for weekly reports and indices; llms.txt entries (英文化二, Y29)
+
+The weekly report pages and the index pages were already bilingual; checked on a seeded database in English at 1440
+and 390 px with no untranslated interface text (market titles are data and stay as they are). `llms.txt` now lists
+Daily indices and Event recaps, plus the index data endpoint and CSV under API.
+
 ### 2026-12-17 — English for the record page and the API reference (英文化一, Y29)
 
 `/record` is fully bilingual: strategy cards, the record curve (English tier names, same as pushes), settlement

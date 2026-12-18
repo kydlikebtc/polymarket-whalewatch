@@ -361,6 +361,8 @@ export function llmsTxt(db: DB, base: string): string {
 - [Combo radar](${base}/combos): large combo (parlay) fills that the main scanner skips, with every leg's market, price and settlement state (display only, not a signal)
 - [Whale rankings](${base}/whales): this site's smart-money wallets ranked by score, with 7- and 30-day P/L, current exposure and main category, beside Polymarket's own daily, weekly, monthly and all-time profit boards marked with how this site tracks each wallet, and site-wide large trades split by size and by hour of the week (research readings, not signals)
 - [Discovery](${base}/discovery): skilled-but-small wallets found by behavior channels, gated by a quality admission funnel
+- [Daily indices](${base}/indices): daily market indices such as smart-money buy share, whale net inflow and settlement wipe-out cost, each frozen once a day and never rewritten, with its method, inputs and full history; the same values are in the data API, a CSV and an embeddable chart (research readings, not signals)
+- [Event recaps](${base}/recap): a frozen recap of each settled event with $5M or more of volume: how every market settled, the biggest winners and losers, smart money's share on the winning side, early buyers of the winner, the alerts and public signals sent at the time, and the winning side's price path (research readings, not signals)
 - [User guide](${base}/docs): how to use every page — where to start, which page answers which question, step-by-step usage, tips and FAQ
 - [Glossary](${base}/glossary): every symbol, tag and metric definition used across the site
 
@@ -373,6 +375,7 @@ export function llmsTxt(db: DB, base: string): string {
 
 - [API reference](${base}/api-docs): the signal feed, research readings and on-demand market, event and wallet lookups (API key), plus public endpoints for the track record, engine health and data continuity
 - [OpenAPI 3.1](${base}/api-docs/openapi.json): machine-readable description of every endpoint and webhook, for generating clients
+- Daily index values: \`${base}/api/data/index/{id}\` (JSON, key optional) and \`${base}/api/dataset/index/{id}.csv\` (CSV, CC BY 4.0)
 - MCP server: \`npx -y whalewatch-mcp\` — each tool maps onto one documented endpoint
 
 ## Methodology
