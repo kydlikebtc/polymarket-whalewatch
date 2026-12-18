@@ -270,8 +270,18 @@ export function writePositionsRound(
 }
 
 /**
+ * 品种信息里没有、行情也这么久没更新的品种，当作已下架。12-18 用网页读取工具读了一次真接口：12-10 下架的
+ * 15 个品种（ADA、LTC、SUI、TAO 等）直接从 info/instruments 里消失了，没有一行带 settlement，所以只看
+ * settlement 永远判不出下架，品种表里的旧行会带着冻住的价格一直挂在总表上。
+ */
+export const PERPS_DELIST_STALE_SEC = 3600;
+/** 品种信息这次至少给了这么多行（也不少于在架品种的一半），才拿「不在单子上」判下架：防止上游只回了半份。 */
+export const PERPS_DELIST_MIN_ROWS = 10;
+
+/**
  * 品种信息（每天一次）。只更新已经在 tickers 里出现过的品种：品种表的行由 tickers 建，信息接口多出来的
- * （比如已下架、tickers 不再给的）不建行。返回更新了几个。
+ * （比如还没开盘的）不建行。品种表里有、这份单子里没有、行情一小时以上没更新的，记成已下架（settled = 1）；
+ * 以后哪天又出现在单子里，照常更新时 settled 回到 0。返回更新了几个。
  */
 export function writeInstrumentInfo(
   db: DB,
@@ -300,6 +310,27 @@ export function writeInstrumentInfo(
         nowSec,
         i.instrumentId,
       ).changes;
+    }
+    const listed = db
+      .prepare(
+        "SELECT instrument_id, updated_at FROM perps_instruments WHERE COALESCE(settled, 0) = 0",
+      )
+      .all() as { instrument_id: number; updated_at: number }[];
+    if (
+      infos.length >= PERPS_DELIST_MIN_ROWS &&
+      infos.length * 2 >= listed.length
+    ) {
+      const present = new Set(infos.map((i) => i.instrumentId));
+      const gone = db.prepare(
+        "UPDATE perps_instruments SET settled = 1, info_at = ? WHERE instrument_id = ?",
+      );
+      for (const r of listed) {
+        if (
+          !present.has(r.instrument_id) &&
+          r.updated_at < nowSec - PERPS_DELIST_STALE_SEC
+        )
+          gone.run(nowSec, r.instrument_id);
+      }
     }
   })();
   return n;

@@ -194,6 +194,66 @@ function seeded() {
   return db;
 }
 
+describe("Pre-IPO pairs from the upstream category", () => {
+  it("pairs a pre_ipo instrument (category read 12-18) with a listing market naming the company", () => {
+    const db = seeded();
+    writeTickers(
+      db,
+      [
+        {
+          instrumentId: 104,
+          symbol: "OPENAI-USD",
+          indexPrice: 1,
+          markPrice: 1,
+          lastPrice: 1,
+          midPrice: 1,
+          openInterest: null,
+          openInterestUsd: null,
+          longCount: null,
+          shortCount: null,
+          fundingRate: null,
+          nextFundingSec: null,
+          atSec: NOW,
+        },
+      ],
+      NOW,
+    );
+    writeInstrumentInfo(
+      db,
+      [
+        {
+          instrumentId: 104,
+          symbol: "OPENAI-USD",
+          category: "pre_ipo",
+          displaySymbol: "OPENAI-USD",
+          baseAsset: "OPENAI",
+          maxLeverage: 3,
+          riskTiers: [],
+          fundingIntervalSec: 3600,
+          isolatedOnly: true,
+          closeOnly: false,
+          settled: false,
+        },
+      ],
+      NOW,
+    );
+    db.prepare(
+      `INSERT INTO market_latest (condition_id, rank, seen_at, slug, title, event_slug, event_title)
+       VALUES ('0x9', 9, ?, 'm9', 'OpenAI IPO before 2027?', 'openai-ipo-before-2027', 'OpenAI IPO before 2027?')`,
+    ).run(NOW);
+    expect(computePairs(db).filter((p) => p.perpSlug === "openai-usd")).toEqual(
+      [
+        expect.objectContaining({
+          eventSlug: "openai-ipo-before-2027",
+          kind: "preipo",
+          source: "rule",
+        }),
+      ],
+    );
+    db.close();
+  });
+});
+
 describe("computePairs and the two readers", () => {
   it("pairs from the rules, skips settled instruments, and lets manual edits win", () => {
     const db = seeded();

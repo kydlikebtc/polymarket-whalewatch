@@ -1404,8 +1404,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Click an address for its wallet page: what it holds now and what it recently opened and closed.",
   "钱包页的持仓全站每分钟最多读 30 次，用完了等一分钟再点「再试一次」；本站已有的开平仓和名次不受影响。":
     "Wallet positions are read at most 30 times a minute site-wide; when those are used, wait a minute and press “Try again”. The site's recorded opens, closes and ranks still show.",
-  "上游的公开持仓没有杠杆和清算价；名义价值是本站用最新标记价算的。地址一样不等于是同一个人。":
-    "The public portfolio has no leverage or liquidation price; notional is computed by the site from the latest mark price. The same address is not proof of the same person.",
+  "杠杆是上游给的；估算清算价和名义价值是本站算的（清算价是估算）。地址一样不等于是同一个人。":
+    "Leverage comes from upstream; the estimated liquidation price and the notional are computed by the site (the liquidation price is an estimate). The same address is not proof of the same person.",
   "事件页和品种页互相链接：标的相同的预测盘事件页上显示「同一标的的永续」，永续品种页上显示「相关的预测盘事件」。":
     "Event and instrument pages link to each other: prediction-market event pages on the same asset show \"Perpetuals on the same asset\", and perp instrument pages show \"Related prediction-market events\".",
   "清算地图：这是估算。只包含每个品种的前 1,000 仓。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":

@@ -280,9 +280,84 @@ describe("readPerpsInstrument", () => {
   });
 });
 
+describe("delisting", () => {
+  it("marks an instrument gone from a full instruments list and stale in tickers as delisted", () => {
+    const db = openDb(":memory:");
+    const now = T0 + 2 * 86_400;
+    const ids = Array.from({ length: 12 }, (_, i) => i + 1);
+    // 12 个品种两小时前都有行情；现在只有前 11 个还有。
+    writeTickers(
+      db,
+      ids.map((id) => tick(id, `S${id}-USD`, 10, 1e5)),
+      now - 7200,
+    );
+    writeTickers(
+      db,
+      ids.slice(0, 11).map((id) => tick(id, `S${id}-USD`, 10, 1e5)),
+      now,
+    );
+    // 品种信息只给 10 个：#11 还在行情里（不算下架），#12 两边都没有了（下架）。
+    writeInstrumentInfo(
+      db,
+      ids.slice(0, 10).map((id) => info(id, `S${id}-USD`, "crypto")),
+      now,
+    );
+    const settled = (id: number) =>
+      (
+        db
+          .prepare(
+            "SELECT settled FROM perps_instruments WHERE instrument_id = ?",
+          )
+          .get(id) as { settled: number | null }
+      ).settled ?? 0;
+    expect(settled(11)).toBe(0);
+    expect(settled(12)).toBe(1);
+    expect(readPerpsBoard(db, now).rows.map((r) => r.symbol)).not.toContain(
+      "S12-USD",
+    );
+    // 又出现在单子里：照常更新，回到在架。
+    writeInstrumentInfo(
+      db,
+      ids.map((id) => info(id, `S${id}-USD`, "crypto")),
+      now + 86_400,
+    );
+    expect(settled(12)).toBe(0);
+    db.close();
+  });
+
+  it("does not delist anything from a short list", () => {
+    const db = openDb(":memory:");
+    const now = T0 + 2 * 86_400;
+    const ids = Array.from({ length: 30 }, (_, i) => i + 1);
+    writeTickers(
+      db,
+      ids.map((id) => tick(id, `S${id}-USD`, 10, 1e5)),
+      now - 7200,
+    );
+    // 只回了 12 行（不到在架的一半）：不拿它判下架。
+    writeInstrumentInfo(
+      db,
+      ids.slice(0, 12).map((id) => info(id, `S${id}-USD`, "crypto")),
+      now,
+    );
+    const n = (
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM perps_instruments WHERE COALESCE(settled, 0) = 1",
+        )
+        .get() as { n: number }
+    ).n;
+    expect(n).toBe(0);
+    db.close();
+  });
+});
+
 describe("categories", () => {
   it("maps upstream categories and lists the uncategorized", () => {
     expect(perpsCategoryOf("Equity", "NVDA")).toBe("equity");
+    // 上游 12-18 实读的五种之一：pre_ipo（OpenAI、Stripe 这类）。
+    expect(perpsCategoryOf("pre_ipo", "OPENAI")).toBe("preipo");
+    expect(perpsCategoryOf("Pre-IPO", "STRIPE")).toBe("preipo");
     expect(perpsCategoryOf("rates", "X")).toBe("other");
     expect(perpsCategoryOf(null, null)).toBe("other");
     const { db, now } = seed();

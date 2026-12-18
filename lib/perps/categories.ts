@@ -1,12 +1,10 @@
 // 永续品种的品类（Y6，T27）。客户端可用：不读库。
 //
-// 上游的品种信息（info/instruments）自带品类：crypto / equity / commodity / index（docs.polymarket.com，
-// 2026-12-17 读）。原计划的五类比上游多一个 Pre-IPO（未上市公司）：上游把它们归在 equity 里，所以这里只存
-// 一份 Pre-IPO 名单（按 base_asset，大写），其余照上游。上游给了新的品类、或者还没读到品种信息的，归「其他」，
-// 管理页「行情快照」卡上提示有几个没分类的品种。
-//
-// Pre-IPO 名单目前是空的：开发容器连不上永续接口、运行机停着，没有一份真实的品种清单可以核对，不凭记忆填。
-// 拿到真实清单后在这里加，加的时候同步改测试。
+// 上游的品种信息（info/instruments）自带品类。12-18 用网页读取工具读了一次真接口（89 个品种）：品类有
+// index / commodity / crypto / equity / pre_ipo 五种，其中 pre_ipo 的 8 个（OpenAI、Stripe 这类未上市公司）
+// 都是 isolated_only。T27 时只有文档里的四种，以为 Pre-IPO 归在 equity 里，所以留了一份按 base_asset 的名单；
+// 现在上游自己给 pre_ipo，名单只作兜底（上游哪天把它们改回 equity 时用），仍是空的。
+// 上游给了新的品类、或者还没读到品种信息的，归「其他」，管理页「行情快照」卡上提示有几个没分类的品种。
 
 export const PERPS_CATEGORIES = [
   "crypto",
@@ -28,7 +26,7 @@ export const PERPS_CATEGORY_LABEL: Record<PerpsCategory, string> = {
   other: "其他",
 };
 
-/** 未上市公司的 base_asset（大写）。见文件头：拿到真实清单之前是空的。 */
+/** 未上市公司的 base_asset（大写）。兜底用，见文件头；上游的 pre_ipo 品类优先。 */
 export const PRE_IPO_BASE_ASSETS: ReadonlySet<string> = new Set<string>([]);
 
 const UPSTREAM: Record<string, PerpsCategory> = {
@@ -40,6 +38,9 @@ const UPSTREAM: Record<string, PerpsCategory> = {
   commodities: "commodity",
   index: "index",
   indices: "index",
+  pre_ipo: "preipo",
+  "pre-ipo": "preipo",
+  preipo: "preipo",
 };
 
 /** 上游品类 + base_asset → 本站品类。 */

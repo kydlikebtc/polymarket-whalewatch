@@ -47,6 +47,7 @@ const portfolio = (
     entryPrice: 1,
     unrealizedPnl: 0,
     returnOnEquity: 0,
+    leverage: null,
   })),
 });
 
@@ -69,6 +70,28 @@ describe("judgeClose", () => {
       outcome: "ok",
       sizeNow: 0,
     });
+  });
+
+  it("cannot judge when the answer says this instrument was not read (coverage, read 12-18)", () => {
+    const missing = {
+      ...portfolio(),
+      coverage: { metadataAvailable: true, missingInstrumentIds: [1] },
+    };
+    expect(judgeClose(s, missing)).toEqual({
+      outcome: "unknown",
+      sizeNow: null,
+    });
+    const noMeta = {
+      ...portfolio(),
+      coverage: { metadataAvailable: false, missingInstrumentIds: [] },
+    };
+    expect(judgeClose(s, noMeta).outcome).toBe("unknown");
+    // 缺的是别的品种：照常判。
+    const other = {
+      ...portfolio({ size: 2 }),
+      coverage: { metadataAvailable: true, missingInstrumentIds: [7] },
+    };
+    expect(judgeClose(s, other).outcome).toBe("false");
   });
 });
 
@@ -141,6 +164,25 @@ describe("checkDueCloses", () => {
       "false",
       "ok",
     ]);
+  });
+
+  it("keeps an answer that left out the instrument out of the denominator", async () => {
+    sampleCloses(db, NOW);
+    ev(NOW + 300, "0xgap");
+    sampleCloses(db, NOW + 400);
+    const read = async () => ({
+      ...portfolio(),
+      coverage: { metadataAvailable: true, missingInstrumentIds: [1] },
+    });
+    const r = await checkDueCloses(db, NOW + 305 + 600, {
+      read,
+      take: () => true,
+    });
+    expect(r).toMatchObject({ checked: 0, failed: 1, falsePositives: 0 });
+    expect(readFalseCheckStatus(db, NOW + 2000)).toMatchObject({
+      samples: 0,
+      failed: 1,
+    });
   });
 
   it("stops when the shared budget runs out and gives up an hour past due", async () => {

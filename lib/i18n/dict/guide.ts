@@ -1212,8 +1212,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Any address has a wallet page: append the 42-character 0x address to /perps/wallet/. When the same address is in the prediction-market wallet table, the two wallet pages link to each other.",
   "排行榜是上游的数，本站每个窗口和排序缓存 10 分钟，没重算；读不到时给上一次读到的并标明。「7 天前」来自本站每天存的周盈亏榜前 500 名。":
     "The leaderboard is upstream's figures, cached 10 minutes per window and sort and not recomputed; when a read fails the last copy is shown and marked. “7 days ago” comes from the weekly P&L board's top 500 the site stores daily.",
-  "钱包页的持仓是打开时按需读的，缓存 5 分钟；全站每分钟最多读 30 次，用完了页面会说「稍后再试」，本站已有的开平仓和名次照样显示。上游的公开持仓没有杠杆和清算价，所以没有这两列。":
-    "Wallet positions are read on demand when the page opens and cached 5 minutes; the whole site reads at most 30 a minute, and when those are used the page says to try again later while still showing the site's recorded opens, closes and ranks. The public portfolio has no leverage or liquidation price, so neither column is shown.",
+  "钱包页的持仓是打开时按需读的，缓存 5 分钟；全站每分钟最多读 30 次，用完了页面会说「稍后再试」，本站已有的开平仓和名次照样显示。杠杆是上游给的；上游没有清算价，「估算清算价」是本站按开仓价、杠杆和品种的最高杠杆估算的，带清算说明。上游说某些品种这次没读到时，页面会写出来，不当作没有仓位。":
+    "Wallet positions are read on demand when the page opens and cached 5 minutes; the whole site reads at most 30 a minute, and when those are used the page says to try again later while still showing the site's recorded opens, closes and ranks. Leverage comes from upstream; upstream gives no liquidation price, so “Est. liquidation price” is the site's estimate from the entry price, the leverage and the instrument's maximum leverage, shown with the liquidation caveats. When upstream says some instruments were not read this time, the page says so instead of treating them as no position.",
   "地址一样不等于是同一个人。全部是研究读数，不是信号：不发告警、不进战绩，不进数据接口和 CSV。":
     "The same address is not proof of the same person. All research readings, not signals: no alerts, not in the track record, not in the data API or CSV.",
   "预测盘和永续互相挂链接：BTC、ETH、SOL、原油、黄金、标普和 Pre-IPO 公司的预测盘事件页上有一条「同一标的的永续」（价格和资金费率），永续品种页上有一条「相关的预测盘事件」。按标题关键词配对，管理员可以手工加、删；没有配对时不显示。":

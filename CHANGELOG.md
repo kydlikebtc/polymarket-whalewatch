@@ -38,6 +38,29 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Perps fixes after reading the live API (Y-series follow-up)
+
+The perps routes that phase 4 wrote from the documentation alone (`info/instruments`, `info/statistics`,
+`info/portfolio`, the leaderboard's `roi` / `notional` / `account_value` sorts and `offset`) were read once through a web
+fetch on 2026-12-18 (the GitHub runner is still down). Four things differed from the docs and are fixed:
+
+- **Pre-IPO instruments were filed under 「其他」.** Upstream has a fifth category, `pre_ipo` (8 instruments such as
+  OpenAI and Stripe, all isolated-only); it now maps to Pre-IPO, and the prediction × perps pairing (T33) uses it, so
+  Pre-IPO perps can pair with listing and valuation markets (the name list it relied on was empty).
+- **Delisted instruments would stay on /perps with frozen numbers.** Delisted instruments simply vanish from
+  `info/instruments` (none carries `settlement`). An instrument missing from a full daily list whose ticker has not
+  updated for an hour is now marked delisted and leaves the board; it comes back if it reappears. A short list (under 10
+  rows or under half the listed instruments) delists nothing.
+- **The perps wallet page now shows leverage and an estimated liquidation price.** `info/portfolio` positions carry
+  `leverage` after all. The estimate uses the T31 formula and carries its caveats (without the top-1,000 line, which
+  does not apply to one account's full portfolio).
+- **Gate P2 no longer counts an incomplete answer as a confirmed close.** The portfolio answer has a `coverage` object
+  (`metadata_available`, `missing_instrument_ids`). A false-close sample whose instrument the answer left out is now
+  recorded as failed (outside the denominator) instead of "close confirmed", which would have flattered the false-close
+  rate. The wallet page says which instruments were not read.
+
+Comments that said "not tested" on these routes now say what the live read showed.
+
 ### 2026-12-18 — AI explainers, admin preview only (AI 解读, Y18)
 
 With `ANTHROPIC_API_KEY` set and the new switch `ai_explain` on (off by default, logged in the switch log), the engine

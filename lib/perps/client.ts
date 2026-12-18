@@ -287,8 +287,10 @@ export function parseStats(body: unknown): PerpsStats {
 }
 
 /**
- * 品种信息（`info/instruments`，Y6 / T27）。按 docs.polymarket.com 的接口文档写，开发容器和运行机都没实测过
- * （阶段 4 细化文档）：字段读法和别的解析一样宽松，读不到是 null。
+ * 品种信息（`info/instruments`，Y6 / T27）。T27 按 docs.polymarket.com 的接口文档写；12-18 用网页读取工具读了一次
+ * 真接口：外层是数组，89 行，字段和文档一致（数字多是字符串，risk_tiers 的 lower_bound 也是字符串）；品类多一种
+ * pre_ipo；没有一行带 settlement，下架的品种直接从单子里消失（见 store.ts 的 PERPS_DELIST_*）。另有文档没写的
+ * ui_live_time（毫秒）、post_only、fee_override、funding_multiplier，本站不读。字段读法宽松，读不到是 null。
  */
 export interface PerpsInstrumentInfo {
   instrumentId: number;
@@ -368,7 +370,10 @@ export function parseInstrumentInfo(r: PerpsRow): PerpsInstrumentInfo | null {
   };
 }
 
-/** 单品种 24 小时统计（`info/statistics`，按文档写，未实测）。 */
+/**
+ * 单品种 24 小时统计（`info/statistics`）。12-18 网页读取实读：外层是数组，每行 instrument_id、symbol、volume（字符串）、
+ * open_price（字符串）、klines（数组的数组，不读）；个别行多一个 share_unit_version。
+ */
 export interface PerpsInstrumentStat {
   instrumentId: number;
   /** 24 小时成交额（报价币，即美元）。 */
@@ -533,8 +538,8 @@ export async function fetchPerpsExchangeStats(
 
 export type PerpsBoardWindow = "day" | "week" | "month" | "all";
 /**
- * 排行榜的排序。pnl 在运行机上实测过（T6）；roi、notional、account_value 和翻页参数 offset 按文档写，容器里没实测
- * （金丝雀探针 perps-loop 会各试一次）。
+ * 排行榜的排序。pnl 在运行机上实测过（T6）；roi、notional、account_value 和翻页参数 offset 12-18 用网页读取工具各读了
+ * 一次：都按这一列从大到小排，offset=25 从第 26 名开始，account_value 是下划线写法（金丝雀探针 perps-loop 仍各试一次）。
  */
 export type PerpsBoardSort = "pnl" | "roi" | "notional" | "account_value";
 /** 排行榜一页几行（T6 实测：每页 25）。 */
@@ -599,9 +604,12 @@ export async function fetchPerpsLeaderboardTop(
 
 // ---------------------------------------------------------------- 账户持仓（T30 / T32）
 //
-// info/portfolio?address=（权重 5，按 docs.polymarket.com 的说明写，容器里没实测）：
-// { equity, timestamp（毫秒）, positions: [{ instrument_id, symbol, size（带符号：多正空负）, entry_price,
-//   unrealized_pnl, return_on_equity }] }。没有杠杆和清算价。
+// info/portfolio?address=（权重 5）。12-18 用网页读取工具读了两个真地址，比文档多两样：每个仓位有 leverage（整数），
+// 外层有 coverage：
+// { positions: [{ instrument_id, symbol, size（带符号字符串：多正空负）, entry_price, leverage, unrealized_pnl,
+//   return_on_equity }], equity（字符串）, coverage: { metadata_available, missing_instrument_ids: [], collateral },
+//   timestamp（毫秒） }。没有清算价和保证金。
+// coverage 说的是这次回答缺了哪些品种的持仓（读到的两个地址都是空数组）：缺的品种不能当「没有仓位」看。
 
 export interface PerpsPortfolioPosition {
   instrumentId: number | null;
@@ -611,6 +619,16 @@ export interface PerpsPortfolioPosition {
   entryPrice: number | null;
   unrealizedPnl: number | null;
   returnOnEquity: number | null;
+  /** 上游给的仓位杠杆（12-18 实读才知道有）；没给是 null。 */
+  leverage: number | null;
+}
+
+/** 这次回答缺了什么。上游没给 coverage 时是 null（当作没缺）。 */
+export interface PerpsPortfolioCoverage {
+  /** false = 上游说这次没拿到品种元数据，仓位可能不全。 */
+  metadataAvailable: boolean | null;
+  /** 这些品种的持仓这次没读到。 */
+  missingInstrumentIds: number[];
 }
 
 export interface PerpsPortfolio {
@@ -618,6 +636,35 @@ export interface PerpsPortfolio {
   /** 上游时间戳（秒）。 */
   atSec: number | null;
   positions: PerpsPortfolioPosition[];
+  coverage?: PerpsPortfolioCoverage | null;
+}
+
+/** 这次回答能不能拿来说「这个品种没有仓位」：品种在 missing 里、或者上游说没拿到元数据，就不能。 */
+export function portfolioCovers(
+  p: PerpsPortfolio,
+  instrumentId: number | null,
+): boolean {
+  const c = p.coverage;
+  if (!c) return true;
+  if (c.metadataAvailable === false) return false;
+  return instrumentId == null || !c.missingInstrumentIds.includes(instrumentId);
+}
+
+function parseCoverage(v: unknown): PerpsPortfolioCoverage | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as PerpsRow;
+  const raw = o.missing_instrument_ids ?? o.missingInstrumentIds;
+  const missing: number[] = [];
+  if (Array.isArray(raw)) {
+    for (const x of raw) {
+      const n = num(x);
+      if (n != null && Number.isInteger(n)) missing.push(n);
+    }
+  }
+  return {
+    metadataAvailable: boolOf(o.metadata_available ?? o.metadataAvailable),
+    missingInstrumentIds: missing,
+  };
 }
 
 export function parsePortfolio(body: unknown): PerpsPortfolio {
@@ -645,12 +692,17 @@ export function parsePortfolio(body: unknown): PerpsPortfolio {
       entryPrice: num(p.entry_price ?? p.entryPrice),
       unrealizedPnl: num(p.unrealized_pnl ?? p.unrealizedPnl),
       returnOnEquity: num(p.return_on_equity ?? p.returnOnEquity),
+      leverage: (() => {
+        const l = num(p.leverage);
+        return l != null && l > 0 ? l : null;
+      })(),
     });
   }
   return {
     equity: num(b.equity),
     atSec: epochSec(b.timestamp),
     positions,
+    coverage: parseCoverage(b.coverage),
   };
 }
 

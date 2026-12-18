@@ -346,8 +346,17 @@ export const DICT_PERPS: Record<string, string> = {
   "永续钱包 {addr}": "Perps wallet {addr}",
   "当前仓位和权益是打开这一页时向 Polymarket 永续读的公开持仓，本站缓存 5 分钟；全站每分钟最多读 30 次，用完了要等下一分钟。":
     "Current positions and equity are the public portfolio read from Polymarket perpetuals when this page opens, cached for 5 minutes; the whole site reads at most 30 a minute, and once those are used the next minute has to come.",
-  "上游的公开持仓没有杠杆和清算价，所以这里没有这两列。名义价值是本站用最新的标记价乘数量算的。":
-    "The public portfolio carries no leverage or liquidation price, so neither column is here. Notional is size × the site's latest mark price.",
+  "杠杆是上游给的；上游没有清算价，「估算清算价」是本站按开仓价、杠杆和品种的最高杠杆算的。名义价值是本站用最新的标记价乘数量算的。":
+    "Leverage comes from upstream; upstream gives no liquidation price, so “Est. liquidation price” is the site's estimate from the entry price, the leverage and the instrument's maximum leverage. Notional is size × the site's latest mark price.",
+  "上游给的这个仓位的杠杆。": "Upstream's leverage for this position.",
+  "按开仓价、仓位杠杆和这个品种的最高杠杆估算，不是上游给的数。这是估算。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
+    "Estimated from the entry price, the position's leverage and the instrument's maximum leverage; not a figure from upstream. This is an estimate. For cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
+  "上游说这次没拿到品种信息，下面的持仓可能不全。":
+    "Upstream says this answer came without instrument metadata, so the positions below may be incomplete.",
+  "上游说这次没读到 {list} 的持仓：下面没列出，不等于没有仓位。":
+    "Upstream says this answer left out positions in {list}: not being listed below does not mean there is no position.",
+  "杠杆是上游给的，估算清算价是本站算的。":
+    "Leverage comes from upstream; the liquidation price is the site's estimate.",
   "开平仓是本站从大户仓位榜相邻两轮里比出来的，只有这个地址进过某个品种的前 1,000 仓才会有；名次来自本站每天存的周盈亏榜前 500 名。这一页不发告警、不进战绩。":
     "Opens and closes are what the site found comparing consecutive rounds of the whale positions board, so they exist only if this address was in an instrument's top 1,000; ranks come from the weekly P&L board's top 500 the site stores daily. This page sends no alerts and is not in the track record.",
   这个地址在预测盘的钱包页: "This address's prediction-market wallet page",
@@ -376,8 +385,7 @@ export const DICT_PERPS: Record<string, string> = {
   "持仓读于 {ago}（本站缓存 5 分钟）。":
     "Positions read {ago} (cached 5 minutes).",
   "持仓刚刚读的。": "Positions read just now.",
-  "上游的公开持仓没有杠杆和清算价。":
-    "The public portfolio carries no leverage or liquidation price.",
+
   "本站记下的开平仓（近 90 天）":
     "Opens and closes the site recorded (90 days)",
   "数量是净合约数，多头记正、空头记负；价格是认出事件那一轮的标记价。最多列最近 100 条。":
