@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { PerpsBoardRow } from "../../lib/perps/board";
 import {
+  countdownParts,
   filterPerpsRows,
   fundingAnnualText,
+  fundingHistoryEarlier,
   fundingIntervalKey,
   fundingRateText,
   markGapText,
   parsePerpsCat,
   perpsCatCounts,
   perpsChartModel,
+  perpsChartSince,
   perpsPriceText,
   whaleLongShare,
 } from "./perpsView";
@@ -37,6 +40,10 @@ describe("perps text", () => {
     expect(fundingRateText(-0.000025)).toBe("−0.0025%");
     expect(fundingRateText(0)).toBe("0.0000%");
     expect(fundingRateText(0.0000012)).toBe("+0.00012%");
+    // 很小的费率不写成科学计数法（Z2）。
+    expect(fundingRateText(2.2e-9)).toBe("+0.00000022%");
+    expect(fundingRateText(-5e-8)).toBe("−0.000005%");
+    expect(fundingRateText(1e-14)).toBe("0.0000%");
     expect(markGapText(0.00034)).toBe("+0.03%");
     expect(markGapText(-0.00002)).toBe("0.00%");
     expect(markGapText(null)).toBe("—");
@@ -126,5 +133,36 @@ describe("perpsChartModel", () => {
 
   it("is null with nothing recorded", () => {
     expect(perpsChartModel([], "7d", now, null)).toBeNull();
+  });
+});
+
+describe("Z2 即将开盘和资金费率补历史", () => {
+  it("倒计时：时:分:秒，有天数时小时补两位，负数当 0", () => {
+    expect(countdownParts(3 * 3600 + 5 * 60 + 9)).toEqual({
+      days: 0,
+      hms: "3:05:09",
+    });
+    expect(countdownParts(86_400 + 2 * 3600 + 7)).toEqual({
+      days: 1,
+      hms: "02:00:07",
+    });
+    expect(countdownParts(-5)).toEqual({ days: 0, hms: "0:00:00" });
+  });
+
+  it("曲线起点取本站记录和上游资金费率记录里早的那个", () => {
+    expect(
+      perpsChartSince({ recordedSince: 100, fundingHistorySince: 50 }),
+    ).toBe(50);
+    expect(
+      perpsChartSince({ recordedSince: 100, fundingHistorySince: null }),
+    ).toBe(100);
+    expect(
+      perpsChartSince({ recordedSince: null, fundingHistorySince: 7 }),
+    ).toBe(7);
+    expect(perpsChartSince({ recordedSince: null })).toBeNull();
+    expect(fundingHistoryEarlier(100, 50)).toBe(true);
+    expect(fundingHistoryEarlier(100, 100)).toBe(false);
+    expect(fundingHistoryEarlier(null, 50)).toBe(true);
+    expect(fundingHistoryEarlier(100, null)).toBe(false);
   });
 });

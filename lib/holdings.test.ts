@@ -23,6 +23,43 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("parseHoldings", () => {
+  // Z1: /v2/positions metadata (from 12-15) marks Protocol V2 directional
+  // markets; the holding carries the instrument, other modules carry no key.
+  it("carries the directional instrument from metadata, nothing for other modules", () => {
+    const s = parseHoldings([
+      row({
+        title: "Bucket",
+        currentValue: 900,
+        metadata: {
+          module: "directional",
+          module_id: 4,
+          instrument: { kind: "bucket", index: 2, bucket_count: 5 },
+        },
+      }),
+      row({
+        title: "Binary",
+        currentValue: 800,
+        metadata: { module: "binary", module_id: 1 },
+      }),
+      row({
+        title: "Directional, no instrument",
+        currentValue: 700,
+        metadata: { module: "directional" },
+      }),
+    ]);
+    expect(s.holdings[0].directional).toEqual({
+      kind: "bucket",
+      index: 2,
+      bucketCount: 5,
+    });
+    expect("directional" in s.holdings[1]).toBe(false);
+    expect(s.holdings[2].directional).toEqual({
+      kind: null,
+      index: null,
+      bucketCount: null,
+    });
+  });
+
   it("keeps LIVE positions and drops resolved (redeemable) ones", () => {
     const s = parseHoldings([
       row({ title: "Live", redeemable: false }),

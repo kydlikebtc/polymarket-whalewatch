@@ -287,8 +287,14 @@ export function parseStats(body: unknown): PerpsStats {
 }
 
 /**
- * 品种信息（`info/instruments`，Y6 / T27）。按 docs.polymarket.com 的接口文档写，开发容器和运行机都没实测过
- * （阶段 4 细化文档）：字段读法和别的解析一样宽松，读不到是 null。
+ * 品种信息（`info/instruments`，Y6 / T27）。T27 按 docs.polymarket.com 的接口文档写；12-18 用网页读取工具读了一次
+ * 真接口：外层是数组，89 行，字段和文档一致（数字多是字符串，risk_tiers 的 lower_bound 也是字符串）；品类多一种
+ * pre_ipo；没有一行带 settlement，下架的品种直接从单子里消失（见 store.ts 的 PERPS_DELIST_*）。另有文档没写的
+ * ui_live_time（毫秒）、post_only、fee_override、funding_multiplier，本站不读。字段读法宽松，读不到是 null。
+ *
+ * Z2：上游 12-15 起先上架、后开盘的品种带 opens_at（毫秒），开盘前下单报 instrument_not_open。12-18 实读：只有
+ * H200-USD（id 111）带它，值是当天 17:00 UTC；这个品种已经在 tickers 里（标记价是指数价，最新价、未平仓、人数都是 0），
+ * 大户仓位答 total 0、空表，不报错。
  */
 export interface PerpsInstrumentInfo {
   instrumentId: number;
@@ -306,6 +312,8 @@ export interface PerpsInstrumentInfo {
   closeOnly: boolean | null;
   /** 有结算记录 = 已下架。 */
   settled: boolean;
+  /** 开盘时刻（秒）：上游给了 opens_at 才有，开盘以后上游可能还留着，读的人自己和现在比。没给是 null（或没有这个键）。 */
+  opensAt?: number | null;
 }
 
 /** "1h" / "8h" / "30m" / 3600 → 秒。 */
@@ -365,10 +373,14 @@ export function parseInstrumentInfo(r: PerpsRow): PerpsInstrumentInfo | null {
     isolatedOnly: boolOf(r.isolated_only ?? r.isolatedOnly),
     closeOnly: boolOf(r.close_only ?? r.closeOnly),
     settled: settlement != null && typeof settlement === "object",
+    opensAt: epochSec(r.opens_at ?? r.opensAt),
   };
 }
 
-/** 单品种 24 小时统计（`info/statistics`，按文档写，未实测）。 */
+/**
+ * 单品种 24 小时统计（`info/statistics`）。12-18 网页读取实读：外层是数组，每行 instrument_id、symbol、volume（字符串）、
+ * open_price（字符串）、klines（数组的数组，不读）；个别行多一个 share_unit_version。
+ */
 export interface PerpsInstrumentStat {
   instrumentId: number;
   /** 24 小时成交额（报价币，即美元）。 */
@@ -408,6 +420,61 @@ export function parseLeaderRow(r: PerpsRow): PerpsLeaderRow | null {
     accountValue: num(r.account_value ?? r.accountValue),
     roi: num(r.roi),
   };
+}
+
+/**
+ * 单笔盈利榜（`leaderboard/wins?window=`，Z2）。12-18 用网页读取工具实读：外层 {window, timestamp, entries}，没有 total；
+ * 每行 rank、account（大小写混写）、instrument_id、symbol、side（long / short）、pnl（字符串）、timestamp（毫秒）、
+ * leverage（整数；上游 11-19 起才有，是平仓成交那一刻的杠杆，可以是 null）。limit 只收 1–100（101 回 400），不认 offset
+ * （offset=100 照样从第 1 名给），所以最多就是前 100 笔。同一个账户可以占好几行。日、周、月、全部四个窗口都能读。
+ */
+export interface PerpsWinRow {
+  rank: number | null;
+  account: string;
+  instrumentId: number | null;
+  symbol: string | null;
+  side: PerpsSide | null;
+  pnl: number | null;
+  /** 这一笔平仓的时刻（秒）。 */
+  at: number | null;
+  leverage: number | null;
+}
+
+export function parseWinRow(r: PerpsRow): PerpsWinRow | null {
+  const account = r.account ?? r.address;
+  if (typeof account !== "string" || account === "") return null;
+  const id = num(r.instrument_id ?? r.instrumentId);
+  const lev = num(r.leverage);
+  return {
+    rank: num(r.rank),
+    account: account.toLowerCase(),
+    instrumentId: id != null && Number.isInteger(id) ? id : null,
+    symbol: strOf(r.symbol),
+    side: sideOf(r.side, null),
+    pnl: num(r.pnl),
+    at: epochSec(r.timestamp ?? r.time),
+    leverage: lev != null && lev > 0 ? lev : null,
+  };
+}
+
+/**
+ * 资金费率结算记录（`funding?instrument_id=`，Z2）。12-18 用网页读取工具实读：{data: [{funding_rate（字符串）, timestamp
+ * （毫秒，整点后几十毫秒）}], more}，新的在前，一次最多 100 条；不带时间只给最近 24 小时。按时间窗翻页：start_timestamp
+ * 不动，end_timestamp 设成这一页最老一条的前 1 毫秒（上游 9-14 起带 cursor 回 400）。每条是一个结算时刻，费率属于刚结束
+ * 的那一期。
+ */
+export interface PerpsFundingPoint {
+  /** 结算时刻（毫秒）。 */
+  atMs: number;
+  /** 每期费率（小数）。 */
+  rate: number;
+}
+
+export function parseFundingPoint(r: PerpsRow): PerpsFundingPoint | null {
+  const t = num(r.timestamp ?? r.time);
+  const rate = num(r.funding_rate ?? r.fundingRate ?? r.rate);
+  if (t == null || t <= 0 || rate == null) return null;
+  return { atMs: t > 1e12 ? Math.floor(t) : Math.floor(t * 1000), rate };
 }
 
 // ------------------------------------------------------------------ 读取
@@ -533,8 +600,8 @@ export async function fetchPerpsExchangeStats(
 
 export type PerpsBoardWindow = "day" | "week" | "month" | "all";
 /**
- * 排行榜的排序。pnl 在运行机上实测过（T6）；roi、notional、account_value 和翻页参数 offset 按文档写，容器里没实测
- * （金丝雀探针 perps-loop 会各试一次）。
+ * 排行榜的排序。pnl 在运行机上实测过（T6）；roi、notional、account_value 和翻页参数 offset 12-18 用网页读取工具各读了
+ * 一次：都按这一列从大到小排，offset=25 从第 26 名开始，account_value 是下划线写法（金丝雀探针 perps-loop 仍各试一次）。
  */
 export type PerpsBoardSort = "pnl" | "roi" | "notional" | "account_value";
 /** 排行榜一页几行（T6 实测：每页 25）。 */
@@ -552,6 +619,79 @@ export async function fetchPerpsLeaderboard(
     offset: page.offset ? page.offset : null,
   });
   return parseList(await getPerpsJson(url, deps.fetcher), parseLeaderRow);
+}
+
+/** 单笔盈利榜一次读几行：上游只收 1–100，也不翻页（Z2）。 */
+export const PERPS_WINS_LIMIT = 100;
+
+export async function fetchPerpsWins(
+  window: PerpsBoardWindow = "week",
+  deps: PerpsDeps = {},
+  limit: number = PERPS_WINS_LIMIT,
+): Promise<PerpsList<PerpsWinRow>> {
+  const url = perpsApiUrl("leaderboard/wins", { window, limit });
+  return parseList(await getPerpsJson(url, deps.fetcher), parseWinRow);
+}
+
+/** 资金费率记录一次最多翻几页（100 条一页，30 天是 720 条、8 页）。 */
+export const PERPS_FUNDING_MAX_PAGES = 10;
+
+export interface PerpsFundingHistoryRead {
+  /** 读到的结算记录，新的在前，同一时刻只留一条。 */
+  rows: PerpsFundingPoint[];
+  pages: number;
+  /** 翻到页数上限，上游还说有更多。 */
+  truncated: boolean;
+}
+
+/**
+ * 一个品种从 sinceMs 到现在的资金费率记录：第一页只带 start_timestamp（上游给最新的 100 条），之后每页把
+ * end_timestamp 设成上一页最老一条的前 1 毫秒。上游说没有更多（more 不是 true）、一页是空的、最老一条已经早于
+ * sinceMs、或者到页数上限就停。
+ */
+export async function fetchPerpsFundingHistory(
+  instrumentId: number,
+  sinceMs: number,
+  opts: { maxPages?: number } & PerpsDeps = {},
+): Promise<PerpsFundingHistoryRead> {
+  const maxPages = opts.maxPages ?? PERPS_FUNDING_MAX_PAGES;
+  const seen = new Set<number>();
+  const rows: PerpsFundingPoint[] = [];
+  let endMs: number | null = null;
+  let pages = 0;
+  let truncated = false;
+  for (;;) {
+    const url = perpsApiUrl("funding", {
+      instrument_id: instrumentId,
+      start_timestamp: Math.floor(sinceMs),
+      end_timestamp: endMs,
+    });
+    const body = await getPerpsJson(url, opts.fetcher);
+    pages++;
+    const page = parseList(body, parseFundingPoint).rows;
+    const more =
+      !!body &&
+      typeof body === "object" &&
+      (body as Record<string, unknown>).more === true;
+    if (page.length === 0) break;
+    let oldest = Infinity;
+    for (const p of page) {
+      oldest = Math.min(oldest, p.atMs);
+      if (p.atMs < sinceMs || seen.has(p.atMs)) continue;
+      seen.add(p.atMs);
+      rows.push(p);
+    }
+    if (!more || oldest <= sinceMs) break;
+    // 上游没往前走（同一页又给了一遍）就停，免得原地打转。
+    if (endMs != null && oldest > endMs) break;
+    endMs = oldest - 1;
+    if (pages >= maxPages) {
+      truncated = true;
+      break;
+    }
+  }
+  rows.sort((a, b) => b.atMs - a.atMs);
+  return { rows, pages, truncated };
 }
 
 export interface PerpsBoardRead {
@@ -599,9 +739,12 @@ export async function fetchPerpsLeaderboardTop(
 
 // ---------------------------------------------------------------- 账户持仓（T30 / T32）
 //
-// info/portfolio?address=（权重 5，按 docs.polymarket.com 的说明写，容器里没实测）：
-// { equity, timestamp（毫秒）, positions: [{ instrument_id, symbol, size（带符号：多正空负）, entry_price,
-//   unrealized_pnl, return_on_equity }] }。没有杠杆和清算价。
+// info/portfolio?address=（权重 5）。12-18 用网页读取工具读了两个真地址，比文档多两样：每个仓位有 leverage（整数），
+// 外层有 coverage：
+// { positions: [{ instrument_id, symbol, size（带符号字符串：多正空负）, entry_price, leverage, unrealized_pnl,
+//   return_on_equity }], equity（字符串）, coverage: { metadata_available, missing_instrument_ids: [], collateral },
+//   timestamp（毫秒） }。没有清算价和保证金。
+// coverage 说的是这次回答缺了哪些品种的持仓（读到的两个地址都是空数组）：缺的品种不能当「没有仓位」看。
 
 export interface PerpsPortfolioPosition {
   instrumentId: number | null;
@@ -611,6 +754,16 @@ export interface PerpsPortfolioPosition {
   entryPrice: number | null;
   unrealizedPnl: number | null;
   returnOnEquity: number | null;
+  /** 上游给的仓位杠杆（12-18 实读才知道有）；没给是 null。 */
+  leverage: number | null;
+}
+
+/** 这次回答缺了什么。上游没给 coverage 时是 null（当作没缺）。 */
+export interface PerpsPortfolioCoverage {
+  /** false = 上游说这次没拿到品种元数据，仓位可能不全。 */
+  metadataAvailable: boolean | null;
+  /** 这些品种的持仓这次没读到。 */
+  missingInstrumentIds: number[];
 }
 
 export interface PerpsPortfolio {
@@ -618,6 +771,35 @@ export interface PerpsPortfolio {
   /** 上游时间戳（秒）。 */
   atSec: number | null;
   positions: PerpsPortfolioPosition[];
+  coverage?: PerpsPortfolioCoverage | null;
+}
+
+/** 这次回答能不能拿来说「这个品种没有仓位」：品种在 missing 里、或者上游说没拿到元数据，就不能。 */
+export function portfolioCovers(
+  p: PerpsPortfolio,
+  instrumentId: number | null,
+): boolean {
+  const c = p.coverage;
+  if (!c) return true;
+  if (c.metadataAvailable === false) return false;
+  return instrumentId == null || !c.missingInstrumentIds.includes(instrumentId);
+}
+
+function parseCoverage(v: unknown): PerpsPortfolioCoverage | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as PerpsRow;
+  const raw = o.missing_instrument_ids ?? o.missingInstrumentIds;
+  const missing: number[] = [];
+  if (Array.isArray(raw)) {
+    for (const x of raw) {
+      const n = num(x);
+      if (n != null && Number.isInteger(n)) missing.push(n);
+    }
+  }
+  return {
+    metadataAvailable: boolOf(o.metadata_available ?? o.metadataAvailable),
+    missingInstrumentIds: missing,
+  };
 }
 
 export function parsePortfolio(body: unknown): PerpsPortfolio {
@@ -645,12 +827,17 @@ export function parsePortfolio(body: unknown): PerpsPortfolio {
       entryPrice: num(p.entry_price ?? p.entryPrice),
       unrealizedPnl: num(p.unrealized_pnl ?? p.unrealizedPnl),
       returnOnEquity: num(p.return_on_equity ?? p.returnOnEquity),
+      leverage: (() => {
+        const l = num(p.leverage);
+        return l != null && l > 0 ? l : null;
+      })(),
     });
   }
   return {
     equity: num(b.equity),
     atSec: epochSec(b.timestamp),
     positions,
+    coverage: parseCoverage(b.coverage),
   };
 }
 

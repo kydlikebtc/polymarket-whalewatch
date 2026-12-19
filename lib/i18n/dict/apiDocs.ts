@@ -108,6 +108,14 @@ export const DICT_API_DOCS: Record<string, string> = {
     "Whale rankings: the smart money pool and the four official profit boards",
   "每日指数:一个指数每天定稿的值":
     "Daily indices: an index's value frozen each day",
+  "流动性奖励:此刻有奖励(每天 ≥ $1)的市场":
+    "Liquidity rewards: markets paying rewards now (at least $1 a day)",
+  "流动性奖励历史:一个市场每天的奖励":
+    "Liquidity reward history: one market's daily rewards",
+  "永续爆仓明细:上游标为爆仓的成交":
+    "Perps liquidations: fills upstream flags as liquidations",
+  "永续成交与爆仓汇总:每小时或每天":
+    "Perps trade and liquidation totals: hourly or daily",
   "实时流:大单和鲸鱼动作(Server-Sent Events)":
     "Live stream: large trades and whale moves (Server-Sent Events)",
   "合单列表:每张合单现在的样子": "Orders: each merged order as it stands now",
@@ -167,4 +175,6 @@ export const DICT_API_DOCS: Record<string, string> = {
     "26. API plans: rate limits, capabilities and usage",
   "27. 钱包情报：一次查一批地址":
     "27. Wallet intel: look up a batch of addresses",
+  "28. 数据接口：流动性奖励与永续爆仓":
+    "28. Data endpoints: liquidity rewards and perps liquidations",
 };

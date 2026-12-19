@@ -42,7 +42,12 @@ export function fundingRateText(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return DASH;
   const a = Math.abs(v * 100);
   if (a === 0) return "0.0000%";
-  const body = a >= 0.001 ? a.toFixed(4) : String(Number(a.toPrecision(2)));
+  if (a >= 0.001) return `${v < 0 ? MINUS : "+"}${a.toFixed(4)}%`;
+  // 很小的费率取两位有效数字，写成普通小数：String(2.2e-7) 会写成「2.2e-7」（Z2 截图里看到的）。最多 10 位小数，
+  // 再小就当 0。
+  const decimals = Math.min(10, 1 - Math.floor(Math.log10(a)));
+  const body = a.toFixed(decimals).replace(/0+$/, "").replace(/\.$/, "");
+  if (Number(body) === 0) return "0.0000%";
   return `${v < 0 ? MINUS : "+"}${body}%`;
 }
 
@@ -140,6 +145,43 @@ export interface PerpsChartModel {
 
 const HOUR = 3600;
 const DAY = 86_400;
+
+/** 倒计时（Z2 即将开盘）：剩下的秒数 → 天数和「时:分:秒」（有天数时小时也补两位）。负数当 0。 */
+export function countdownParts(leftSec: number): { days: number; hms: string } {
+  const s = Math.max(0, Math.floor(leftSec));
+  const days = Math.floor(s / 86_400);
+  const h = Math.floor((s % 86_400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    days,
+    hms: `${days > 0 ? pad(h) : h}:${pad(m)}:${pad(s % 60)}`,
+  };
+}
+
+/**
+ * 曲线从哪一小时画起（Z2）：本站开始记这个品种的时刻和上游资金费率结算记录（采集第一次见到品种时往回补 30 天）
+ * 最早的一小时，取早的那个；两个都没有是 null。
+ */
+export function perpsChartSince(v: {
+  recordedSince: number | null;
+  fundingHistorySince?: number | null;
+}): number | null {
+  const a = v.recordedSince;
+  const b = v.fundingHistorySince ?? null;
+  return a == null ? b : b == null ? a : Math.min(a, b);
+}
+
+/** 上游的资金费率记录比本站自己的记录早（Z2）：曲线、格子里更早的费率来自上游的结算记录，注释里要说。 */
+export function fundingHistoryEarlier(
+  recordedSince: number | null,
+  historySince: number | null | undefined,
+): boolean {
+  return (
+    historySince != null &&
+    (recordedSince == null || historySince < recordedSince)
+  );
+}
 
 /**
  * 小时表的点 → 图的段。7 天、30 天按小时；「全部」跨度超过 45 天按 UTC 日。起点是范围的起点和本站

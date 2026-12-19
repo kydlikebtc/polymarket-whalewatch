@@ -3,12 +3,19 @@ import { openDb } from "../db";
 import { fetchPerpsLeaderboardTop, type PerpsFetcher } from "./client";
 import {
   PERPS_LEADER_CACHE_SEC,
+  PERPS_WINS_CACHE_SEC,
   PerpsLeaderCache,
   parseLeaderSort,
+  parseLeaderTab,
   parseLeaderWindow,
   readPerpsLeaderboard,
+  readPerpsWins,
 } from "./leaderboard";
-import { writeLeaderboardDay } from "./store";
+import {
+  writeInstrumentInfo,
+  writeLeaderboardDay,
+  writeTickers,
+} from "./store";
 
 // 永续排行榜页的读层（T32）：翻页、四种排序对上游的 sort_by、10 分钟缓存、读失败给旧的、「7 天前」名次。
 
@@ -178,5 +185,176 @@ describe("readPerpsLeaderboard", () => {
     });
     expect(m.weekAgoDay).toBeNull();
     expect(m.rows[1].rankWeekAgo).toBeNull();
+  });
+});
+
+describe("readPerpsWins（Z2 单笔盈利）", () => {
+  /** 假上游：leaderboard/wins 给三行，第一行和第二行是同一个账户；记下每个 URL。 */
+  function fakeWins(status = 200) {
+    const urls: string[] = [];
+    const fetcher: PerpsFetcher = async (url) => {
+      urls.push(url);
+      if (status !== 200)
+        return new Response("{}", {
+          status,
+          headers: status === 429 ? { "retry-after": "1" } : {},
+        });
+      const u = new URL(url);
+      return new Response(
+        JSON.stringify({
+          window: u.searchParams.get("window"),
+          timestamp: NOW * 1000,
+          entries: [
+            {
+              rank: 1,
+              account: acct(1).toUpperCase().replace("0X", "0x"),
+              instrument_id: 6,
+              symbol: "BTC-USD",
+              side: "short",
+              pnl: "26666.17",
+              timestamp: (NOW - 3600) * 1000 + 5,
+              leverage: 21,
+            },
+            {
+              rank: 2,
+              account: acct(1),
+              instrument_id: 99,
+              symbol: "GONE-USD",
+              side: "long",
+              pnl: "100",
+              timestamp: (NOW - 7200) * 1000,
+              leverage: null,
+            },
+            {
+              rank: 3,
+              account: acct(2),
+              instrument_id: 7,
+              symbol: "ETH-USD",
+              side: "long",
+              pnl: "50",
+              timestamp: (NOW - 60) * 1000,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+    return { urls, fetcher };
+  }
+
+  function seedInstruments() {
+    const db = openDb(":memory:");
+    const t = (id: number, symbol: string) => ({
+      instrumentId: id,
+      symbol,
+      indexPrice: 1,
+      markPrice: 1,
+      lastPrice: 1,
+      midPrice: 1,
+      openInterest: 1,
+      openInterestUsd: 1,
+      longCount: 1,
+      shortCount: 1,
+      fundingRate: 0,
+      nextFundingSec: null,
+      atSec: null,
+    });
+    writeTickers(db, [t(6, "BTC-USD"), t(7, "ETH-USD")], NOW);
+    writeInstrumentInfo(
+      db,
+      [
+        {
+          instrumentId: 6,
+          symbol: "BTC-USD",
+          category: "crypto",
+          displaySymbol: "BTC",
+          baseAsset: "BTC",
+          maxLeverage: 50,
+          riskTiers: [],
+          fundingIntervalSec: 3600,
+          isolatedOnly: false,
+          closeOnly: false,
+          settled: false,
+        },
+      ],
+      NOW,
+    );
+    return db;
+  }
+
+  it("一次读 limit=100；品种名用本站的、本站没有的品种不给链接；同一个地址的几行都留着", async () => {
+    const db = seedInstruments();
+    const f = fakeWins();
+    const v = await readPerpsWins(db, "day", {
+      fetcher: f.fetcher,
+      cache: new PerpsLeaderCache(),
+      nowSec: NOW,
+    });
+    expect(f.urls).toEqual([
+      "https://api.perpetuals.polymarket.com/v1/info/leaderboard/wins?window=day&limit=100",
+    ]);
+    expect(v).toMatchObject({ window: "day", readAt: NOW, stale: false });
+    expect(
+      v.rows.map((r) => [r.rank, r.account, r.display, r.slug, r.side]),
+    ).toEqual([
+      [1, acct(1), "BTC", "btc-usd", "short"],
+      [2, acct(1), "GONE-USD", null, "long"],
+      [3, acct(2), "ETH-USD", "eth-usd", "long"],
+    ]);
+    expect(v.rows[0]).toMatchObject({
+      pnl: 26666.17,
+      at: NOW - 3600,
+      leverage: 21,
+      inPrediction: false,
+    });
+    expect(v.rows[1].leverage).toBeNull();
+  });
+
+  it("缓存 5 分钟；读失败给上一次的并标明；限流时和排行榜一起退避", async () => {
+    const db = openDb(":memory:");
+    const cache = new PerpsLeaderCache();
+    const ok = fakeWins();
+    await readPerpsWins(db, "week", {
+      fetcher: ok.fetcher,
+      cache,
+      nowSec: NOW,
+    });
+    await readPerpsWins(db, "week", {
+      fetcher: ok.fetcher,
+      cache,
+      nowSec: NOW + PERPS_WINS_CACHE_SEC - 1,
+    });
+    expect(ok.urls).toHaveLength(1);
+    const limited = fakeWins(429);
+    const v = await readPerpsWins(db, "week", {
+      fetcher: limited.fetcher,
+      cache,
+      nowSec: NOW + PERPS_WINS_CACHE_SEC,
+    });
+    expect(v).toMatchObject({ stale: true, readAt: NOW });
+    expect(v.rows).toHaveLength(3);
+    // 单笔盈利被限流以后，排行榜也先不读（共用一个退避）。
+    const board = fakeBoard(10);
+    const lb = await readPerpsLeaderboard(db, "week", "pnl", {
+      fetcher: board.fetcher,
+      cache,
+      nowSec: NOW + PERPS_WINS_CACHE_SEC + 1,
+    });
+    expect(board.urls).toHaveLength(0);
+    expect(lb.error).toBe("上游限流，稍后再试");
+    // 一次都没读到的窗口：空表和原因。
+    const empty = await readPerpsWins(db, "all", {
+      fetcher: fakeWins(500).fetcher,
+      cache: new PerpsLeaderCache(),
+      nowSec: NOW,
+    });
+    expect(empty).toMatchObject({ rows: [], readAt: null, stale: false });
+    expect(empty.error).toContain("500");
+  });
+
+  it("页签：四种排序加 wins，认不出的是盈亏", () => {
+    expect(parseLeaderTab("wins")).toBe("wins");
+    expect(parseLeaderTab("value")).toBe("value");
+    expect(parseLeaderTab("nope")).toBe("pnl");
   });
 });

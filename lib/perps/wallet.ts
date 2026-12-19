@@ -5,16 +5,19 @@ import {
   type PerpsPortfolioPosition,
 } from "./client";
 import { perpsSlug } from "./board";
+import { estimateLiquidation, parseRiskTiers } from "./liquidation";
 import { portfolioBudget } from "./portfolioBudget";
 import type { PerpsEventType } from "./events";
 import type { PerpsEventRow } from "./whales";
 
 // 永续钱包页（Y10，T32）：任意地址的永续持仓和本站记下的东西。
 //
-// - 当前仓位和权益：打开时按需读上游 info/portfolio?address=（权重 5，按文档写、容器里没实测）。结果在进程里缓存
+// - 当前仓位和权益：打开时按需读上游 info/portfolio?address=（权重 5，12-18 网页读取实读过两个地址）。结果在进程里缓存
 //   5 分钟；缓存没有时才向全站预算（lib/perps/portfolioBudget.ts，每分钟 30 次，和 T30 的误报核对共用，钱包页
 //   排在前面）拿一次。拿不到预算：不读，页面接口回 429 和 Retry-After，页面照样显示本站已有的东西，写「稍后再试」。
-// - 上游的公开持仓没有杠杆和清算价，所以没有这两列。名义价值 = |数量| × 本站最新的标记价，是本站算的。
+// - 上游的公开持仓有每个仓位的杠杆（12-18 实读才知道，文档没写），没有清算价。估算清算价用 T31 的公式（开仓价、
+//   仓位杠杆、品种分档的最高杠杆）本站算，页面带清算说明。名义价值 = |数量| × 本站最新的标记价，也是本站算的。
+// - 上游回答里的 coverage 说这次缺了哪些品种的持仓时，页面写明「这些品种这次没读到」，不当作没有仓位。
 // - 本站已有的：这个地址最近 90 天的开平仓事件（perps_events，最多 100 条）、周盈亏榜上的名次和最近 60 天的名次
 //   （perps_leaderboard_day）。上游读不到时这些照常显示。
 // - 地址只收以太坊地址格式（0x + 40 位十六进制），一律小写。同一个地址在预测盘的钱包表（wallet_stats）里有记录时
@@ -53,6 +56,18 @@ export interface PerpsWalletPosition {
   markPrice: number | null;
   /** |数量| × 本站最新的标记价（本站算的）。 */
   notional: number | null;
+  /** 上游给的仓位杠杆。 */
+  leverage: number | null;
+  /** 本站估算的清算价（T31 的公式）；杠杆或开仓价读不到是 null。 */
+  liqPrice: number | null;
+}
+
+/** 上游说这次回答缺了东西（coverage）。 */
+export interface PerpsWalletCoverageGap {
+  /** 上游说这次没拿到品种元数据：整份持仓可能不全。 */
+  metadata: boolean;
+  /** 这次没读到持仓的品种（本站认识的写名字，不认识的写编号）。 */
+  instruments: string[];
 }
 
 export type PerpsWalletUnavailable = "budget" | "backoff" | "upstream";
@@ -74,6 +89,8 @@ export interface PerpsWalletView {
   /** 上游给的时刻（秒）。 */
   upstreamAt: number | null;
   positions: PerpsWalletPosition[] | null;
+  /** 上游说这次缺了什么；没缺、或者没读到持仓是 null。 */
+  coverageGap: PerpsWalletCoverageGap | null;
   /** 本站读上游的时刻（缓存里的就是当时读的时刻）。 */
   readAt: number | null;
   cached: boolean;
@@ -137,17 +154,40 @@ interface InstMeta {
   symbol: string;
   display_symbol: string | null;
   mark_price: number | null;
+  max_leverage: number | null;
+  risk_tiers: string | null;
+}
+
+function readInstMeta(db: DB): InstMeta[] {
+  return db
+    .prepare(
+      "SELECT instrument_id, symbol, display_symbol, mark_price, max_leverage, risk_tiers FROM perps_instruments",
+    )
+    .all() as InstMeta[];
+}
+
+function coverageGapOf(
+  insts: readonly InstMeta[],
+  p: PerpsPortfolio,
+): PerpsWalletCoverageGap | null {
+  const c = p.coverage;
+  if (!c) return null;
+  if (c.metadataAvailable !== false && c.missingInstrumentIds.length === 0)
+    return null;
+  const byId = new Map(insts.map((i) => [i.instrument_id, i]));
+  return {
+    metadata: c.metadataAvailable === false,
+    instruments: c.missingInstrumentIds.map((id) => {
+      const i = byId.get(id);
+      return i ? (i.display_symbol ?? i.symbol) : `#${id}`;
+    }),
+  };
 }
 
 function shapePositions(
-  db: DB,
+  insts: readonly InstMeta[],
   positions: readonly PerpsPortfolioPosition[],
 ): PerpsWalletPosition[] {
-  const insts = db
-    .prepare(
-      "SELECT instrument_id, symbol, display_symbol, mark_price FROM perps_instruments",
-    )
-    .all() as InstMeta[];
   const byId = new Map(insts.map((i) => [i.instrument_id, i]));
   const bySymbol = new Map(insts.map((i) => [i.symbol.toUpperCase(), i]));
   return positions
@@ -158,22 +198,40 @@ function shapePositions(
         (p.symbol ? bySymbol.get(p.symbol.toUpperCase()) : undefined);
       const size = p.size == null ? null : Math.abs(p.size);
       const mark = inst?.mark_price ?? null;
+      const side =
+        p.size == null
+          ? null
+          : p.size > 0
+            ? ("long" as const)
+            : ("short" as const);
+      const notional = size != null && mark != null ? size * mark : null;
       return {
         instrumentId: p.instrumentId ?? inst?.instrument_id ?? null,
         slug: inst ? perpsSlug(inst.symbol) : null,
         display: inst?.display_symbol ?? inst?.symbol ?? p.symbol ?? "?",
-        side:
-          p.size == null
-            ? null
-            : p.size > 0
-              ? ("long" as const)
-              : ("short" as const),
+        side,
         size,
         entryPrice: p.entryPrice,
         unrealizedPnl: p.unrealizedPnl,
         returnOnEquity: p.returnOnEquity,
         markPrice: mark,
-        notional: size != null && mark != null ? size * mark : null,
+        notional,
+        leverage: p.leverage ?? null,
+        liqPrice:
+          side == null
+            ? null
+            : estimateLiquidation(
+                {
+                  side,
+                  entryPrice: p.entryPrice,
+                  notional,
+                  leverage: p.leverage ?? null,
+                },
+                {
+                  maxLeverage: inst?.max_leverage ?? null,
+                  riskTiers: parseRiskTiers(inst?.risk_tiers),
+                },
+              ),
       };
     })
     .sort((a, b) => (b.notional ?? -1) - (a.notional ?? -1));
@@ -295,6 +353,7 @@ export async function readPerpsWallet(
     equity: null,
     upstreamAt: null,
     positions: null,
+    coverageGap: null,
     readAt: null,
     cached: false,
     unavailable: null,
@@ -302,14 +361,18 @@ export async function readPerpsWallet(
     error: null,
     ...local,
   };
-  const fromEntry = (e: CacheEntry, cached: boolean): PerpsWalletView => ({
-    ...base,
-    equity: e.portfolio.equity,
-    upstreamAt: e.portfolio.atSec,
-    positions: shapePositions(db, e.portfolio.positions),
-    readAt: e.at,
-    cached,
-  });
+  const fromEntry = (e: CacheEntry, cached: boolean): PerpsWalletView => {
+    const insts = readInstMeta(db);
+    return {
+      ...base,
+      equity: e.portfolio.equity,
+      upstreamAt: e.portfolio.atSec,
+      positions: shapePositions(insts, e.portfolio.positions),
+      coverageGap: coverageGapOf(insts, e.portfolio),
+      readAt: e.at,
+      cached,
+    };
+  };
   const hit = cache.get(address, now);
   if (hit) return fromEntry(hit, true);
   const paused = Math.max(cache.pausedUntil, deps.engineNextAllowedAt ?? 0);

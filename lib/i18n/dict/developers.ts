@@ -17,8 +17,8 @@ export const DICT_DEVELOPERS: Record<string, string> = {
   "钱包卡和按地址批量的钱包情报：战绩、是否在聪明钱池、标签、跟单结论":
     "Wallet cards and batch wallet intel by address: record, smart-money pool membership, labels, follow verdict",
   数据接口: "Data API",
-  "全市场总表、市场和全站历史、品类、鲸鱼排行、每日指数，带 CSV":
-    "All-markets table, market and site history, categories, whale rankings, daily indices, with CSV",
+  "全市场总表、市场和全站历史、品类、鲸鱼排行、每日指数、流动性奖励、永续爆仓，带 CSV":
+    "All-markets table, market and site history, categories, whale rankings, daily indices, liquidity rewards, perps liquidations, with CSV",
   实时流: "Live stream",
   "大单和鲸鱼动作的 SSE 实时流，断线按事件编号续传":
     "Server-sent events of large trades and whale moves, resumed by event id after a disconnect",
@@ -123,12 +123,12 @@ export const DICT_DEVELOPERS: Record<string, string> = {
   "API 介绍与价格": "API & pricing",
   "给要接数据的人看的第一页：能拿到什么、五个套餐、示例代码、更新日志和条款。":
     "The first page for anyone who wants the data: what you get, the five plans, example code, changelog and terms.",
-  "五页：概览（能拿到什么、三步接上、TypeScript 和 Python 示例）、价格（五个套餐的限速、历史深度和能力）、更新日志（直接读接口文档的变更记录）、条款（草稿）、从 Nansen 迁移（它下线的 12 个预测市场接口逐个对照本站最接近的接口）。":
-    "Five pages: overview (what you get, three steps to connect, TypeScript and Python examples), pricing (limits, history depth and capabilities of the five plans), changelog (read straight from the API reference's change record), terms (draft) and migrating from Nansen (its 12 retired prediction-market endpoints, each next to the closest endpoint here).",
+  "六页：概览（能拿到什么、三步接上、TypeScript 和 Python 示例）、试用台（每个端点一张表单，直接发请求，同时给出 curl、TypeScript、Python 写法）、价格（五个套餐的限速、历史深度和能力）、更新日志（直接读接口文档的变更记录）、条款（草稿）、从 Nansen 迁移（它下线的 12 个预测市场接口逐个对照本站最接近的接口）。":
+    "Six pages: overview (what you get, three steps to connect, TypeScript and Python examples), playground (a form for every endpoint that sends the request and gives the same call in curl, TypeScript and Python), pricing (limits, history depth and capabilities of the five plans), changelog (read straight from the API reference's change record), terms (draft) and migrating from Nansen (its 12 retired prediction-market endpoints, each next to the closest endpoint here).",
   "价格页的数字是管理页「会员账单 → API 套餐」此刻的值；购买按钮只在对应的 API 商品上架时出现。":
     "The pricing numbers are the current values under admin Billing → API plans; a buy button shows only when the matching API product is on sale.",
-  "没有 key 先看价格页；有 key 的直接看示例代码，再去完整文档查字段。":
-    "Without a key, start at pricing; with one, go straight to the example code and then the full reference for fields.",
+  "没有 key 先看价格页，或者在试用台用不要 key 的数据接口和公开端点试；有 key 的在试用台填上 key 试一遍，再复制代码。":
+    "Without a key, start at pricing, or try the data API and the public endpoints in the playground, which need none; with one, try it in the playground and then copy the code.",
   "Business 套餐要等条款定稿，购买按钮跟着开关 api_business_open（默认关，关着写「联系我们」）；「领免费 key」跟着 api_free_keys_open（默认关）。":
     "Business waits for the terms to be final: its buy button follows the switch api_business_open (off by default, showing Contact us). Get a free key follows api_free_keys_open (off by default).",
   "没有套餐的老 key 不受影响：照旧跟着会员走，没有总限速。":
@@ -202,4 +202,61 @@ export const DICT_DEVELOPERS: Record<string, string> = {
     "Up to 100 addresses at once: record, smart-money band, labels, follow verdict. Reads only this site's own tables.",
   "一个钱包逐日的盈亏，持仓盈亏和返佣奖励分开，全口径和主页口径并排。":
     "One wallet's daily PnL, position PnL split from rebates and rewards, all-in next to the profile-page figure.",
+  // -------- 接口试用台（/developers/playground，Z11，2026-12-18）。
+  试用台: "Playground",
+  "不想先写代码：在试用台选端点、填参数、直接发请求，看返回的 JSON 和同一个请求的 curl、TypeScript、Python 写法。":
+    "Rather not write code first? In the playground, pick an endpoint, fill in the parameters and send the request, then read the JSON and the same call in curl, TypeScript and Python.",
+  打开试用台: "Open the playground",
+  "试用台把接口描述里的每个端点做成一张表单：填参数、填 key（只在这个标签页的内存里，刷新就没了），点发送看状态码、耗时、响应头和 JSON；下面跟着生成同一个请求的 curl、TypeScript 和 Python 写法，代码里的 key 写成环境变量 WHALEWATCH_API_KEY。":
+    "The playground turns every endpoint in the API description into a form: fill in the parameters and a key (kept only in this tab's memory, gone on reload), press Send and read the status, timing, response headers and JSON; below, the same call is written out in curl, TypeScript and Python, with the key as the environment variable WHALEWATCH_API_KEY.",
+  "试用台发出去的请求和你自己的程序发的一样：计进这把 key 的每分钟次数和用量，被限速一样回 429。":
+    "Requests sent from the playground are like any from your own program: they count toward the key's per-minute limit and usage, and a rate limit answers 429 the same way.",
+  接口试用台: "API playground",
+  "选一个端点、填参数、点发送，看状态码、耗时和返回的 JSON；下面同时给出同一个请求的 curl、TypeScript 和 Python 写法。端点和参数从接口描述（OpenAPI）生成，和完整文档是同一份。":
+    "Pick an endpoint, fill in the parameters and press Send to see the status, timing and JSON that come back; below, the same request is written out in curl, TypeScript and Python. Endpoints and parameters come from the API description (OpenAPI), the same one behind the full reference.",
+  按需查询: "On-demand lookups",
+  读物: "Readings",
+  "要 API key": "Needs an API key",
+  "key 可带可不带": "Key optional",
+  "公开，不用 key": "Public, no key",
+  "不填（默认 {v}）": "Leave empty (default {v})",
+  不填: "Leave empty",
+  必填: "Required",
+  整数: "integer",
+  数: "number",
+  要试的端点: "Endpoint",
+  不填按免费档或公开端点: "Empty: free tier or public endpoints",
+  隐藏: "Hide",
+  显示: "Show",
+  "key 只在这个标签页的内存里：不存进浏览器、不进地址栏，刷新页面就没了。请求从这个页面直接发到本站，不经过别处。":
+    "The key lives only in this tab's memory: it is not saved in the browser or put in the address bar, and a reload clears it. Requests go straight from this page to this site and nowhere else.",
+  看文档: "Read the docs",
+  "这个端点没有参数。": "This endpoint takes no parameters.",
+  路径: "path",
+  查询: "query",
+  "请求体（JSON）": "Request body (JSON)",
+  "发送中…": "Sending…",
+  发送: "Send",
+  "实时流是一直开着的长连接，这里不发：用下面的 curl -N 或代码里的写法接。":
+    "The live stream is a connection that stays open, so it is not sent from here: connect with the curl -N below or the code.",
+  "先填路径参数：{names}": "Fill in the path parameters first: {names}",
+  "这个端点要 key：不填会被拒绝（401 或 403）。":
+    "This endpoint needs a key: without one it is refused (401 or 403).",
+  响应: "Response",
+  "请求没发出去：{e}": "The request did not go out: {e}",
+  "{ms} 毫秒": "{ms} ms",
+  "（空）": "(empty)",
+  "太长了，只显示前 {n} 个字；完整的用代码取。":
+    "Too long: only the first {n} characters are shown; fetch it with the code for the whole thing.",
+  "还没发请求。": "No request sent yet.",
+  代码: "Code",
+  代码语言: "Code language",
+  "Node 18 以上自带 fetch，存成 .mjs 或在 ESM 里跑（用到顶层 await）。":
+    "Node 18 and later ship fetch; save it as .mjs or run it as ESM (it uses top-level await).",
+  "要先装 requests：pip install requests。":
+    "Install requests first: pip install requests.",
+  "把 key 放进环境变量 WHALEWATCH_API_KEY 再跑。":
+    "Put the key in the environment variable WHALEWATCH_API_KEY, then run it.",
+  "代码里的 key 一律写成环境变量 WHALEWATCH_API_KEY，不会印出你在上面填的 key。":
+    "The code always reads the key from the environment variable WHALEWATCH_API_KEY and never prints the key you typed above.",
 };

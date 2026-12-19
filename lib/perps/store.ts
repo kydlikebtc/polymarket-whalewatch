@@ -31,6 +31,18 @@ import type {
 //   - perps_events：相邻两轮比出来的开仓 / 加仓 / 减仓 / 平仓 / 反手（lib/perps/events.ts），留 90 天。
 //
 // T32（Y10）：perps_leaderboard_day（建表在 ./boardSchema.ts）每天存周盈亏榜前 500 名，留 400 天。
+//
+// Z2：perps_instruments 加 opens_at（秒，品种信息里有才写）：先上架、后开盘的品种，开盘前总表单列「即将开盘」。品种
+// 信息改成每小时读一次，新品种出现时提前读。另加 perps_funding_hour：上游的资金费率结算记录（info/funding），只在
+// 第一次见到一个品种时往回补 30 天，一个品种 × 一期（整点小时）一行，留 400 天。本站自己的小时表
+// （perps_series_1h.funding_rate）有读数的小时以本站为准，没有的小时才用这张表补。
+//
+// Z5（lib/perps/trades.ts）加三张表，按公开成交流水（info/trades）往后读：perps_liquidations（上游标了爆仓的每一笔，
+// 只有保险基金接管的那部分，90 天）、perps_big_trades（名义额 ≥ $50,000 的成交，90 天）、perps_trade_hour（品种 ×
+// 小时的主动买卖额、笔数、多空爆仓额和笔数，400 天，按读到的行累加）。
+//
+// Z7（lib/perps/liqAlerts.ts）：perps_liquidations 加 seen_at（哪一轮读到的），爆仓提醒的游标按它走；频道发过的
+// 提醒记在 perps_liq_alerts（建表在 ./liqSchema.ts，90 天，这里一起删）。
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
@@ -39,6 +51,10 @@ export const PERPS_EVENTS_KEEP_DAYS = 90;
 export const PERPS_BOARD_KEEP_DAYS = 400;
 /** 每天存周盈亏榜前几名（T32）。 */
 export const PERPS_BOARD_DAY_TOP = 500;
+/** 成交与爆仓明细（Z5）留几天。 */
+export const PERPS_TRADES_KEEP_DAYS = 90;
+/** 成交小时汇总（Z5）留几天。 */
+export const PERPS_TRADE_HOUR_KEEP_DAYS = 400;
 
 export function initializePerpsSchema(db: DB): void {
   db.exec(`
@@ -54,6 +70,16 @@ export function initializePerpsSchema(db: DB): void {
     CREATE TABLE IF NOT EXISTS perps_events (round INTEGER NOT NULL, ts INTEGER NOT NULL, instrument_id INTEGER NOT NULL, symbol TEXT NOT NULL, account TEXT NOT NULL, type TEXT NOT NULL, side TEXT NOT NULL, size_before REAL, size_after REAL, notional REAL, price REAL, PRIMARY KEY (round, symbol, account));
     CREATE INDEX IF NOT EXISTS idx_perps_events_ts ON perps_events (ts);
     CREATE INDEX IF NOT EXISTS idx_perps_events_account ON perps_events (account);
+    CREATE TABLE IF NOT EXISTS perps_funding_hour (instrument_id INTEGER NOT NULL, hour INTEGER NOT NULL, rate REAL NOT NULL, PRIMARY KEY (instrument_id, hour));
+    CREATE INDEX IF NOT EXISTS idx_perps_funding_hour_hour ON perps_funding_hour (hour);
+    CREATE TABLE IF NOT EXISTS perps_liquidations (trade_id INTEGER PRIMARY KEY, instrument_id INTEGER NOT NULL, ts INTEGER NOT NULL, ts_ms INTEGER NOT NULL, side TEXT NOT NULL, liq_side TEXT NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, notional REAL NOT NULL, mark REAL, method TEXT, seen_at INTEGER);
+    CREATE INDEX IF NOT EXISTS idx_perps_liquidations_ts ON perps_liquidations (ts);
+    CREATE INDEX IF NOT EXISTS idx_perps_liquidations_inst ON perps_liquidations (instrument_id, ts);
+    CREATE TABLE IF NOT EXISTS perps_big_trades (trade_id INTEGER PRIMARY KEY, instrument_id INTEGER NOT NULL, ts INTEGER NOT NULL, ts_ms INTEGER NOT NULL, side TEXT NOT NULL, price REAL NOT NULL, quantity REAL NOT NULL, notional REAL NOT NULL, liq INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS idx_perps_big_trades_ts ON perps_big_trades (ts);
+    CREATE INDEX IF NOT EXISTS idx_perps_big_trades_inst ON perps_big_trades (instrument_id, ts);
+    CREATE TABLE IF NOT EXISTS perps_trade_hour (instrument_id INTEGER NOT NULL, hour INTEGER NOT NULL, buy_usd REAL NOT NULL DEFAULT 0, sell_usd REAL NOT NULL DEFAULT 0, trades INTEGER NOT NULL DEFAULT 0, liq_long_usd REAL NOT NULL DEFAULT 0, liq_short_usd REAL NOT NULL DEFAULT 0, liq_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (instrument_id, hour));
+    CREATE INDEX IF NOT EXISTS idx_perps_trade_hour_hour ON perps_trade_hour (hour);
   `);
   // 稳态库上只读：先看有没有，没有才 ALTER（lib/db.ts「初始化器不抢写锁」）。
   const have = (table: string) =>
@@ -75,6 +101,15 @@ export function initializePerpsSchema(db: DB): void {
       "ALTER TABLE perps_stats_day ADD COLUMN week_board_accounts INTEGER",
     ).run();
   }
+  // Z7：爆仓是哪一轮读到的（那一轮开始的时刻，秒）。爆仓提醒按它往后走；加列以前的行是 NULL，永远不推。
+  if (!have("perps_liquidations").has("seen_at")) {
+    db.prepare(
+      "ALTER TABLE perps_liquidations ADD COLUMN seen_at INTEGER",
+    ).run();
+  }
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_perps_liquidations_seen ON perps_liquidations (seen_at)",
+  );
 }
 
 const INSTRUMENT_EXTRA_COLUMNS: [string, string][] = [
@@ -91,6 +126,7 @@ const INSTRUMENT_EXTRA_COLUMNS: [string, string][] = [
   ["volume_24h", "REAL"],
   ["open_24h", "REAL"],
   ["stats_at", "INTEGER"],
+  ["opens_at", "INTEGER"],
 ];
 
 const minuteOf = (sec: number) => Math.floor(sec / 60) * 60;
@@ -270,8 +306,19 @@ export function writePositionsRound(
 }
 
 /**
- * 品种信息（每天一次）。只更新已经在 tickers 里出现过的品种：品种表的行由 tickers 建，信息接口多出来的
- * （比如已下架、tickers 不再给的）不建行。返回更新了几个。
+ * 品种信息里没有、行情也这么久没更新的品种，当作已下架。12-18 用网页读取工具读了一次真接口：12-10 下架的
+ * 15 个品种（ADA、LTC、SUI、TAO 等）直接从 info/instruments 里消失了，没有一行带 settlement，所以只看
+ * settlement 永远判不出下架，品种表里的旧行会带着冻住的价格一直挂在总表上。
+ */
+export const PERPS_DELIST_STALE_SEC = 3600;
+/** 品种信息这次至少给了这么多行（也不少于在架品种的一半），才拿「不在单子上」判下架：防止上游只回了半份。 */
+export const PERPS_DELIST_MIN_ROWS = 10;
+
+/**
+ * 品种信息（每小时一次，新品种出现时提前读，Z2）。只更新已经在 tickers 里出现过的品种：品种表的行由 tickers 建，
+ * 信息接口多出来的不建行（12-18 实读：还没开盘的品种 tickers 里已经有）。opens_at 照上游写，上游不给了就清成 NULL。
+ * 品种表里有、这份单子里没有、行情一小时以上没更新的，记成已下架（settled = 1）；以后哪天又出现在单子里，照常更新时
+ * settled 回到 0。返回更新了几个。
  */
 export function writeInstrumentInfo(
   db: DB,
@@ -280,7 +327,7 @@ export function writeInstrumentInfo(
 ): number {
   const up = db.prepare(
     `UPDATE perps_instruments SET category = ?, display_symbol = ?, base_asset = ?, max_leverage = ?, risk_tiers = ?,
-       funding_interval_sec = ?, isolated_only = ?, close_only = ?, settled = ?, info_at = ?
+       funding_interval_sec = ?, isolated_only = ?, close_only = ?, settled = ?, info_at = ?, opens_at = ?
      WHERE instrument_id = ?`,
   );
   const bit = (b: boolean | null) => (b == null ? null : b ? 1 : 0);
@@ -298,8 +345,58 @@ export function writeInstrumentInfo(
         bit(i.closeOnly),
         i.settled ? 1 : 0,
         nowSec,
+        i.opensAt ?? null,
         i.instrumentId,
       ).changes;
+    }
+    const listed = db
+      .prepare(
+        "SELECT instrument_id, updated_at FROM perps_instruments WHERE COALESCE(settled, 0) = 0",
+      )
+      .all() as { instrument_id: number; updated_at: number }[];
+    if (
+      infos.length >= PERPS_DELIST_MIN_ROWS &&
+      infos.length * 2 >= listed.length
+    ) {
+      const present = new Set(infos.map((i) => i.instrumentId));
+      const gone = db.prepare(
+        "UPDATE perps_instruments SET settled = 1, info_at = ? WHERE instrument_id = ?",
+      );
+      for (const r of listed) {
+        if (
+          !present.has(r.instrument_id) &&
+          r.updated_at < nowSec - PERPS_DELIST_STALE_SEC
+        )
+          gone.run(nowSec, r.instrument_id);
+      }
+    }
+  })();
+  return n;
+}
+
+/**
+ * 一次结算记录属于哪个整点小时（Z2）：结算发生在整点（上游的时刻比整点晚几十毫秒），费率属于刚结束的那一期，也就是
+ * 整点前那一小时。和本站小时表的 hour 对齐：perps_series_1h 那一小时的 funding_rate 是这一小时最后一分钟读到的当期
+ * 费率，正是整点要结算的那个。
+ */
+export function fundingHourOf(atMs: number): number {
+  return Math.round(atMs / 3_600_000) * 3600 - 3600;
+}
+
+/** 一个品种的资金费率结算记录（Z2 补历史）。同一小时已有的行用新读到的覆盖。返回写了几行。 */
+export function writeFundingHistory(
+  db: DB,
+  instrumentId: number,
+  points: readonly { atMs: number; rate: number }[],
+): number {
+  const ins = db.prepare(
+    "INSERT OR REPLACE INTO perps_funding_hour (instrument_id, hour, rate) VALUES (?, ?, ?)",
+  );
+  let n = 0;
+  db.transaction(() => {
+    for (const p of points) {
+      if (!Number.isFinite(p.rate) || !Number.isFinite(p.atMs)) continue;
+      n += ins.run(instrumentId, fundingHourOf(p.atMs), p.rate).changes;
     }
   })();
   return n;
@@ -385,15 +482,50 @@ export function writeStatsDay(
   ).run(day, s.volume, s.openInterest, s.fees, nowSec);
 }
 
+/** 成交与爆仓（Z5）的过期行：明细和频道爆仓提醒（Z7）90 天，小时汇总 400 天。返回删了几行。 */
+export function pruneTrades(db: DB, nowSec: number): number {
+  let n = 0;
+  n += db
+    .prepare("DELETE FROM perps_liquidations WHERE ts < ?")
+    .run(nowSec - PERPS_TRADES_KEEP_DAYS * 86_400).changes;
+  n += db
+    .prepare("DELETE FROM perps_big_trades WHERE ts < ?")
+    .run(nowSec - PERPS_TRADES_KEEP_DAYS * 86_400).changes;
+  n += db
+    .prepare("DELETE FROM perps_trade_hour WHERE hour < ?")
+    .run(nowSec - PERPS_TRADE_HOUR_KEEP_DAYS * 86_400).changes;
+  // 频道发过的爆仓提醒（Z7）：和明细一样 90 天。
+  try {
+    n += db
+      .prepare("DELETE FROM perps_liq_alerts WHERE created_at < ?")
+      .run(nowSec - PERPS_TRADES_KEEP_DAYS * 86_400).changes;
+  } catch {
+    // 旧库没有这张表。
+  }
+  return n;
+}
+
 export function prunePerps(
   db: DB,
   nowSec: number,
-): { m1: number; h1: number; events: number; checks: number; board: number } {
+): {
+  m1: number;
+  h1: number;
+  events: number;
+  checks: number;
+  board: number;
+  funding: number;
+  trades: number;
+} {
   const m1 = db
     .prepare("DELETE FROM perps_series_1m WHERE minute < ?")
     .run(nowSec - PERPS_1M_KEEP_DAYS * 86_400).changes;
   const h1 = db
     .prepare("DELETE FROM perps_series_1h WHERE hour < ?")
+    .run(nowSec - PERPS_1H_KEEP_DAYS * 86_400).changes;
+  // 上游的资金费率结算记录（Z2）：和小时表一样留 400 天。
+  const funding = db
+    .prepare("DELETE FROM perps_funding_hour WHERE hour < ?")
     .run(nowSec - PERPS_1H_KEEP_DAYS * 86_400).changes;
   const events = db
     .prepare("DELETE FROM perps_events WHERE ts < ?")
@@ -420,5 +552,7 @@ export function prunePerps(
   } catch {
     board = 0;
   }
-  return { m1, h1, events, checks, board };
+  // 成交与爆仓（Z5）：明细 90 天，小时汇总 400 天。
+  const trades = pruneTrades(db, nowSec);
+  return { m1, h1, events, checks, board, funding, trades };
 }

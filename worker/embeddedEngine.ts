@@ -149,6 +149,17 @@ import {
   runBoardsPass,
 } from "../lib/officialBoards";
 import {
+  REWARDS_STEP_SEC,
+  rewardsLogLine,
+  rewardsNeedWarn,
+  runRewardsPass,
+} from "../lib/rewards";
+import {
+  rewardsBooksLogLine,
+  rewardsBooksNeedWarn,
+  runRewardsBooks,
+} from "../lib/rewardsBooks";
+import {
   CLARIFY_STEP_SEC,
   clarifyLogLine,
   clarifyNeedsWarn,
@@ -228,10 +239,19 @@ import {
   readPerpsRun,
 } from "../lib/perps/loop";
 import {
+  PERPS_TRADES_STEP_SEC,
+  perpsTradesLogLine,
+} from "../lib/perps/trades";
+import {
   perpsWhaleLogLine,
   recordWhaleRun,
   runPerpsWhalePass,
 } from "../lib/perps/whaleAlerts";
+import {
+  perpsLiqLogLine,
+  recordLiqRun,
+  runPerpsLiqPass,
+} from "../lib/perps/liqAlerts";
 import {
   checkDueCloses,
   falseCheckLogLine,
@@ -2269,6 +2289,55 @@ export function startAlertEngine(): void {
   }
   setTimeout(kalshiLoop, untilNextKalshiPass(180_000));
 
+  // --- 流动性奖励(Z3,2026-12-18) -------------------------------------------------
+  // /rewards 和市场卡的「流动性奖励」要的读数,每 30 分钟一轮(lib/rewards.ts):按每日奖励从高到低翻 CLOB
+  // 奖励列表(一页 500 行),读到某页最后一行 < $1/天、翻到头或第 20 页就停,存进 rewards_latest 和
+  // rewards_day。12-18 实测 15 页、16 秒上下。读完接着读每日奖励前 200 的市场的盘口、算估算门槛(Z4,
+  // lib/rewardsBooks.ts),4 次请求,一两秒。
+  //
+  // 排在每个 30 分钟格的第 560 秒(第 9 分 20 秒、第 39 分 20 秒):问的是 CLOB,不和 gamma、data-api 的
+  // 读数抢额度;10 分钟格里第 540 秒以后没有别的循环开跑。首轮等到启动 200 秒之后的第一个这样的时刻。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:要警告的轮次(出错、读满页数上限、一页都没读到)每轮一行警告;别的每个整点后的第一轮一行。
+  const REWARDS_OFFSET_MS = 560_000;
+  const untilNextRewardsPass = (notBeforeMs = 0) => {
+    const step = REWARDS_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < REWARDS_OFFSET_MS
+        ? REWARDS_OFFSET_MS - ms
+        : step - ms + REWARDS_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastRewardsLogHour = -1;
+  async function rewardsLoop() {
+    try {
+      const r = await runRewardsPass(db);
+      const hour = seriesHourOf(r.startedAt);
+      const hourly = hour !== lastRewardsLogHour;
+      lastRewardsLogHour = hour;
+      if (rewardsNeedWarn(r)) {
+        console.warn(rewardsLogLine(r));
+      } else if (hourly) {
+        console.log(rewardsLogLine(r));
+      }
+      // Z4:读完列表接着读每日奖励前 200 的市场的盘口(POST /books,4 次请求),算估算门槛,补一批事件品类
+      // (lib/rewardsBooks.ts)。列表这一轮没读到也照样读:用的是上一轮还在列表上的市场。
+      const b = await runRewardsBooks(db);
+      if (rewardsBooksNeedWarn(b)) {
+        console.warn(rewardsBooksLogLine(b));
+      } else if (hourly) {
+        console.log(rewardsBooksLogLine(b));
+      }
+    } catch (e) {
+      console.error("[engine] rewards pass failed", e);
+    }
+    setTimeout(rewardsLoop, untilNextRewardsPass());
+  }
+  setTimeout(rewardsLoop, untilNextRewardsPass(200_000));
+
   // --- 永续采集(Y5,T7,lib/perps/loop.ts) -------------------------------------------
   // 每分钟 tickers(对齐到每分钟第 20 秒),每 5 分钟大户仓位一轮(约 50 秒,上一轮没跑完就跳过)。两条共用
   // 一个请求闸门(两次请求至少隔 250 毫秒)。config perps_collect 写 "0" 就停。只采集,不打心跳,不对外。
@@ -2351,6 +2420,67 @@ export function startAlertEngine(): void {
   setTimeout(perpsFalseCheckLoop, 200_000);
   setTimeout(perpsTickLoop, untilPerpsMinute() + PERPS_TICK_SEC * 1000);
   setTimeout(perpsPositionsLoop, 150_000);
+  // --- 永续成交与爆仓(Z5,lib/perps/trades.ts) ----------------------------------------
+  // 每 2 分钟一轮(对齐到偶数分钟的第 40 秒,不和每分钟第 20 秒的行情挤在一起):成交额前 8 的品种每轮读,其余每
+  // 10 分钟一次,一轮最多 30 个请求。过同一个闸门和 429 退避,开关跟着 perps_collect。有新爆仓、出错、读满上限或
+  // 没轮到的品种时打一行日志,否则每小时一行。
+  let lastTradesLogHour = -1;
+  const untilTradesStep = () => {
+    const step = PERPS_TRADES_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    return ms < 40_000 ? 40_000 - ms : step + 40_000 - ms;
+  };
+  async function perpsTradesLoop() {
+    try {
+      const r = await perpsCollector.trades();
+      if (r) {
+        const hour = Math.floor(Date.now() / 3_600_000);
+        if (
+          r.liqs ||
+          r.error ||
+          r.capped ||
+          r.skipped ||
+          r.rateLimited ||
+          hour !== lastTradesLogHour
+        ) {
+          lastTradesLogHour = hour;
+          console.log(perpsTradesLogLine(r));
+        }
+        await perpsLiqAfterRound();
+      }
+    } catch (e) {
+      console.error("[engine] perps trades failed", e);
+    }
+    setTimeout(perpsTradesLoop, untilTradesStep());
+  }
+  // --- 永续爆仓提醒(Z7,lib/perps/liqAlerts.ts) ----------------------------------------
+  // 每轮成交流水写完以后:频道规则(一串 ≥ $250k 或 5 分钟 ≥ $1M,同一品种同一方向 15 分钟冷却)记下提醒、
+  // Telegram 发一条(勾了 perps_liquidation 的目标,默认不勾),Discord 从提醒表出事件;个人规则入队。站点开关
+  // perps_liq_alerts 默认关,关着时只把游标挪到最新。
+  async function perpsLiqAfterRound() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const pass = runPerpsLiqPass(db, nowSec);
+      let telegram: "sent" | "failed" | "none" = "none";
+      if (pass.telegram) {
+        const send = kindSender("perps_liquidation");
+        if (send) {
+          try {
+            await send(pass.telegram);
+            telegram = "sent";
+          } catch (e) {
+            telegram = "failed";
+            console.error("[engine] perps liquidation telegram failed", e);
+          }
+        }
+      }
+      recordLiqRun(db, { ...pass.result, telegram }, nowSec);
+      if (!pass.result.skipped) console.log(perpsLiqLogLine(pass.result));
+    } catch (e) {
+      console.error("[engine] perps liquidation pass failed", e);
+    }
+  }
+  setTimeout(perpsTradesLoop, untilTradesStep() + PERPS_TRADES_STEP_SEC * 1000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

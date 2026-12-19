@@ -80,6 +80,7 @@ const portfolio: PerpsPortfolio = {
       entryPrice: 11,
       unrealizedPnl: 3,
       returnOnEquity: 0.1,
+      leverage: 5,
     },
     {
       instrumentId: 1,
@@ -88,6 +89,7 @@ const portfolio: PerpsPortfolio = {
       entryPrice: 90,
       unrealizedPnl: 20,
       returnOnEquity: 0.2,
+      leverage: 10,
     },
     {
       instrumentId: null,
@@ -96,6 +98,7 @@ const portfolio: PerpsPortfolio = {
       entryPrice: 1,
       unrealizedPnl: null,
       returnOnEquity: null,
+      leverage: null,
     },
     {
       instrumentId: 1,
@@ -104,6 +107,7 @@ const portfolio: PerpsPortfolio = {
       entryPrice: null,
       unrealizedPnl: null,
       returnOnEquity: null,
+      leverage: 3,
     },
   ],
 };
@@ -115,6 +119,35 @@ describe("parsePerpsAddress", () => {
     expect(parsePerpsAddress("ab".repeat(21))).toBeNull();
     expect(parsePerpsAddress("0x" + "zz".repeat(20))).toBeNull();
     expect(parsePerpsAddress(null)).toBeNull();
+  });
+});
+
+describe("readPerpsWallet coverage", () => {
+  it("names the instruments the answer left out, and flags missing metadata", async () => {
+    const db = seeded();
+    const v = await readPerpsWallet(db, A, {
+      read: async () => ({
+        ...portfolio,
+        coverage: { metadataAvailable: true, missingInstrumentIds: [2, 99] },
+      }),
+      take: () => true,
+      cache: new PerpsWalletCache(),
+      nowSec: NOW,
+    });
+    expect(v.coverageGap).toEqual({
+      metadata: false,
+      instruments: ["ETH", "#99"],
+    });
+    const m = await readPerpsWallet(db, A, {
+      read: async () => ({
+        ...portfolio,
+        coverage: { metadataAvailable: false, missingInstrumentIds: [] },
+      }),
+      take: () => true,
+      cache: new PerpsWalletCache(),
+      nowSec: NOW,
+    });
+    expect(m.coverageGap).toEqual({ metadata: true, instruments: [] });
   });
 });
 
@@ -137,20 +170,28 @@ describe("readPerpsWallet", () => {
         size: 2,
         markPrice: 100,
         notional: 200,
+        leverage: 10,
       }),
       expect.objectContaining({
         display: "ETH",
         side: "short",
         size: 3,
         notional: 30,
+        leverage: 5,
       }),
       // 本站不认识的品种：没有标记价就没有名义价值，排最后；数量 0 的不列。
       expect.objectContaining({
         display: "ZZZ-USD",
         slug: null,
         notional: null,
+        leverage: null,
+        liqPrice: null,
       }),
     ]);
+    // 估算清算价（T31 的公式，品种最高 50 倍 → 维持保证金率 1%）：多头 90 × (1 − 1/10 + 0.01)，空头 11 × (1 + 1/5 − 0.01)。
+    expect(v.positions![0].liqPrice).toBeCloseTo(90 * 0.91, 9);
+    expect(v.positions![1].liqPrice).toBeCloseTo(11 * 1.19, 9);
+    expect(v.coverageGap).toBeNull();
     // 只给 90 天内的事件。
     expect(v.events).toHaveLength(1);
     expect(v.events[0]).toMatchObject({ display: "BTC", type: "open" });

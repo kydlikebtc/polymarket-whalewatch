@@ -12,6 +12,11 @@ import type {
 } from "./dataApi";
 import type { DataInterval, DataPlan } from "./dataApiRules";
 import type { DataIndexHistory } from "./indexBoard";
+import type { DataRewardHistory, DataRewards } from "./dataRewards";
+import type {
+  DataPerpsLiqHistory,
+  DataPerpsLiquidations,
+} from "./perps/dataLiq";
 import type { OrderObject as OrderObjectForStream } from "./orders/object";
 import type { PartnerLinks } from "./partners";
 import type { WalletIntelWallet } from "./walletIntel";
@@ -480,6 +485,33 @@ export type DataWhalesResponse = DataEnvelope &
     /** 回显:池子和每张榜最多给几行。 */
     limit: number;
   };
+
+/** GET /api/data/rewards 的响应体(§28):此刻有流动性奖励(每天 ≥ $1)的市场。 */
+export type DataRewardsResponse = DataEnvelope &
+  DataRewards & {
+    /** 回显:最多给几行。 */
+    limit: number;
+  };
+
+/** GET /api/data/rewards/{cid}/history 的响应体(§28):一个市场每天的流动性奖励。 */
+export type DataRewardHistoryResponse = DataEnvelope &
+  DataHistoryEcho &
+  DataRewardHistory;
+
+/** GET /api/data/perps/liquidations 的响应体(§28):上游标为爆仓的永续成交。 */
+export type DataPerpsLiquidationsResponse = DataEnvelope &
+  DataPerpsLiquidations & {
+    /** 回显:实际往回几天(超过这一档的上限截到上限)和这一档最多几天。 */
+    days: number;
+    maxDays: number;
+    /** 回显:最多给几行。 */
+    limit: number;
+  };
+
+/** GET /api/data/perps/liquidations/history 的响应体(§28):每小时或每天的永续成交与爆仓汇总。 */
+export type DataPerpsLiqHistoryResponse = DataEnvelope &
+  DataHistoryEcho &
+  DataPerpsLiqHistory;
 
 // ------------------------------------------------------------------ 合单状态查询(§25)
 

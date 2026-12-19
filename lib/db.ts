@@ -25,12 +25,14 @@ import { initializeSportsScoresSchema } from "./sportsScoresSchema";
 import { initializeWalletGroupsSchema } from "./walletGroupsSchema";
 import { initializeAiExplainSchema } from "./aiExplainSchema";
 import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
+import { initializePerpsLiqSchema } from "./perps/liqSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
 import { initializeOnboardingSchema } from "./onboarding";
 import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
 import { initializeUpdownSchema } from "./updown/schema";
 import { initializeSeriesSchema } from "./seriesSchema";
+import { initializeRewardsSchema } from "./rewardsSchema";
 
 /**
  * alerts.payload 里的 conditionId(成交告警与组告警都放在顶层),转小写;不是合法
@@ -1448,6 +1450,8 @@ export function openDb(path = "data.sqlite") {
   // 永续资金费率提醒(Y7 / T28,lib/perps/funding.ts):一人一条,账户删掉时触发器一起删。
   initializePerpsFundingSchema(db);
   initializePerpsWhaleSchema(db);
+  // 永续爆仓提醒(Z7,lib/perps/liqAlerts.ts):频道发过的提醒 90 天,个人规则一人一条。
+  initializePerpsLiqSchema(db);
   initializePerpsBoardSchema(db);
   initializeLadderSchema(db);
   // 新盘雷达(Y13 / T36,lib/newMarkets.ts):WebSocket 推来的新盘 90 天,「新盘首批大单」提醒一人一条。
@@ -1469,6 +1473,8 @@ export function openDb(path = "data.sqlite") {
   initializeWeeklyArchiveSchema(db);
   initializeUpdownSchema(db);
   initializeSeriesSchema(db);
+  // 流动性奖励(Z3,lib/rewards.ts):有奖励的市场每个一行(每 30 分钟覆盖),每天的读数留 400 天。
+  initializeRewardsSchema(db);
   return db;
 }
 export type DB = ReturnType<typeof openDb>;

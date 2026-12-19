@@ -109,3 +109,11 @@ jobs:
       # not worth the CI minutes.
       - name: Build (webpack — validates route export shape)
         run: npm run build:webpack
+
+      # First-load JS per page against docs/perf-budget.json (Z12): fails when a
+      # page grows more than 10% past its budget or a new page has none. Reads
+      # the build above, so it costs a second or two. After a deliberate size
+      # change, refresh the budget with `node scripts/perf-budget.mjs --update`
+      # following `npm run build:webpack` and commit the JSON.
+      - name: First-load JS budget
+        run: npm run perf:budget

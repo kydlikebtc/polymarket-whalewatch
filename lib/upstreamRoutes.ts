@@ -163,6 +163,20 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     migration: "n/a",
   },
   {
+    route: `${CLOB}/rewards/markets/multi`,
+    usedBy: "流动性奖励（Z3）：每 30 分钟按每日奖励从高到低翻一遍有奖励的市场",
+    state: "current",
+    migration: "n/a",
+    note: "page_size 最多 500；next_cursor 是偏移量的 base64，翻到头是 LTE=；列表在变，跨页会重复或漏一两行（12-18）",
+  },
+  {
+    route: `${CLOB}/books`,
+    usedBy: "流动性奖励的估算（Z4）：每 30 分钟 POST 一次，一批 50 个 token，读每日奖励前 200 的市场的盘口",
+    state: "current",
+    migration: "n/a",
+    note: "POST，正文是 [{token_id}]；回来的顺序和问的不一样，按 asset_id 对回去；一个市场两个结果的盘口互为镜像，只读第一个（12-18）",
+  },
+  {
     route: "ws-subscriptions-clob.polymarket.com/ws/market",
     usedBy: "涨跌盘记录器(实时盘口)",
     state: "current",
@@ -271,6 +285,46 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     usedBy: "永续钱包榜(阶段 4)",
     state: "current",
     migration: "n/a",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/instruments",
+    usedBy: "永续采集:品种信息(品类、最高杠杆、分档、结算间隔、开盘时刻 opens_at),每小时一次",
+    state: "current",
+    migration: "n/a",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/statistics",
+    usedBy: "永续采集:每个品种的 24 小时成交额和开盘价,每轮大户仓位一次",
+    state: "current",
+    migration: "n/a",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/portfolio",
+    usedBy: "永续钱包页和误报核对:一个地址的权益和持仓",
+    state: "current",
+    migration: "n/a",
+    note: "address 必填;权重 5,和钱包页共用全站每分钟 30 次的预算",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/leaderboard/wins",
+    usedBy: "永续排行榜的「单笔盈利」页签(Z2)",
+    state: "current",
+    migration: "n/a",
+    note: "limit 只收 1–100,不认 offset",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/funding",
+    usedBy: "永续采集:第一次见到一个品种时往回补 30 天资金费率结算记录(Z2)",
+    state: "current",
+    migration: "n/a",
+    note: "按 start_timestamp / end_timestamp 时间窗翻页;带 cursor 回 400",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/trades",
+    usedBy: "永续成交与爆仓(Z5):每 2 分钟往后读成交,存上游标了爆仓的成交、≥ $5 万的成交和小时汇总",
+    state: "current",
+    migration: "n/a",
+    note: "instrument_id 必填;sort=asc 加 start_timestamp(含这一毫秒)跟 cursor 翻页,一页 100 行;权重 10",
   },
 
   // ---- Kalshi(跨平台价差) ----

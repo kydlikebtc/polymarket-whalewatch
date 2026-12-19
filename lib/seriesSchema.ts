@@ -226,7 +226,8 @@ export function initializeSeriesSchema(db: DB): void {
       book_ask REAL,
       book_ask_usd REAL,
       book_depth_usd REAL,
-      holding_rewards INTEGER
+      holding_rewards INTEGER,
+      gamma_id INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_market_latest_seen ON market_latest(seen_at);
     CREATE TABLE IF NOT EXISTS series_flow_1h (
@@ -522,4 +523,6 @@ export const LATEST_ADDED_COLUMNS: readonly (readonly [string, string])[] = [
   ["book_depth_usd", "REAL"],
   // 持仓奖励(下一轮脑暴 W5,2026-12-11):gamma 的 holdingRewardsEnabled,1 / 0;NULL = 行里没有这个字段。
   ["holding_rewards", "INTEGER"],
+  // gamma 自己的数字 id(2026-12-18):market_id 是本站字典的 id,按 gamma id 对市场(结算说明)用这一列。
+  ["gamma_id", "INTEGER"],
 ];

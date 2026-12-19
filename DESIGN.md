@@ -24,7 +24,10 @@ visitors shaped the rules below:
 ## Visual identity
 
 - **Etherscan style.** The page is white. Cards are white with a 1px `--ww-border` frame and a soft
-  shadow (`--shadow-card`). Links are blue and tags are outlined. In the light theme the only dark surface
+  shadow (`--shadow-card`). Links are blue and tags are outlined. A link that sits inside running text
+  (a paragraph, an empty state, a hint, a note strip, a callout, the developer steps) is also underlined,
+  because blue next to grey text, or next to body text in the dark theme, is not enough on its own
+  (WCAG 1.4.1). Links in the nav, on buttons and cards, and alone in a table cell stay plain. In the light theme the only dark surface
   is the code panel. The dark theme keeps the same structure with its own values (see Themes below).
 - **One font.** The font is the platform's UI font stack (`--ww-font`). Numbers use the body font at
   regular weight, with tabular figures (`.num`, `.mono`, KPI cards, tables, the topbar clock). That way
@@ -81,9 +84,16 @@ default), 浅色 or 深色.
 - **Same meanings, brighter points.** Green, red, blue and amber keep the meanings in the table below.
   Each moves to a brighter point of the same hue, because the light values look dull on a dark card.
   Contrast against a dark card: body text 14.7, muted text 7.2, links 8.0, green 8.4, red 6.4, amber 8.7.
+- **Light text colors meet WCAG AA (since 2026-12-18, Z12).** The Etherscan points were a little too light
+  for text: the link blue had 4.1 on white and 3.6 on its selected tint, the tag green 2.9 on its own tint.
+  Each moved deeper on the same hue: link `#0670a6` (5.4 on white, 4.7 on the selected tint), muted text
+  `#636c74` (5.1 on `--ww-surface-muted`), green `#007a66` (4.7 on the green tag tint), red `#c82333`
+  (4.9 on the red tag tint). The tints and borders are still computed from the old points, so tags and
+  selected items keep their look; lines, bars and dots in charts are a shade deeper. `--ww-text-faint`
+  stays light and is for icons and placeholders such as `—`, never for a sentence.
 - **Solid fills do not brighten.** A primary or a danger button carries white text, so its fill has its
   own tokens (`--ww-link-solid`, `--ww-down-solid`, with `--ww-on-solid` for the text) that stay deep in
-  both themes. Use `--ww-link` for blue text and outlines, and the solid tokens under white text.
+  both themes: `#0670a6` (white 5.4) and `#dc3545` (white 4.5). Use `--ww-link` for blue text and outlines, and the solid tokens under white text.
 - **What does not follow the theme.** The embed cards (`/embed/*`) keep their own palette and their own
   `?theme=dark`, because they render on other people's pages.
 - **Writing new styles.** Do not write a color literal. Use a token, and when none fits, add one to all

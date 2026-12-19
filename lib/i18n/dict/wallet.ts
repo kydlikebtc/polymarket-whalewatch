@@ -555,4 +555,9 @@ export const DICT_WALLET: Record<string, string> = {
   "{n} 个钱包合计": "{n} wallets combined",
   "（{k} 个钱包有档案）": " ({k} with a profile)",
   "{head}{note}：{parts}": "{head}{note}: {parts}",
+  // Z1：方向型市场（Protocol V2）持仓的那一格。
+  "方向型 · 第 {i}/{n} 格": "Directional · bucket {i}/{n}",
+  "方向型 · 区间格": "Directional · bucket",
+  "方向型 · 门槛线": "Directional · line",
+  方向型: "Directional",
 };

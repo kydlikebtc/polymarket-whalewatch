@@ -253,6 +253,16 @@ ships). Running the same three commands locally first saves a round trip. Say in
 the PR description what you actually ran — CI covers types and tests, not
 whether you exercised the change against live data.
 
+CI also builds with webpack and runs `npm run perf:budget`: each page's first-load
+JS (gzip) against `docs/perf-budget.json`. A page more than 10% over its budget,
+or a new page without one, fails. When the growth is deliberate, run
+`node scripts/perf-budget.mjs --update` after `npm run build:webpack` (and after
+`npm run build` for the Turbopack budget the Docker image ships) and commit the
+JSON. After a change to colors or markup, `npm run a11y` runs axe on 15 pages in
+both languages and both themes against a running server (`BASE`, default
+`http://localhost:3100`, with a seeded database); serious and critical findings
+must stay at zero. It needs Playwright with Chromium installed globally.
+
 For live data there is `npm run canary`, which needs direct access to
 Polymarket and two Polygon RPCs. `.github/workflows/upstream-canary.yml` runs it
 every day at 22:47 UTC and keeps one issue labelled `upstream-canary` open while

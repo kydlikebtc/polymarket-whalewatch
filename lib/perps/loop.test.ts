@@ -3,6 +3,7 @@ import { openDb } from "../db";
 import type { PerpsFetcher } from "./client";
 import {
   PERPS_BACKOFF_MAX_SEC,
+  PERPS_FUNDING_RETRY_SEC,
   PerpsCollector,
   readPerpsRun,
   spacedFetcher,
@@ -393,6 +394,25 @@ describe("PerpsCollector", () => {
     expect(
       perpsLine(st.perpsRun, false, c.now() / 1000, ["NEW-USD"]),
     ).toContain("1 个品种没分类（总表归「其他」）：NEW-USD");
+    // Z2：品种信息写读到的时刻（每小时一次），补过资金费率历史的品种数。
+    expect(line).toMatch(
+      /品种信息 \d{2}-\d{2} \d{2}:\d{2} UTC 读（每小时一次）/,
+    );
+    expect(line).not.toContain("资金费率历史");
+    expect(
+      perpsLine(
+        { ...st.perpsRun!, fundingBackfilled: [1, 2] },
+        false,
+        c.now() / 1000,
+      ),
+    ).toContain("资金费率历史补了 2 个品种");
+    expect(
+      perpsLine(
+        { ...st.perpsRun!, infoAt: null, infoDay: "2026-12-17" },
+        false,
+        c.now() / 1000,
+      ),
+    ).toContain("品种信息读到 2026-12-17");
   });
 });
 
@@ -414,5 +434,257 @@ describe("spacedFetcher", () => {
     );
     await Promise.allSettled([f("a"), f("bad"), f("c")]);
     expect(at).toEqual([0, 250, 500]);
+  });
+});
+
+// Z2：品种信息每小时一次、新品种提前读；资金费率历史每步最多补 3 个品种。
+describe("PerpsCollector Z2", () => {
+  const T = T0 + 20;
+  function fakeZ2(opts: {
+    ids: number[];
+    opensAt?: Record<number, number>;
+    funding?: (id: number) => Response | null;
+    hold?: Promise<void>;
+  }) {
+    const calls: string[] = [];
+    const ids = [...opts.ids];
+    const fetcher: PerpsFetcher = async (u) => {
+      calls.push(u);
+      const url = new URL(u);
+      const route = url.pathname.replace(/^\/v1\/info\//, "");
+      if (route === "tickers")
+        return json(
+          ids.map((id) => ({
+            instrument_id: id,
+            symbol: `I${id}-USD`,
+            mark_price: "10",
+            open_interest: "1",
+            funding_rate: "0.0001",
+          })),
+        );
+      if (route === "instruments")
+        return json(
+          ids.map((id) => ({
+            instrument_id: id,
+            symbol: `I${id}-USD`,
+            category: "crypto",
+            ...(opts.opensAt?.[id] != null
+              ? { opens_at: opts.opensAt[id] * 1000 }
+              : {}),
+          })),
+        );
+      if (route === "funding") {
+        const id = Number(url.searchParams.get("instrument_id"));
+        const r = opts.funding?.(id);
+        if (r) return r;
+        // 三个结算时刻：两小时前、一小时前、刚才（整点后 22 毫秒）。
+        const h = Math.floor(T / 3600) * 3600;
+        return json({
+          data: [0, 1, 2].map((k) => ({
+            funding_rate: String(id / 10_000 + k / 1e6),
+            timestamp: (h - k * 3600) * 1000 + 22,
+          })),
+          more: false,
+        });
+      }
+      if (route === "largest-positions") {
+        if (opts.hold) await opts.hold;
+        return json({ total: 0, entries: [] });
+      }
+      if (route === "statistics") return json([]);
+      if (route === "exchange-stats") return json({ volume: "1" });
+      if (route === "leaderboard") return json({ total: 1, entries: [] });
+      return json({}, 404);
+    };
+    return { calls, fetcher, ids };
+  }
+  const fundingIds = (calls: string[]) =>
+    calls
+      .filter((u) => u.includes("/funding?"))
+      .map((u) => Number(new URL(u).searchParams.get("instrument_id")));
+
+  it("每步最多补 3 个品种，按 id 从小到大；补过的不再补；还没开盘的等开盘以后再补", async () => {
+    const db = openDb(":memory:");
+    const c = clockAt();
+    const f = fakeZ2({ ids: [5, 4, 3, 2, 1, 9], opensAt: { 9: T + 7200 } });
+    const col = new PerpsCollector(db, {
+      fetcher: f.fetcher,
+      gapMs: 0,
+      clockMs: c.now,
+    });
+    await col.tick();
+    expect(fundingIds(f.calls)).toEqual([1, 2, 3]);
+    // 往回 30 天：start_timestamp = 现在 − 30 天（毫秒）。
+    expect(f.calls.find((u) => u.includes("/funding?"))).toContain(
+      `start_timestamp=${(T - 30 * 86_400) * 1000}`,
+    );
+    c.add(60);
+    await col.tick();
+    expect(fundingIds(f.calls)).toEqual([1, 2, 3, 4, 5]);
+    c.add(60);
+    await col.tick();
+    expect(fundingIds(f.calls)).toEqual([1, 2, 3, 4, 5]);
+    expect(readPerpsRun(db)).toMatchObject({
+      fundingBackfilled: [1, 2, 3, 4, 5],
+      fundingBackfillRows: 3,
+    });
+    // 一个品种三个结算时刻 → 三个整点小时（结算前那一小时）。
+    const rows = db
+      .prepare(
+        "SELECT hour, rate FROM perps_funding_hour WHERE instrument_id = 1 ORDER BY hour",
+      )
+      .all();
+    const h = Math.floor(T / 3600) * 3600;
+    expect(rows).toEqual([
+      { hour: h - 3 * 3600, rate: 0.0001 + 2 / 1e6 },
+      { hour: h - 2 * 3600, rate: 0.0001 + 1 / 1e6 },
+      { hour: h - 3600, rate: 0.0001 },
+    ]);
+    // 9 号还没开盘：开盘以后才补。
+    c.set(T + 7200 + 60);
+    await col.tick();
+    expect(fundingIds(f.calls)).toEqual([1, 2, 3, 4, 5, 9]);
+  });
+
+  it("大户仓位那一轮在跑时不补；那一轮跑完以后接着补", async () => {
+    const db = openDb(":memory:");
+    const c = clockAt();
+    let fail = true;
+    const f = fakeZ2({
+      ids: [1, 2],
+      funding: () => (fail ? json({ error: "boom" }, 500) : null),
+    });
+    const col = new PerpsCollector(db, {
+      fetcher: f.fetcher,
+      gapMs: 0,
+      clockMs: c.now,
+    });
+    // 第一步建品种表；两个品种都补失败，一小时后再试。
+    await col.tick();
+    expect(fundingIds(f.calls)).toEqual([1, 2]);
+    fail = false;
+    c.add(PERPS_FUNDING_RETRY_SEC);
+    // 大户仓位那一轮在跑（请求排在同一个闸门里，这里直接把「在跑」标上）：这一步不补。
+    const busy = col as unknown as { positionsBusy: boolean };
+    busy.positionsBusy = true;
+    expect(await col.backfillFunding(T + PERPS_FUNDING_RETRY_SEC)).toBe(0);
+    expect(fundingIds(f.calls)).toEqual([1, 2]);
+    busy.positionsBusy = false;
+    expect(await col.backfillFunding(T + PERPS_FUNDING_RETRY_SEC)).toBe(2);
+    expect(fundingIds(f.calls)).toEqual([1, 2, 1, 2]);
+    expect(readPerpsRun(db)?.fundingBackfilled).toEqual([1, 2]);
+  });
+
+  it("429：记退避、停下，剩下的品种不读；别的错误这个品种一小时后再试", async () => {
+    const db = openDb(":memory:");
+    const c = clockAt();
+    let mode: "429" | "500" = "500";
+    const f = fakeZ2({
+      ids: [1, 2, 3, 4, 5],
+      funding: (id) =>
+        id === 2
+          ? mode === "429"
+            ? new Response("{}", {
+                status: 429,
+                headers: { "retry-after": "1" },
+              })
+            : json({ error: "boom" }, 500)
+          : null,
+    });
+    const col = new PerpsCollector(db, {
+      fetcher: f.fetcher,
+      gapMs: 0,
+      clockMs: c.now,
+    });
+    await col.tick();
+    // 2 号失败，接着补 3 号；2 号一小时后再试。
+    expect(fundingIds(f.calls)).toEqual([1, 2, 3]);
+    let r = readPerpsRun(db)!;
+    expect(r.fundingBackfilled).toEqual([1, 3]);
+    expect(r.fundingRetryAt).toEqual({ "2": T + PERPS_FUNDING_RETRY_SEC });
+    expect(r.lastError).toMatch(/^funding 2: /);
+    expect(r.backoffSec).toBe(0);
+    c.add(60);
+    await col.tick();
+    expect(fundingIds(f.calls)).toEqual([1, 2, 3, 4, 5]);
+    // 一小时后再试 2 号，这次 429：进退避，状态里没记成补过。
+    mode = "429";
+    c.set(T + PERPS_FUNDING_RETRY_SEC + 1);
+    await col.tick();
+    expect(fundingIds(f.calls)).toEqual([1, 2, 3, 4, 5, 2]);
+    r = readPerpsRun(db)!;
+    expect(r.fundingBackfilled).toEqual([1, 3, 4, 5]);
+    expect(r.backoffSec).toBe(60);
+    expect(r.nextAllowedAt).toBe(T + PERPS_FUNDING_RETRY_SEC + 1 + 60);
+  });
+
+  it("品种信息每小时读一次；tickers 带来没有品种信息的新品种时，离上次去读满 5 分钟就提前读", async () => {
+    const db = openDb(":memory:");
+    const c = clockAt();
+    const f = fakeZ2({ ids: [1] });
+    const col = new PerpsCollector(db, {
+      fetcher: f.fetcher,
+      gapMs: 0,
+      clockMs: c.now,
+    });
+    const infoReads = () =>
+      f.calls.filter((u) => u.endsWith("/instruments")).length;
+    await col.tick();
+    expect(infoReads()).toBe(1);
+    // 新品种 7 号出现：上次去读才过 1 分钟，先不读；满 5 分钟读一次。
+    f.ids.push(7);
+    for (let i = 1; i <= 4; i++) {
+      c.add(60);
+      await col.tick();
+    }
+    expect(infoReads()).toBe(1);
+    c.add(60);
+    await col.tick();
+    expect(infoReads()).toBe(2);
+    expect(
+      db
+        .prepare(
+          "SELECT info_at FROM perps_instruments WHERE instrument_id = 7",
+        )
+        .get(),
+    ).toEqual({ info_at: T + 300 });
+    // 之后没有新品种：到上次读满一小时才再读。
+    c.add(3600 - 60);
+    await col.tick();
+    expect(infoReads()).toBe(2);
+    c.add(60);
+    await col.tick();
+    expect(infoReads()).toBe(3);
+    expect(readPerpsRun(db)).toMatchObject({ infoAt: T + 300 + 3600 });
+  });
+
+  it("opens_at 写进品种表，上游不给了清成 NULL", async () => {
+    const db = openDb(":memory:");
+    const c = clockAt();
+    const opensAt: Record<number, number> = { 2: T + 600 };
+    const f = fakeZ2({ ids: [1, 2], opensAt });
+    const col = new PerpsCollector(db, {
+      fetcher: f.fetcher,
+      gapMs: 0,
+      clockMs: c.now,
+    });
+    await col.tick();
+    const read = () =>
+      db
+        .prepare(
+          "SELECT instrument_id, opens_at FROM perps_instruments ORDER BY instrument_id",
+        )
+        .all();
+    expect(read()).toEqual([
+      { instrument_id: 1, opens_at: null },
+      { instrument_id: 2, opens_at: T + 600 },
+    ]);
+    delete opensAt[2];
+    c.add(3600);
+    await col.tick();
+    expect(read()).toEqual([
+      { instrument_id: 1, opens_at: null },
+      { instrument_id: 2, opens_at: null },
+    ]);
   });
 });

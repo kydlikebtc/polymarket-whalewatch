@@ -26,7 +26,7 @@ const OFFER: [string, string, string][] = [
   ],
   [
     "数据接口",
-    "全市场总表、市场和全站历史、品类、鲸鱼排行、每日指数，带 CSV",
+    "全市场总表、市场和全站历史、品类、鲸鱼排行、每日指数、流动性奖励、永续爆仓，带 CSV",
     "/api/data/*",
   ],
   ["实时流", "大单和鲸鱼动作的 SSE 实时流，断线按事件编号续传", "/api/stream"],
@@ -83,6 +83,12 @@ export default async function Page() {
             <Link href="/api-docs">/api-docs</Link>
           </li>
         </ol>
+        <p className="ds-hint">
+          {t(
+            "不想先写代码：在试用台选端点、填参数、直接发请求，看返回的 JSON 和同一个请求的 curl、TypeScript、Python 写法。",
+          )}{" "}
+          <Link href="/developers/playground">{t("打开试用台")}</Link>
+        </p>
         <p className="ds-hint">
           {t(
             "超过套餐的每分钟次数回 429，正文里的 retryAfterSec 和响应头 Retry-After 是要等的秒数；套餐不含的能力回 403，正文写明要哪个套餐。",

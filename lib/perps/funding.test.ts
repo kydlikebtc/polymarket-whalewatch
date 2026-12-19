@@ -20,7 +20,7 @@ import {
   savePerpsFundingRule,
   setPerpsFundingAlerts,
 } from "./funding";
-import { hourOf, rollupHour, writeTickers } from "./store";
+import { hourOf, rollupHour, writeFundingHistory, writeTickers } from "./store";
 
 // 永续资金费率看板和提醒（Y7 / T28）。
 
@@ -111,6 +111,32 @@ describe("readFundingBoard", () => {
     expect(b.positive).toEqual([]);
     expect(b.grid).toEqual([]);
     expect(b.recordedSince).toBeNull();
+    expect(b.historySince).toBeNull();
+  });
+
+  it("Z2: fills hours the site did not read from upstream's settlement records, never over its own reading", () => {
+    const h = hourOf(NOW) - 3600;
+    writeTickers(db, [tick(1, "BTC-USD", 0.0001)], h + 1800);
+    rollupHour(db, h);
+    writeTickers(db, [tick(1, "BTC-USD", 0.0002)], NOW - 60);
+    // 上游记录：本站读到的那一小时（h）给了别的数，本站没读到的两小时前、三天前各一条，窗口外一条。
+    const at = (hour: number) => (hour + 3600) * 1000 + 22;
+    writeFundingHistory(db, 1, [
+      { atMs: at(h), rate: 0.0009 },
+      { atMs: at(h - 2 * 3600), rate: -0.0002 },
+      { atMs: at(h - 72 * 3600), rate: 0.0003 },
+      { atMs: at(h - FUNDING_GRID_HOURS * 3600), rate: 0.5 },
+    ]);
+    const b = readFundingBoard(db, NOW);
+    const btc = b.grid.find((r) => r.slug === "btc-usd")!;
+    const n = btc.cells.length;
+    expect(btc.cells[n - 1]).toBe(0.0001); // 本站的读数优先
+    expect(btc.cells[n - 2]).toBeNull(); // 两边都没有
+    expect(btc.cells[n - 3]).toBe(-0.0002);
+    expect(btc.cells[n - 1 - 72]).toBe(0.0003);
+    expect(btc.peak).toBe(0.0003);
+    expect(b.recordedSince).toBe(h);
+    expect(b.historySince).toBe(h - FUNDING_GRID_HOURS * 3600);
   });
 });
 

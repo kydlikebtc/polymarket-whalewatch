@@ -1,6 +1,6 @@
 import type { DB } from "../db";
 import { perpsSlug } from "./board";
-import { PRE_IPO_BASE_ASSETS } from "./categories";
+import { perpsCategoryOf } from "./categories";
 
 // 预测盘和永续联动（Y11，T33）：同一个标的在两边的页面互相看得到。
 //
@@ -228,7 +228,8 @@ function instruments(db: DB): PerpsPairInstrument[] {
     slug: perpsSlug(r.symbol),
     display: r.display_symbol ?? r.symbol,
     baseAsset: r.base_asset,
-    preIpo: PRE_IPO_BASE_ASSETS.has(upper(r.base_asset)),
+    // 上游品类 pre_ipo（12-18 实读）或兜底名单里的 base_asset。
+    preIpo: perpsCategoryOf(r.category, r.base_asset) === "preipo",
   }));
 }
 

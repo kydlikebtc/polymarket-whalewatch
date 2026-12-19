@@ -48,14 +48,14 @@ export const DICT_PERPS: Record<string, string> = {
   "标记 / 指数偏离": "Mark vs index",
   "标记价相对指数价（多个现货来源的参考价）偏离多少。偏得多说明合约价和现货价拉开了。":
     "How far the mark price is from the index price (a reference price from several spot sources). A wide gap means the contract has moved away from spot.",
-  "数全部来自 Polymarket 永续合约公开的行情接口：本站每分钟读一次行情，每 5 分钟读一次每个品种的大户仓位和 24 小时统计，每天读一次品种信息和全站统计。":
-    "Everything comes from Polymarket's public perpetuals market data: tickers every minute, each instrument's largest positions and 24-hour statistics every 5 minutes, instrument info and exchange statistics once a day.",
+  "数全部来自 Polymarket 永续合约公开的行情接口：本站每分钟读一次行情，每 5 分钟读一次每个品种的大户仓位和 24 小时统计，每小时读一次品种信息，每天读一次全站统计。":
+    "Everything comes from Polymarket's public perpetuals market data: tickers every minute, each instrument's largest positions and 24-hour statistics every 5 minutes, instrument info every hour and exchange statistics once a day.",
   "1h、24h 涨跌和未平仓变化是拿本站自己记下的分钟读数比的，本站开始记录不满 24 小时的品种是「—」。":
     "The 1h and 24h changes and the open-interest change compare this site's own minute readings, so they are “—” for an instrument recorded for less than 24 hours.",
   "品类用上游给的（加密、美股、商品、指数），未上市公司单列 Pre-IPO；上游没给品类的归「其他」。已下架的品种不列。":
     "Categories are upstream's (crypto, US equities, commodities, index), with private companies split out as Pre-IPO; an instrument without one goes under Other. Delisted instruments are not listed.",
-  "这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "This page sends no alerts and feeds no record; perpetuals data is not in the data API or CSV exports.",
+  "这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出（永续数据里只有爆仓进了数据接口）。":
+    "This page sends no alerts and feeds no record, and its figures are not in the data API or CSV exports (of the perpetuals data, only liquidations are in the data API).",
   "Polymarket 永续合约的全部品种：价格、涨跌、未平仓、资金费率和大户多空，点品种名看历史曲线和大户仓位。":
     "Every Polymarket perpetual: price, change, open interest, funding and whales long vs short. Click an instrument for its history and largest positions.",
   "还没有永续行情。引擎的永续采集循环启动后大约 1 分钟出第一轮，之后每分钟一轮。":
@@ -126,8 +126,8 @@ export const DICT_PERPS: Record<string, string> = {
   每期费率: "Rate per period",
   "资金费率是永续合约多空双方之间定期互付的费用：费率为正时多头付给空头，为负时空头付给多头。Polymarket 永续每小时结算一期，这里的「每期」就是每小时。":
     "Funding is the payment longs and shorts on a perpetual make to each other at fixed times: when the rate is positive longs pay shorts, when negative shorts pay longs. Polymarket perpetuals settle funding every hour, so “per period” here means per hour.",
-  "排行用上游行情里的当期费率，本站每分钟读一次。热力格和曲线读本站自己记的小时表：每个整点小时记最后一次读到的费率，没读到的小时画成斜线格，不当成 0。":
-    "The rankings use the current rate from upstream's market data, read every minute. The heat grid and the curve read this site's own hourly table: the last rate read in each clock hour; hours not read are hatched, never taken as zero.",
+  "排行用上游行情里的当期费率，本站每分钟读一次。热力格和曲线读本站自己记的小时表：每个整点小时记最后一次读到的费率；本站没读到的小时用上游的资金费率结算记录补（第一次见到一个品种时往回补 30 天），两边都没有的画成斜线格，不当成 0。":
+    "The rankings use the current rate from upstream's market data, read every minute. The heat grid and the curve read this site's own hourly table: the last rate read in each clock hour; hours the site did not read are filled from upstream's funding settlement records (backfilled 30 days the first time an instrument is seen), and hours with neither are hatched, never taken as zero.",
   "年化是每期费率 × 一年的期数，不算复利，只是换个单位方便比，不是收益承诺。":
     "Annualized is the rate per period × periods per year, not compounded; it is only a unit for comparison, not a promised return.",
   "这一页不发告警、不进战绩。资金费率提醒是个人规则，在个人页「监控规则」里设，付费档可用，站点开关默认关。":
@@ -185,8 +185,8 @@ export const DICT_PERPS: Record<string, string> = {
     "Opens and closes come from comparing two consecutive rounds: absent before and present now is an open, 10% more or less on the same side is an add or a trim, present before and absent now is a close, and a change of side is a flip.",
   "防误报：某个品种在这一轮或上一轮没读全，这个品种这一轮不出任何事件；上游的仓位多于 1,000 时，一个仓位挤进或掉出前 1,000 会看起来像开仓或平仓，所以那时开仓、平仓只认名义价值 ≥ $50,000 且 ≥ 第 1,000 名两倍的仓位。":
     "Against false alarms: an instrument not read in full in this round or the last gets no events this round; when upstream has more than 1,000 positions, moving in or out of the top 1,000 would look like an open or a close, so then only positions of $50,000 or more and at least twice the 1,000th count as opens and closes.",
-  "只陈述动作，不推断意图。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "It states moves and does not guess intent. This page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
+  "只陈述动作，不推断意图。这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出。":
+    "It states moves and does not guess intent. This page sends no alerts and feeds no record, and its figures are not in the data API or CSV exports.",
   "全站永续合约最大的仓位：谁、在哪个品种、多还是空、多少杠杆、浮盈多少，和最近 24 小时的开仓、加仓、减仓、平仓、反手。":
     "The largest perpetual positions on Polymarket: who, on which instrument, long or short, at what leverage and with what P&L, plus the last 24 hours of opens, adds, trims, closes and flips.",
   "还没有大户仓位。引擎的永续采集循环每 5 分钟读一轮，第一轮读完以后这里就有。":
@@ -221,8 +221,8 @@ export const DICT_PERPS: Record<string, string> = {
     "An instrument not read in full in this round or the last gets no events this round; while a list is cut off, only positions of $50,000 or more and at least twice the 1,000th count as opens and closes.",
   "平仓靠不靠得住，本站在核对：每小时抽最多 20 个平仓，10 分钟后重读那个账户，看同一品种是不是还持有。推送要等核对过关才建议打开。":
     "This site checks whether closes hold up: up to 20 closes an hour are sampled and the account is read again 10 minutes later to see whether it still holds the instrument. Alerts are only recommended once that check passes.",
-  "只陈述动作，不推断意图。不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "It states moves and does not guess intent. Nothing here feeds the record, and perpetuals data is not in the data API or CSV exports.",
+  "只陈述动作，不推断意图。不进战绩，这一页的数也不进数据接口和 CSV 导出。":
+    "It states moves and does not guess intent. Nothing here feeds the record, and its figures are not in the data API or CSV exports.",
   "永续合约大户每一次开仓、加仓、减仓、平仓、反手，按时间排；可以只看一个品种、一个方向、一种动作、一个地址。":
     "Every open, add, trim, close and flip by large perpetuals accounts, in time order; narrow it to one instrument, one side, one move or one account.",
   "最近 24 小时": "Last 24 hours",
@@ -313,10 +313,10 @@ export const DICT_PERPS: Record<string, string> = {
     "Ranks come from the official Polymarket perpetuals leaderboard, the top {n} for each window and sort, cached for 10 minutes. P&L, return, volume and account value are upstream's figures; the site does not recompute them.",
   "「7 天前」只在周榜按盈亏排时有：本站每天存一次周盈亏榜前 500 名，拿 7 天前那天的名次比。":
     "“7 days ago” shows only on the weekly board ranked by P&L: the site stores the weekly P&L board's top 500 once a day and compares with the rank 7 days ago.",
-  "同一个地址在预测盘钱包表里也有时给一个链接；地址一样不等于是同一个人。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "When the same address is also in the prediction-market wallet table it gets a link; the same address is not proof of the same person. This page sends no alerts and is not in the track record, and perpetuals data stays out of the data API and CSV export.",
-  "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名。点地址看这个账户的永续持仓。":
-    "The official Polymarket perpetuals leaderboard: day, week, month or all time, ranked by P&L, return, volume or account value, top {n} each. Click an address for that account's perpetuals positions.",
+  "同一个地址在预测盘钱包表里也有时给一个链接；地址一样不等于是同一个人。这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出。":
+    "When the same address is also in the prediction-market wallet table it gets a link; the same address is not proof of the same person. This page sends no alerts and is not in the track record, and its figures stay out of the data API and CSV export.",
+  "Polymarket 永续的官方排行榜：日、周、月、全部，按盈亏、回报率、成交额或账户价值排，各取前 {n} 名；另有单笔盈利榜（一次平仓赚得最多的前 100 笔）。点地址看这个账户的永续持仓。":
+    "The official Polymarket perpetuals leaderboard: day, week, month or all time, ranked by P&L, return, volume or account value, top {n} each, plus a biggest-wins board (the 100 single closes that made the most). Click an address for that account's perpetuals positions.",
   "这次没读到上游的排行榜，表里是 {ago} 读到的。":
     "This read of the upstream leaderboard failed; the table is from {ago}.",
   "没读到上游的排行榜，稍后再试。":
@@ -346,8 +346,17 @@ export const DICT_PERPS: Record<string, string> = {
   "永续钱包 {addr}": "Perps wallet {addr}",
   "当前仓位和权益是打开这一页时向 Polymarket 永续读的公开持仓，本站缓存 5 分钟；全站每分钟最多读 30 次，用完了要等下一分钟。":
     "Current positions and equity are the public portfolio read from Polymarket perpetuals when this page opens, cached for 5 minutes; the whole site reads at most 30 a minute, and once those are used the next minute has to come.",
-  "上游的公开持仓没有杠杆和清算价，所以这里没有这两列。名义价值是本站用最新的标记价乘数量算的。":
-    "The public portfolio carries no leverage or liquidation price, so neither column is here. Notional is size × the site's latest mark price.",
+  "杠杆是上游给的；上游没有清算价，「估算清算价」是本站按开仓价、杠杆和品种的最高杠杆算的。名义价值是本站用最新的标记价乘数量算的。":
+    "Leverage comes from upstream; upstream gives no liquidation price, so “Est. liquidation price” is the site's estimate from the entry price, the leverage and the instrument's maximum leverage. Notional is size × the site's latest mark price.",
+  "上游给的这个仓位的杠杆。": "Upstream's leverage for this position.",
+  "按开仓价、仓位杠杆和这个品种的最高杠杆估算，不是上游给的数。这是估算。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
+    "Estimated from the entry price, the position's leverage and the instrument's maximum leverage; not a figure from upstream. This is an estimate. For cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
+  "上游说这次没拿到品种信息，下面的持仓可能不全。":
+    "Upstream says this answer came without instrument metadata, so the positions below may be incomplete.",
+  "上游说这次没读到 {list} 的持仓：下面没列出，不等于没有仓位。":
+    "Upstream says this answer left out positions in {list}: not being listed below does not mean there is no position.",
+  "杠杆是上游给的，估算清算价是本站算的。":
+    "Leverage comes from upstream; the liquidation price is the site's estimate.",
   "开平仓是本站从大户仓位榜相邻两轮里比出来的，只有这个地址进过某个品种的前 1,000 仓才会有；名次来自本站每天存的周盈亏榜前 500 名。这一页不发告警、不进战绩。":
     "Opens and closes are what the site found comparing consecutive rounds of the whale positions board, so they exist only if this address was in an instrument's top 1,000; ranks come from the weekly P&L board's top 500 the site stores daily. This page sends no alerts and is not in the track record.",
   这个地址在预测盘的钱包页: "This address's prediction-market wallet page",
@@ -376,8 +385,7 @@ export const DICT_PERPS: Record<string, string> = {
   "持仓读于 {ago}（本站缓存 5 分钟）。":
     "Positions read {ago} (cached 5 minutes).",
   "持仓刚刚读的。": "Positions read just now.",
-  "上游的公开持仓没有杠杆和清算价。":
-    "The public portfolio carries no leverage or liquidation price.",
+
   "本站记下的开平仓（近 90 天）":
     "Opens and closes the site recorded (90 days)",
   "数量是净合约数，多头记正、空头记负；价格是认出事件那一轮的标记价。最多列最近 100 条。":
@@ -392,4 +400,164 @@ export const DICT_PERPS: Record<string, string> = {
   同一标的的永续: "Perpetuals on the same asset",
   "资金费率 {v}（年化 {a}）": "funding {v} ({a} annualized)",
   相关的预测盘事件: "Related prediction-market events",
+
+  // -------- Z2（2026-12-18）：即将开盘、单笔盈利榜、资金费率补历史。
+  即将开盘: "Opening soon",
+  "上游已经上架、还没开盘的品种：开盘前不能下单，没有成交和未平仓，标记价只是参考。不计入上面的品种数、未平仓合计和下面的品类计数，过了开盘时间回到总表。":
+    "Instruments upstream has listed but not opened yet: no orders before the open, so there are no trades or open interest, and the mark price is only a reference. They are not counted in the instrument count, the open-interest total or the category counts, and they move into the table once the opening time passes.",
+  "{time} 开盘": "opens {time}",
+  "到点了，下一次刷新进总表": "Open now; moves into the table on the next refresh",
+  "还有 {d} 天 {hms}": "in {d}d {hms}",
+  "还有 {hms}": "in {hms}",
+  "还没开盘：{time} 开盘。": "Not open yet: opens {time}.",
+  "开盘前不能下单，没有成交和未平仓，标记价只是参考。":
+    "No orders before the open, so there are no trades or open interest yet; the mark price is only a reference.",
+  "本站从 {time} 开始记这个品种；更早的资金费率是上游的结算记录（往回最多 30 天）。":
+    "This site has recorded this instrument since {time}; earlier funding rates are upstream's settlement records (up to 30 days back).",
+  "本站还没记满一个整点小时；资金费率是上游的结算记录（往回最多 30 天）。":
+    "This site has not recorded a full clock hour yet; the funding rates are upstream's settlement records (up to 30 days back).",
+  "本站记录始于 {time}；更早的格子用上游的资金费率结算记录补（往回最多 30 天），两边都没有的是斜线格。右边一列是这段时间绝对值最大的一小时。":
+    "This site's record starts at {time}; earlier cells are filled from upstream's funding settlement records (up to 30 days back), and cells with neither are hatched. The right-hand column is the most extreme hour in the window.",
+  "本站还没有整点小时的读数；格子是上游的资金费率结算记录（往回最多 30 天）。":
+    "This site has no clock-hour readings yet; the cells are upstream's funding settlement records (up to 30 days back).",
+  "近 7 天，每小时一段。本站从 {time} 开始记这个品种，更早的资金费率是上游的结算记录。":
+    "Last 7 days, one segment per hour. This site started recording this instrument at {time}; earlier funding rates are upstream's settlement records.",
+  "近 7 天，每小时一段。资金费率是上游的结算记录，本站还没记满一个整点小时。":
+    "Last 7 days, one segment per hour. The funding rates are upstream's settlement records; this site has not recorded a full clock hour yet.",
+  单笔盈利: "Biggest wins",
+  平仓时间: "Closed at",
+  永续单笔盈利榜: "Perps biggest wins",
+  "这一次平仓实现的盈利，上游给的数。":
+    "Profit realized by this one close, as upstream reports it.",
+  "平仓成交那一刻的杠杆，上游 2026-11-19 起才有，之前的单子是「—」。":
+    "Leverage when the closing fills executed; upstream has reported it only since 2026-11-19, so older trades show “—”.",
+  "上游给的这一笔平仓的时间，按你的本地时间写。":
+    "When upstream says this close happened, in your local time.",
+  "「单笔盈利」是上游的单笔平仓盈利榜：每一行是一次平仓赚的钱，同一个地址可以占好几行；每个窗口最多前 100 笔，本站缓存 5 分钟。":
+    "“Biggest wins” is upstream's board of single closes: each row is the profit from one close, and one address can hold several rows; at most the top 100 per window, cached here for 5 minutes.",
+  "还没有读到这个窗口的单笔盈利榜。":
+    "This window's biggest-wins board has not been read yet.",
+  "上游这个窗口的单笔盈利榜是空的。":
+    "Upstream's biggest-wins board for this window is empty.",
+  "{window}榜，单笔盈利前 {n} 笔，读于 {ago}。":
+    "{window} board, top {n} single wins, read {ago}.",
+
+  // ---- 永续爆仓（app/perps/liquidations/page.tsx，Z6）
+  永续爆仓: "Perps liquidations",
+  上游标出的永续爆仓: "Perps liquidations flagged upstream",
+  "下限 · 研究读数": "Lower bound · research readings",
+  "上游只给保险基金接管（backstop）的成交打爆仓标记；盘口上的普通强平和自动减仓没有标记，不在这里。所以这里每个爆仓数都是下限。":
+    "Upstream flags only fills taken over by the insurance fund (backstop) as liquidations; ordinary liquidations on the book and auto-deleveraging carry no flag and are not here. So every liquidation figure on this page is a lower bound.",
+  "被强平的是哪边按成交价对标记价判断：低于标记价是多头，高于是空头。11-13 起爆仓按每块不超过 $10 万分批平，一次大爆仓会是一串小成交。":
+    "The liquidated side is read from the fill price against the mark: below the mark is a long, above is a short. Since 11-13 liquidations are closed in slices of at most $100K, so one large liquidation shows up as a string of smaller fills.",
+  "成交每 2 分钟读一轮：24 小时成交额前 8 的品种每轮读，其余每 10 分钟。读得慢只会晚，不会少。":
+    "Trades are read every 2 minutes: the 8 instruments with the most 24-hour volume every round, the others every 10 minutes. Slow reading only makes figures late, never short.",
+  "只陈述上游标出的成交，不推断谁被强平。不进战绩和 CSV 导出；爆仓明细和每小时汇总在数据接口里有（接入文档 §28）。":
+    "It states the fills upstream flags and does not guess who was liquidated. Not in the record or CSV exports; the liquidation fills and hourly totals are in the data API (API reference §28).",
+  "Polymarket 永续成交流水里上游标了爆仓的成交：全站多空爆仓、各品种近 24 小时的排行、最新爆仓，和 ≥ $50,000 的大额成交。":
+    "Fills Polymarket flags as liquidations on its perpetuals trade tape: longs and shorts liquidated site-wide, each instrument over the last 24 hours, the latest liquidations, and fills of $50,000 and up.",
+  "还没有记录：成交与爆仓每 2 分钟读一轮，引擎开着的话几分钟后出第一批。":
+    "No records yet: trades and liquidations are read every 2 minutes, so with the engine running the first ones appear within minutes.",
+  "多头爆仓 · 24 小时": "Longs liquidated · 24h",
+  "近 7 天 {usd}": "7 days {usd}",
+  "空头爆仓 · 24 小时": "Shorts liquidated · 24h",
+  "爆仓笔数 · 24 小时": "Liquidations · 24h",
+  "最大一笔 {usd}": "largest {usd}",
+  成交读到: "Trades read",
+  "本站从 {time} 开始读，不满 24 小时":
+    "read since {time}, less than 24 hours",
+  "每 2 分钟一轮": "every 2 minutes",
+  全站多空爆仓: "Longs and shorts liquidated, site-wide",
+  每根柱: "Each bar",
+  "绿色朝上是多头被强平的名义额，红色朝下是空头；按成交时刻归到你所在时区的小时和日子，近 7 天。浅色的一段没走完或者有没读到的小时：数是下限。":
+    "Green up is the notional of longs liquidated, red down is shorts; fills go to the hour and day of your own time zone by trade time, over 7 days. A lighter bar is still running or has hours this site did not read: a lower bound.",
+  "本站从 {time} 开始读成交。": "This site started reading trades at {time}.",
+  "近 7 天本站读到的成交里没有上游标出的爆仓。":
+    "No liquidations flagged upstream among the trades this site read over 7 days.",
+  "全站多空爆仓，{n} 段，近 24 小时多头 {l}、空头 {s}。用左右方向键逐段查看。":
+    "Longs and shorts liquidated site-wide, {n} bars; last 24 hours longs {l}, shorts {s}. Use the arrow keys to step through.",
+  "这一段没走完或有没读到的小时：数是下限":
+    "Still running or has unread hours: a lower bound",
+  "各品种近 24 小时": "By instrument, last 24 hours",
+  "近 24 小时有上游标出爆仓的品种，按多空合计从大到小。点品种名看它的估算清算地图和实际爆仓。":
+    "Instruments with liquidations flagged upstream in the last 24 hours, largest long plus short total first. Open an instrument for its estimated liquidation map and actual liquidations.",
+  "这几个品种超过 {min} 分钟没读到成交，数可能偏少：{list}":
+    "These instruments have not been read for over {min} minutes, so their figures may be short: {list}",
+  "近 24 小时没有上游标出的爆仓。":
+    "No liquidations flagged upstream in the last 24 hours.",
+  多头爆仓: "Longs liquidated",
+  空头爆仓: "Shorts liquidated",
+  采集慢了: "Reading late",
+  最新爆仓: "Latest liquidations",
+  "全站最新 {n} 笔上游标出的爆仓。名义额是成交价 × 数量；标记价是上游在这一笔上给的。":
+    "The latest {n} liquidations flagged upstream across all instruments. Notional is fill price × quantity; the mark is the one upstream gives on that fill.",
+  "本站读到的成交里还没有上游标出的爆仓。":
+    "No liquidations flagged upstream among the trades this site has read yet.",
+  被强平: "Liquidated",
+  名义额: "Notional",
+  "名义额 ≥ $50,000 的成交，含爆仓行；方向是主动方（主动买入 = 吃卖单）。这一张表跟着这里的品种、方向、金额和时间窗筛选。":
+    "Fills of $50,000 notional and up, liquidations included; the side is the taker's (taker buy = lifting the offer). Only this table follows the instrument, side, size and window picked here.",
+  主动买入: "Taker buy",
+  主动卖出: "Taker sell",
+  "{n} 笔，合计 {usd}": "{n} fills, {usd} in all",
+  "这段时间没有符合筛选的大额成交。":
+    "No large fills match these filters in this window.",
+  爆仓: "Liquidation",
+  "「—」是没有读数，不是 0。估算清算价在各品种页的「清算地图（估算）」。":
+    "“—” means no reading, not 0. Estimated liquidation prices are on each instrument's page under “Liquidation map (estimated)”.",
+
+  // ---- 品种页「实际爆仓（近 24 小时）」（app/perps/ActualLiq.tsx，Z6）
+  "实际爆仓（近 24 小时）": "Actual liquidations (last 24 hours)",
+  "这是成交流水里上游标了爆仓的成交（只有保险基金接管的那部分，是下限），不是估算；上面的清算地图是按大户仓位估算的。":
+    "These are fills upstream flags as liquidations on the trade tape (only the insurance-fund backstop part, a lower bound), not an estimate; the liquidation map above is estimated from the largest positions.",
+  "本站从 {time} 开始读到这个品种的成交，不满 24 小时。":
+    "This site has read this instrument's trades since {time}, less than 24 hours.",
+  "成交读于 {ago}。": "Trades read {ago}.",
+  全站爆仓和大额成交: "All liquidations and large fills",
+
+  // ---- 爆仓页的提醒那一句（Z7）
+  "爆仓提醒开着：在个人页设提醒": "Liquidation alerts are on: set one on your account page",
+  "爆仓提醒还没开放。": "Liquidation alerts are not open yet.",
+  "还没有记录：本站还没读到这个品种的成交（每 2 到 10 分钟读一轮）。":
+    "No records yet: this site has not read this instrument's trades yet (read every 2 to 10 minutes).",
+  "{name} 近 24 小时每小时的实际爆仓：多头 {l}、空头 {s}。用左右方向键逐小时查看。":
+    "{name} actual liquidations per hour over the last 24 hours: longs {l}, shorts {s}. Use the arrow keys to step through the hours.",
+
+  // ---- 品种页「盘口深度（近 7 天）」（app/perps/PerpsDepth.tsx，Z8）
+  "盘口深度（近 7 天）": "Order-book depth (last 7 days)",
+  离中间价多远以内: "Distance from the mid price",
+  "±{band} bp 以内的挂单：买盘往上 · 卖盘往下":
+    "Orders within ±{band} bp: bids up · asks down",
+  "买一卖一价差（bp）": "Best bid–ask spread (bp)",
+  "正在读上游的盘口深度…": "Reading order-book depth upstream…",
+  "还没开盘，没有盘口深度。": "Not open yet, so there is no order-book depth.",
+  "全站这一分钟读上游盘口深度的次数用完了，稍后再试（约 {n} 秒后）。":
+    "This site has used up this minute's upstream depth reads. Try again later (in about {n} seconds).",
+  "上游在限流，稍后再试（约 {n} 秒后）。":
+    "Upstream is rate limiting. Try again later (in about {n} seconds).",
+  "上游近 7 天没有这个品种的盘口深度记录。":
+    "Upstream has no order-book depth for this instrument in the last 7 days.",
+  "最近整点（{time}）": "Latest full hour ({time})",
+  "买盘 {bid} · 卖盘 {ask} · 价差 {spread} bp":
+    "bids {bid} · asks {ask} · spread {spread} bp",
+  "两边合计 {total}，较这 {n} 个小时的中位数 {pct}":
+    "both sides {total}, {pct} against the median of these {n} hours",
+  "{name} 近 7 天每小时的盘口深度（离中间价 ±{band} bp 以内的买盘和卖盘）和价差，{n} 个小时里有 {read} 个有读数。用左右方向键逐小时查看。":
+    "{name} hourly order-book depth over the last 7 days (bids and asks within ±{band} bp of the mid) and spread, {read} of {n} hours with readings. Use the arrow keys to step through the hours.",
+  上游这时候还没有这个品种的盘口记录:
+    "Upstream had no order-book records for this instrument yet",
+  这一小时上游还没给读数: "Upstream has no reading for this hour yet",
+  上游这一小时没有两边都有挂单的读数:
+    "Upstream has no reading with orders on both sides this hour",
+  "买盘 {v}": "Bids {v}",
+  "卖盘 {v}": "Asks {v}",
+  "价差 {v} bp": "Spread {v} bp",
+  "中间价 {v}": "Mid {v}",
+  "这一小时拍了 {n} / {full} 次盘口": "{n} of {full} book snapshots this hour",
+  "上游每 30 秒拍一次盘口，这里是每小时的平均：离中间价 ±{band} bp 以内的买盘挂单（往上）和卖盘挂单（往下），美元；下面一格是买一卖一价差。画浅的是正在走的这一小时，灰底是上游没有两边挂单读数的小时。":
+    "Upstream snapshots the book every 30 seconds; these are hourly averages: resting bids (up) and asks (down) within ±{band} bp of the mid, in dollars, with the best bid–ask spread in the lower pane. The light bar is the hour still running; grey hours have no two-sided reading upstream.",
+  "上游从 {time} 起才有这个品种的盘口记录。":
+    "Upstream's order-book records for this instrument start at {time}.",
+  "读于 {ago}；每个品种 30 分钟向上游读一次。":
+    "Read {ago}; each instrument is read from upstream once every 30 minutes.",
 };

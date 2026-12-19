@@ -598,6 +598,10 @@ export const DICT_DOCS: Record<string, string> = {
     "You can edit, pause, resume or delete a rule at any time; notifications you receive are in the “Inbox”, where you can mark them as read.",
   "规则只匹配保存之后的新事件，不会补发以前的。":
     "Rules only match new events after you save them; earlier events are never sent retroactively.",
+  "规则列表下面是「我的提醒战绩（近 30 天）」：按你现在的每条规则把近 30 天收件箱里的通知重新对一遍，每条规则一行，写推了多少条；大额成交、聪明钱共识、同批新钱包这三类还写推后 1 小时、24 小时价格往提醒方向走了多少（美分，中位数）、已结算的胜率，和按规则里的单注跟到结算的盈亏。":
+    "Below the rule list is My alert record (last 30 days): each of your current rules is matched again against the last 30 days of your inbox, one row per rule with how many notifications it sent; for large trades, smart consensus and new wallet cohorts it also shows how far the price moved in the alert's direction 1 hour and 24 hours later (cents, median), the settled win rate, and the P&L of following at the stake set on the rule until settlement.",
+  "提醒战绩从规则最后一次保存起算（改过、暂停、恢复都算保存）。通知不记是哪条规则命中的，所以是按现在的条件重新对，最大追价这一项对不上，会比当时收到的宽一点。每一格少于 10 条写「样本不足」；按合单的一条链只算一次，共识升档重推只算最早那条；跟单盈亏按提醒价算，不算手续费和滑点。":
+    "The alert record counts from a rule's last save (editing, pausing and resuming all count as saving). A notification does not record which rule matched it, so it is matched again on the current conditions; the maximum chase cannot be checked again, so the count can be a little wider than what you received. A cell with fewer than 10 samples says too few; an order chain counts once and a consensus that grows counts its first alert only; the follow P&L uses the alert price and leaves out fees and slippage.",
   "iPhone 和 iPad 要先在 Safari 里把网站「添加到主屏幕」，再从主屏幕打开网站，才能开浏览器推送（iOS 16.4 及以上）。":
     "On an iPhone or iPad, first use Safari's “Add to Home Screen”, then open the site from the home screen; only then can browser push be turned on (iOS 16.4 or later).",
   "规则条数、站内通知的延迟和每小时的推送上限随会员档不同，页面顶部写着你当前的额度。免费账户默认 3 条规则、站内通知延迟 30 分钟、不能用私信推送。":
@@ -1312,18 +1316,22 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- 永续总表(/perps,2026-12-17,Y6)。页面上的字在 perps 分片。
   "Polymarket 永续合约的全部品种：价格、涨跌、未平仓、资金费率和大户多空，点进去看单个品种的曲线和大户仓位。":
     "Every Polymarket perpetual: price, change, open interest, funding and whales long vs short; click through for an instrument's history and largest positions.",
-  "总表：顶上四个数（24 小时成交、未平仓合计、一天手续费、本周盈亏榜账户数），下面一个品种一行。":
-    "The table: four numbers on top (24h volume, total open interest, one day's fees, accounts on the weekly P/L board), then one instrument per row.",
+  "总表：顶上四个数（24 小时成交、未平仓合计、一天手续费、本周盈亏榜账户数），下面一个品种一行；还没开盘的品种单列在表上方「即将开盘」，带倒计时。":
+    "The table: four numbers on top (24h volume, total open interest, one day's fees, accounts on the weekly P/L board), then one instrument per row; instruments not open yet sit above the table under “Opening soon”, with a countdown.",
   "品种页：标记价、未平仓、资金费率三格历史曲线，清算地图（估算清算价的分布和离清算价最近的大仓位），和最近一轮名义价值最大的 20 个大户仓位。":
     "Instrument page: mark price, open interest and funding history in three panes, a liquidation map (where estimated liquidation prices cluster and the largest positions close to theirs), and the 20 largest positions by notional in the latest round.",
+  "品种页的「盘口深度（近 7 天）」：离中间价 ±5 / 20 / 100 bp 以内的买卖挂单额和价差，每小时一段，打开时现读上游（每个品种 30 分钟读一次）。":
+    "An instrument page's “Order-book depth (last 7 days)”: resting bids and asks within ±5 / 20 / 100 bp of the mid and the spread, one bar per hour, read from upstream when the page opens (once every 30 minutes per instrument).",
+  "盘口深度是挂单不是成交，挂单随时可以撤。全站这一分钟读满了会写「稍后再试」，过一会儿点「重试」。":
+    "Order-book depth is resting orders, not trades, and orders can be pulled at any time. When the site's reads for this minute are used up the panel says to try again later; tap “Retry” after a moment.",
   "用表上面的品类页签只看加密、美股、Pre-IPO、商品或指数；点表头换排序。":
     "Use the category tabs above the table to see only crypto, US equities, Pre-IPO, commodities or index; click a header to change the sort.",
   "点品种名进品种页，在曲线上面选近 7 天、近 30 天或全部，鼠标放在图上逐小时看。":
     "Click an instrument for its page, pick 7 days, 30 days or all above the chart, and hover to read each hour.",
   "资金费率正的是多头付给空头；年化是每期费率乘一年的期数，不算复利，带 * 的是按每小时一期算的。":
     "A positive funding rate means longs pay shorts; annualized is the rate per period times periods per year, not compounded, and * means hourly was assumed.",
-  "「—」是没有读数，不是 0：本站开始记录不满 24 小时的品种没有 24 小时涨跌。永续数据只在页面上，不进数据接口和 CSV。":
-    "“—” means no reading, not 0: an instrument recorded for less than 24 hours has no 24h change. Perpetuals data stays on the page, not in the data API or CSV.",
+  "「—」是没有读数，不是 0：本站开始记录不满 24 小时的品种没有 24 小时涨跌。这一页的数只在页面上，不进数据接口和 CSV（永续数据里只有爆仓进了数据接口）。":
+    "“—” means no reading, not 0: an instrument recorded for less than 24 hours has no 24h change. These figures stay on the page, not in the data API or CSV (of the perpetuals data, only liquidations are in the data API).",
   "Polymarket 的永续合约现在什么价？资金费率多少，大户偏多还是偏空？":
     "What are Polymarket's perpetuals trading at? What is funding, and are the whales long or short?",
   // -------- 资金费率看板(/perps/funding,2026-12-17,Y7)。页面上的字在 perps 分片。
@@ -1394,8 +1402,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Who makes the most on Polymarket perpetuals? What perpetual positions does an address hold right now?",
   "Polymarket 永续的官方排行榜，和任意地址的永续钱包页：当前仓位、权益、开平仓和名次变化。":
     "The official Polymarket perpetuals leaderboard, and a perps wallet page for any address: current positions, equity, opens and closes, and rank over time.",
-  "排行榜：日、周、月、全部 × 盈亏、回报率、成交、账户价值，各取前 100 名。":
-    "Leaderboard: day, week, month, all time × P&L, return, volume, account value, top 100 each.",
+  "排行榜：日、周、月、全部 × 盈亏、回报率、成交、账户价值，各取前 100 名；「单笔盈利」页签列一次平仓赚得最多的前 100 笔。":
+    "Leaderboard: day, week, month, all time × P&L, return, volume, account value, top 100 each; the “Biggest wins” tab lists the 100 single closes that made the most.",
   "永续钱包页：权益和当前仓位、本站记下的近 90 天开平仓、周盈亏榜名次和近 60 天走势。":
     "Perps wallet page: equity and current positions, the opens and closes the site recorded over 90 days, and the weekly P&L rank with its 60-day trend.",
   "选窗口和排序，看谁排在前面；周榜按盈亏排时看「7 天前」一列，找名次升得快的。":
@@ -1404,8 +1412,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Click an address for its wallet page: what it holds now and what it recently opened and closed.",
   "钱包页的持仓全站每分钟最多读 30 次，用完了等一分钟再点「再试一次」；本站已有的开平仓和名次不受影响。":
     "Wallet positions are read at most 30 times a minute site-wide; when those are used, wait a minute and press “Try again”. The site's recorded opens, closes and ranks still show.",
-  "上游的公开持仓没有杠杆和清算价；名义价值是本站用最新标记价算的。地址一样不等于是同一个人。":
-    "The public portfolio has no leverage or liquidation price; notional is computed by the site from the latest mark price. The same address is not proof of the same person.",
+  "杠杆是上游给的；估算清算价和名义价值是本站算的（清算价是估算）。地址一样不等于是同一个人。":
+    "Leverage comes from upstream; the estimated liquidation price and the notional are computed by the site (the liquidation price is an estimate). The same address is not proof of the same person.",
   "事件页和品种页互相链接：标的相同的预测盘事件页上显示「同一标的的永续」，永续品种页上显示「相关的预测盘事件」。":
     "Event and instrument pages link to each other: prediction-market event pages on the same asset show \"Perpetuals on the same asset\", and perp instrument pages show \"Related prediction-market events\".",
   "清算地图：这是估算。只包含每个品种的前 1,000 仓。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
@@ -1451,4 +1459,49 @@ export const DICT_DOCS: Record<string, string> = {
     "This is third-party content, not this site's views, shown as plain text with every link removed.",
   "持仓是本站读到时折的美元，作者之后可能已经加仓或卖出。":
     "Positions are dollar values when this site read them; the author may have added or sold since.",
+  // -------- 流动性奖励(/rewards,2026-12-18,Z4)。页面上的字在 rewards 分片。
+  "想挂单赚流动性奖励：哪些市场奖励多、竞争少？":
+    "Want to earn liquidity rewards by resting orders: which markets pay a lot with little competition?",
+  "Polymarket 给在中间价附近挂单的人发的奖励：哪些市场奖励多、竞争少，挂 $1,000 每天大概分到多少。":
+    "The rewards Polymarket pays for resting orders near the midpoint: which markets pay a lot with little competition, and roughly what $1,000 would earn a day.",
+  "顶上四格：有奖励的市场和全站每天合计、筛出来的市场和合计、官方竞争度为 0 的、收益估算显示没有。":
+    "Four tiles at the top: markets with rewards and the site-wide daily total, the filtered markets and their total, those with competitiveness 0, and whether the earnings estimate is shown.",
+  "奖励表：一行一个市场，每日奖励、最大价差、最小份数、官方竞争度、估算日收益和年化（门槛开着才有）、当前价差、现价、24 小时成交、截止。":
+    "Rewards table: one row per market with the daily reward, max spread, min size, competitiveness, estimated daily earnings and APR (only while the check passes), spread, price, 24h volume and end date.",
+  "先在「每日奖励至少」选一档，再按官方竞争度从低到高排，找奖励多、挂单少的市场。":
+    "Pick a level under “Daily reward at least”, then sort by competitiveness from low to high to find markets that pay well with few orders.",
+  "点市场名进市场卡：「流动性奖励」一块写着计分条件和估算，盘口深度在同一张卡的下面。":
+    "Click a market name for its market card: the “Liquidity rewards” block shows the scoring rules and the estimate, and the order book depth is further down the same card.",
+  "估算只按这一刻的盘口，别人进来就会摊薄；挂单会被成交，价格变动的亏损可能比奖励大得多。":
+    "The estimate uses only the current order book and shrinks as others join; resting orders get filled, and price moves can cost far more than the rewards.",
+  "估算只算每日奖励前 200 的市场；盘口算出的竞争度和官方的对不上（排名相关不到 0.6）时，估算两列整列不显示。":
+    "Estimates cover only the 200 largest daily rewards; when competitiveness computed from the books disagrees with Polymarket's (rank correlation below 0.6), both estimate columns are hidden.",
+  // -------- 永续爆仓(/perps/liquidations,2026-12-18,Z6)。页面上的字在 perps 分片。
+  "永续最近爆了多少仓？爆的是多头还是空头，哪些品种爆得多？":
+    "How much has been liquidated on the perpetuals lately? Longs or shorts, and on which instruments?",
+  "Polymarket 永续成交里上游标出的爆仓：全站多空各爆了多少、哪些品种爆得多、最新的几笔，和 ≥ $50,000 的大额成交。":
+    "Liquidations flagged upstream in Polymarket's perpetuals trades: how much was liquidated on each side site-wide, which instruments saw the most, the latest ones, and fills of $50,000 and up.",
+  "近 24 小时多头、空头被强平的名义额、笔数和最大一笔；近 7 天的多空爆仓柱，一根 1、4 或 24 小时。":
+    "The notional of longs and of shorts liquidated in the last 24 hours, the count and the largest one; 7 days of long and short liquidation bars, each 1, 4 or 24 hours.",
+  "各品种近 24 小时的爆仓排行、全站最新 50 笔爆仓，和可以按品种、方向、金额、时间窗筛的大额成交。":
+    "Instruments ranked by liquidations over the last 24 hours, the latest 50 liquidations, and large fills you can filter by instrument, side, size and window.",
+  "各品种页的「实际爆仓（近 24 小时）」：放在估算的清算地图下面，对着看。":
+    "“Actual liquidations (last 24 hours)” on each instrument's page, right under the estimated liquidation map so you can compare them.",
+  "先看顶上两格和柱图：这一天是多头爆得多还是空头爆得多，集中在哪几个小时。":
+    "Start with the first two tiles and the bars: were more longs or more shorts liquidated today, and in which hours?",
+  "再看各品种排行，点品种名进品种页，对照估算的清算地图看价格扫过了哪些位置。":
+    "Then check the ranking and open an instrument to see which levels of its estimated liquidation map the price swept through.",
+  "想看大户主动扫单：在大额成交表选 ≥$250K 或 ≥$1M、主动买入或主动卖出。":
+    "To see large takers sweeping the book, pick ≥$250K or ≥$1M and taker buy or taker sell in the large-fills table.",
+  "上游只标保险基金接管的那部分爆仓，盘口上的普通强平和自动减仓不在里面：数是下限，别拿来当全网爆仓总额。":
+    "Upstream flags only the liquidations the insurance fund takes over; ordinary liquidations on the book and auto-deleveraging are not included. The figures are a lower bound, not the total liquidated.",
+  "一次大爆仓会被分成每块不超过 $10 万的一串成交；表上标「采集慢了」的品种，近期的数可能还没读全。":
+    "One large liquidation is split into a string of fills of at most $100K each; for instruments tagged “Reading late”, recent figures may not be fully read yet.",
+  "想收通知就去个人页打开「永续爆仓提醒」：一串爆仓合计到你设的金额就提醒，提醒里写成交时刻。":
+    "To get notified, switch on the perps liquidation alert on your account page: you are alerted when a run of liquidations adds up to your amount, with the trade times in the alert.",
+  // -------- Z10：数据接口里的奖励和永续爆仓（2026-12-18）。
+  "要用程序取数：数据接口 /api/data/rewards 给此刻的列表，/api/data/rewards/<市场 id>/history 给一个市场每天的奖励；key 可带可不带，见接入文档 §28。估算不在里面。":
+    "To fetch this from a program: the data API's /api/data/rewards gives the current list and /api/data/rewards/<market id>/history one market's daily rewards; a key is optional, see API reference §28. The estimate is not included.",
+  "要用程序取数：数据接口 /api/data/perps/liquidations 给爆仓明细，/api/data/perps/liquidations/history 给每小时或每天的汇总；key 可带可不带，见接入文档 §28。":
+    "To fetch this from a program: the data API's /api/data/perps/liquidations gives the liquidation fills and /api/data/perps/liquidations/history hourly or daily totals; a key is optional, see API reference §28.",
 };

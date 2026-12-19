@@ -35,6 +35,12 @@ import { loadCrosscheckReport } from "./settlementCrosscheck";
 import { falseCheckText, readFalseCheckStatus } from "./perps/falseCheck";
 import { getPerpsWhaleAlerts, readPerpsWhaleStatus } from "./perps/whaleAlerts";
 import {
+  getPerpsLiqAlerts,
+  LIQ_GATE_DAYS,
+  perpsLiqGateText,
+  readPerpsLiqStatus,
+} from "./perps/liqAlerts";
+import {
   getHolderCommentAlerts,
   holderCommentAlertGateText,
   readHolderCommentAlertStatus,
@@ -491,6 +497,38 @@ function readPerpsWhale(ctx: GateCtx): GateResult {
   return { verdict: "thin", state, text, reading };
 }
 
+function readPerpsLiq(ctx: GateCtx): GateResult {
+  const state: GateState = getPerpsLiqAlerts(ctx.db) ? "on" : "off";
+  const s = readPerpsLiqStatus(ctx.db, ctx.nowSec);
+  const reading = {
+    since: s.data.since,
+    days: s.data.days,
+    liqs: s.dryRun.liqs,
+    usd: Math.round(s.dryRun.usd),
+    alerts: s.dryRun.alerts,
+    burstUsd: s.thresholds.burstUsd,
+    windowUsd: s.thresholds.windowUsd,
+    users: s.users,
+  };
+  const text = perpsLiqGateText(s);
+  // 关口：生产上攒满 7 天成交流水、运营者看过试算的条数再开（manual：读数齐了也只写「等人看」）。
+  if (s.data.since == null) return { verdict: "thin", state, text, reading };
+  if (s.data.days < LIQ_GATE_DAYS)
+    return {
+      verdict: "wait",
+      state,
+      text,
+      waitDays: Math.max(
+        1,
+        Math.ceil(
+          (s.data.since + LIQ_GATE_DAYS * 86_400 - ctx.nowSec) / 86_400,
+        ),
+      ),
+      reading,
+    };
+  return { verdict: "ready", state, text, reading };
+}
+
 function readIndexFresh(ctx: GateCtx): GateResult {
   const state: GateState = getIndexFreshPublic(ctx.db) ? "on" : "off";
   const line = readIndexStatus(ctx.db, ctx.nowSec).lines.find(
@@ -886,6 +924,22 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: false,
     read: readPerpsWhale,
+  },
+  {
+    id: "perps_liq_alerts",
+    kind: "switch",
+    label: "永续爆仓提醒",
+    changes:
+      "永续爆仓（上游标出的那部分）一串合计 ≥ $250k 或 5 分钟合计 ≥ $1M 时推给勾了这一类的 Telegram 目标和 Discord 路由，个人页「监控规则」可以开永续爆仓提醒；两个金额在管理页改",
+    basis:
+      "生产上攒满 7 天成交流水，运营者看过管理页的试算（按现在的门槛近 7 天会发几条、最大的几串）再开",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readPerpsLiq,
   },
   {
     id: "ladder_alerts",

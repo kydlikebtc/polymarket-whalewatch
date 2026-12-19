@@ -45,19 +45,25 @@ import {
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import type { PairEvent } from "../../lib/perps/pairs";
+import { ActualLiq } from "./ActualLiq";
 import { LiqCaveats } from "./LiqCaveats";
+import { OpensIn, opensAtText } from "./OpensIn";
 import { PerpEventsStrip } from "./PerpsPairStrip";
+import { PerpsDepth } from "./PerpsDepth";
 import { PerpsAddr } from "./PerpsAddr";
 import {
   fundingAnnualText,
+  fundingHistoryEarlier,
   fundingRateText,
   perpsChartModel,
+  perpsChartSince,
   perpsPriceText,
 } from "./perpsView";
 
 // 永续品种页（Y6，T27）：一个品种的读数、价格 / 未平仓 / 资金费率三格历史曲线（本站的小时表）和
 // 最近一轮大户仓位前 20。第一屏由服务端读好传进来（./[symbol]/page.tsx），换时间范围时拉
-// /api/perps/instrument/<symbol>?range=。清算地图（估算清算价的分布和离清算价最近的大仓位）是 T31 加的。
+// /api/perps/instrument/<symbol>?range=。清算地图（估算清算价的分布和离清算价最近的大仓位）是 T31 加的，
+// 盘口深度（./PerpsDepth.tsx，打开页面时按需读上游）是 Z8 加的。
 
 const DEFAULT_SORT: SortState = { key: "notional", dir: "desc" };
 const LIQ_SEG_CLASSES = [
@@ -126,7 +132,8 @@ export function PerpsInstrumentPage({
 
   const nowSec = view.updatedAt;
   const model = useMemo(
-    () => perpsChartModel(view.points, view.range, nowSec, view.recordedSince),
+    () =>
+      perpsChartModel(view.points, view.range, nowSec, perpsChartSince(view)),
     [view, nowSec],
   );
 
@@ -362,7 +369,7 @@ export function PerpsInstrumentPage({
               </li>
               <li>
                 {t(
-                  "这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。",
+                  "这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出（永续数据里只有爆仓进了数据接口）。",
                 )}
               </li>
             </ul>
@@ -385,6 +392,21 @@ export function PerpsInstrumentPage({
       ) : null}
 
       <PerpEventsStrip events={pairedEvents} />
+
+      {r.opensAt != null ? (
+        <div
+          className="ds-callout perps-upcoming__item"
+          style={{ marginBottom: "var(--s-4)" }}
+        >
+          <span>
+            {t("还没开盘：{time} 开盘。", {
+              time: opensAtText(r.opensAt, lang),
+            })}
+          </span>
+          <OpensIn at={r.opensAt} />
+          <span>{t("开盘前不能下单，没有成交和未平仓，标记价只是参考。")}</span>
+        </div>
+      ) : null}
 
       <section className="kpi kpi--four" style={{ marginBottom: "var(--s-5)" }}>
         <StatCard label={t("标记价")}>
@@ -448,10 +470,22 @@ export function PerpsInstrumentPage({
         }
         note={
           view.recordedSince != null
-            ? t("本站从 {time} 开始记这个品种。", {
-                time: when(view.recordedSince, "hour"),
-              })
-            : undefined
+            ? fundingHistoryEarlier(
+                view.recordedSince,
+                view.fundingHistorySince,
+              )
+              ? t(
+                  "本站从 {time} 开始记这个品种；更早的资金费率是上游的结算记录（往回最多 30 天）。",
+                  { time: when(view.recordedSince, "hour") },
+                )
+              : t("本站从 {time} 开始记这个品种。", {
+                  time: when(view.recordedSince, "hour"),
+                })
+            : view.fundingHistorySince != null
+              ? t(
+                  "本站还没记满一个整点小时；资金费率是上游的结算记录（往回最多 30 天）。",
+                )
+              : undefined
         }
       >
         {model == null ? (
@@ -505,6 +539,8 @@ export function PerpsInstrumentPage({
           />
         )}
       </Panel>
+
+      <PerpsDepth slug={r.slug} display={r.display} />
 
       <Panel
         title={t("清算地图（估算）")}
@@ -630,6 +666,13 @@ export function PerpsInstrumentPage({
           </>
         )}
       </Panel>
+
+      <ActualLiq
+        liq={view.actualLiq}
+        slug={r.slug}
+        display={r.display}
+        nowSec={nowSec}
+      />
 
       {liq ? (
         <>

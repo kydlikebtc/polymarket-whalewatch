@@ -586,12 +586,14 @@ describe("PERMANENT_TABLES", () => {
       "position_exit_rules",
       "perps_funding_rules",
       "perps_whale_rules",
+      "perps_liq_rules",
       "ladder_alert_rules",
       "new_market_alert_rules",
       "holder_comment_events",
       "holder_comment_alert_rules",
       "user_wallet_groups",
       "user_wallet_group_members",
+      "rewards_latest",
     ]);
     const db = openDb(":memory:");
     try {

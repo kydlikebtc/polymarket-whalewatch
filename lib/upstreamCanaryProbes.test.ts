@@ -477,6 +477,41 @@ function kalshiRoute(url: URL): unknown {
   return undefined;
 }
 
+// 流动性奖励列表（Z3）：12-18 实测的行形状，按每日奖励从高到低。
+const rewardRow = (n: number, rate: number) => ({
+  condition_id: `0x${String(n).padStart(64, "0")}`,
+  market_id: String(7_000_000 + n),
+  event_id: String(1_500_000 + n),
+  event_slug: `reward-event-${n}`,
+  market_slug: `reward-market-${n}`,
+  question: `Reward market ${n}?`,
+  image: "",
+  group_item_title: "",
+  rewards_config: [
+    {
+      asset_address: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+      start_date: "2026-12-18",
+      end_date: "2500-12-31",
+      rate_per_day: rate,
+      total_rewards: 0,
+      id: n,
+    },
+  ],
+  rewards_max_spread: 4.5,
+  rewards_min_size: 20,
+  market_competitiveness: 1.5,
+  spread: 0.01,
+  tokens: [
+    { token_id: `${n}01`, outcome: "Yes", price: 0.6 },
+    { token_id: `${n}02`, outcome: "No", price: 0.4 },
+  ],
+  volume_24hr: 1000,
+  created_at: "2026-12-07T23:01:08.207344Z",
+  one_day_price_change: 0.01,
+  end_date: "2026-12-31 12:00:00+00",
+});
+const REWARD_ROWS = [rewardRow(1, 4114.285714), rewardRow(2, 950), rewardRow(3, 12)];
+
 function route(url: URL, init?: RequestInit): unknown {
   const q = url.searchParams;
   const p = url.pathname;
@@ -662,6 +697,9 @@ function route(url: URL, init?: RequestInit): unknown {
       if (p === "/book") {
         return { asset_id: "901", bids: [{ price: "0.5", size: "10" }], asks: [{ price: "0.52", size: "10" }] };
       }
+      if (p === "/rewards/markets/multi") {
+        return { data: REWARD_ROWS, next_cursor: "NTA=", limit: 50, count: REWARD_ROWS.length };
+      }
       break;
     case "polygon-bor-rpc.publicnode.com":
     case "1rpc.io":
@@ -790,7 +828,7 @@ describe("runCanary against a fake upstream", () => {
     expect(notPass).toEqual([]);
     // 只在 PR 上跑的(optIn)不在每天这一轮里。
     const daily = PROBES.filter((p) => p.optIn == null);
-    expect(daily.length).toBe(PROBES.length - 17);
+    expect(daily.length).toBe(PROBES.length - 18);
     expect(run.probes.map((p) => p.id)).toEqual(daily.map((p) => p.id));
     expect(canaryStatus(run.probes)).toBe("pass");
     expect(run.requests).toBeGreaterThan(PROBES.length);
@@ -1460,6 +1498,57 @@ describe("clob-book(纸面跟单读卖盘,合单推送的现价段读两边)", (
     const p = await runBook({ bids: "none", asks: [level("0.52")] });
     expect(p.status).toBe("fail");
     expect(p.findings.filter((f) => f.severity === "fail").map((f) => f.code)).toEqual(["book_sides_shape"]);
+  });
+});
+
+describe("clob-rewards(流动性奖励列表,Z3)", () => {
+  const only = PROBES.filter((p) => p.id === "clob-rewards");
+  const runRewards = (body: unknown) =>
+    runCanary({
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.host === "clob.polymarket.com" && url.pathname === "/rewards/markets/multi") return json(body);
+        return fakeFetch(input, init);
+      }) as typeof fetch,
+      gapMs: 0,
+      probes: only,
+    }).then((run) => run.probes.find((p) => p.id === "clob-rewards")!);
+  const nonInfo = (p: { findings: { severity: string; code: string }[] }) =>
+    p.findings.filter((f) => f.severity !== "info").map((f) => [f.severity, f.code]);
+
+  it("reads the first page sorted by rate (50 rows asked) and notes the top market", async () => {
+    const asked: string[] = [];
+    const run = await runCanary({
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (href.includes("/rewards/")) asked.push(href);
+        return fakeFetch(input, init);
+      }) as typeof fetch,
+      gapMs: 0,
+      probes: only,
+    });
+    const p = run.probes[0];
+    expect(p.status).toBe("pass");
+    expect(asked).toEqual([
+      "https://clob.polymarket.com/rewards/markets/multi?page_size=50&order_by=rate_per_day&position=DESC",
+    ]);
+    expect(p.findings.map((f) => f.message).join("\n")).toContain("最高 $4114/天(最大价差 4.5¢,最小 20 份)");
+  });
+
+  it("warns when the page is not sorted by rate, or a full page has no cursor", async () => {
+    const unsorted = await runRewards({ data: [rewardRow(1, 5), rewardRow(2, 50)], next_cursor: "Mg==" });
+    expect(nonInfo(unsorted)).toEqual([["warn", "rewards_order"]]);
+    const full = Array.from({ length: 50 }, (_, i) => rewardRow(i + 1, 500 - i));
+    const noCursor = await runRewards({ data: full, next_cursor: "LTE=" });
+    expect(nonInfo(noCursor)).toEqual([["warn", "rewards_cursor"]]);
+  });
+
+  it("fails when a field the loop reads is gone, or every row stops parsing", async () => {
+    const { rewards_max_spread: _gone, ...noSpread } = rewardRow(1, 100);
+    const missing = await runRewards({ data: [noSpread], next_cursor: "MQ==" });
+    expect(missing.status).toBe("fail");
+    expect(nonInfo(missing)).toContainEqual(["fail", "missing:rewards_max_spread"]);
+    expect(nonInfo(missing)).toContainEqual(["fail", "parse_drop"]);
   });
 });
 

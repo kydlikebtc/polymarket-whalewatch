@@ -1113,8 +1113,16 @@ export const DICT_GUIDE: Record<string, string> = {
     "Four numbers on top: 24-hour volume across instruments, total open interest, one day's exchange-wide fees from upstream's statistics, and the number of accounts on upstream's weekly P/L board.",
   "总表一个品种一行：标记价、1 小时和 24 小时涨跌、未平仓和 24 小时变化、24 小时成交、资金费率（每期和年化）、持多持空人数、大户多空（最近一轮大户仓位里多头、空头的名义价值合计）、标记价相对指数价的偏离。按品类分页签：加密、美股、Pre-IPO、商品、指数，上游没给品类的归「其他」。":
     "The table has one instrument per row: mark price, 1h and 24h change, open interest and its 24h change, 24h volume, funding rate (per period and annualized), long and short accounts, whales long vs short (total long and short notional in the latest round of largest positions) and the mark-to-index gap. Category tabs: crypto, US equities, Pre-IPO, commodities and index; instruments upstream gives no category go under Other.",
+  "表上方「即将开盘」：上游已经上架、还没开盘的品种，列品种、品类、最高杠杆、开盘时间和倒计时；它们不计入品种数和未平仓合计，过了开盘时间回到总表。":
+    "Above the table, “Opening soon” lists instruments upstream has listed but not opened yet, with category, maximum leverage, opening time and a countdown; they are not counted in the instrument count or the open-interest total, and they move into the table once the opening time passes.",
   "点品种名进品种页：标记价、未平仓、资金费率三格历史曲线（近 7 天、近 30 天、全部），清算地图（估算），和最近一轮名义价值最大的 20 个大户仓位。":
     "Click an instrument for its page: mark price, open interest and funding rate history in three panes (7 days, 30 days, all), a liquidation map (estimate) and the 20 largest positions by notional in the latest round.",
+  "品种页的「盘口深度（近 7 天）」：离中间价 ±5 / 20 / 100 bp 以内的买盘、卖盘挂单额和买一卖一价差，每小时一段。数是上游每 30 秒拍一次盘口、每小时取的平均；打开品种页时现读上游，每个品种 30 分钟读一次。":
+    "An instrument page's “Order-book depth (last 7 days)”: resting bids and asks within ±5 / 20 / 100 bp of the mid and the best bid–ask spread, one bar per hour. Upstream snapshots the book every 30 seconds and these are hourly averages; the page reads upstream when it opens, once every 30 minutes per instrument.",
+  "盘口深度图右上角选 ±5 / ±20 / ±100 bp；鼠标放在柱上看那一小时的买盘、卖盘、价差和中间价。全站每分钟最多向上游读 6 次，读满了写「稍后再试」，过一会儿点「重试」。":
+    "Pick ±5 / ±20 / ±100 bp at the top right of the depth chart; hover a bar for that hour's bids, asks, spread and mid. The site reads upstream at most 6 times a minute; when that is used up the panel says to try again later, so tap “Retry” after a moment.",
+  "盘口深度是挂单，不是成交：挂单随时可以撤，深度大不等于价格不会动。图上方一行是最近一个整点小时的买盘、卖盘和价差，满 24 个小时后再和这些小时两边合计的中位数比；正在走的这一小时画浅（还没拍满 120 次），灰底是上游没有两边挂单读数的小时。":
+    "Order-book depth is resting orders, not trades: orders can be pulled at any time, so deep books do not mean the price will not move. The line above the chart is the latest full hour's bids, asks and spread, compared with the median of both sides over these hours once 24 hours are in; the hour still running is drawn light (fewer than 120 snapshots so far), and grey hours have no two-sided reading upstream.",
   "点表头按那一列排序，默认按未平仓从大到小；品类页签写在地址里（?cat=），复制链接打开是同一张表。":
     "Click a column header to sort by it (open interest, largest first, by default); the category tab goes into the address (?cat=), so a copied link opens the same table.",
   "品种页的曲线上，鼠标放上去（或者点一下图再按左右方向键）逐小时看三个读数。":
@@ -1125,8 +1133,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Changes and the open-interest change compare this site's own minute readings, so an instrument recorded for less than 24 hours shows “—”. 24-hour volume not read for 15 minutes is also “—”, never an old figure.",
   "清算地图：每个大户仓位的估算清算价按标记价上下 15%、每 0.5% 一档堆起来，多头绿、空头红；旁边一张表列离清算价 5% 以内最大的 20 个仓位。估算公式：维持保证金率 = 0.5 ÷ 最高杠杆（按仓位所在分档，读不到按 20 倍）；多头 = 开仓价 × (1 − 1/杠杆 + 维持保证金率)，空头 = 开仓价 × (1 + 1/杠杆 − 维持保证金率)。读不到杠杆的仓位不计入，页上写有几个。这是估算；只包含每个品种的前 1,000 仓；全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
     "Liquidation map: each whale position's estimated liquidation price is stacked into 0.5% bins within 15% either side of the mark price, longs green and shorts red; beside it, a table of the 20 largest positions within 5% of liquidation. The estimate: maintenance margin = 0.5 ÷ maximum leverage (from the risk tier the position falls in, 20× when unknown); long = entry × (1 − 1/leverage + maintenance margin), short = entry × (1 + 1/leverage − maintenance margin). Positions with no leverage reading are left out, and the page says how many. This is an estimate; it covers only the top 1,000 positions of each instrument; for cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
-  "数全部来自 Polymarket 永续合约公开的行情接口。全部是研究读数，不是信号：这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
-    "Everything comes from Polymarket's public perpetuals market data. All of it is research reading, not a signal: this page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
+  "数全部来自 Polymarket 永续合约公开的行情接口。全部是研究读数，不是信号：这一页不发告警、不进战绩，这一页的数也不进数据接口和 CSV 导出（永续数据里只有爆仓进了数据接口）。":
+    "Everything comes from Polymarket's public perpetuals market data. All of it is research reading, not a signal: this page sends no alerts and feeds no record, and its figures are not in the data API or CSV exports (of the perpetuals data, only liquidations are in the data API).",
   // -------- 资金费率看板(/perps/funding,2026-12-17,Y7)。页面上的字在 perps 分片。
   "哪些永续品种的资金费率最极端，以及最近 7 天每小时怎么变的；还可以设费率提醒。":
     "Which perpetuals have the most extreme funding rates and how they moved hour by hour over the last 7 days; you can also set a funding alert.",
@@ -1142,8 +1150,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "To be told when funding gets extreme, switch on the perps funding-rate alert under Monitoring on your account page, with a threshold (±0.05% an hour by default) and instruments; at most one alert per instrument every 6 hours. Paid tier only, and the site switch starts off.",
   "Polymarket 永续每小时结算一期，所以「每期」就是每小时。年化 = 每期费率 × 一年的期数，不算复利。":
     "Polymarket perpetuals settle funding every hour, so “per period” means per hour. Annualized = rate per period × periods per year, not compounded.",
-  "热力格和曲线读本站自己记的小时表（每个整点小时记最后一次读到的费率），页上写本站记录始于哪一刻；更早的小时是空格。全部是研究读数，不是信号，不进战绩。":
-    "The grid and the curve read this site's own hourly table (the last rate read in each clock hour), and the page says when that record starts; earlier hours are blank. All of it is research reading, not a signal, and none of it counts toward the record.",
+  "热力格和曲线读本站自己记的小时表（每个整点小时记最后一次读到的费率），页上写本站记录始于哪一刻；本站没读到的小时用上游的资金费率结算记录补（采集第一次见到一个品种时往回补 30 天），两边都没有的小时是空格。全部是研究读数，不是信号，不进战绩。":
+    "The grid and the curve read this site's own hourly table (the last rate read in each clock hour), and the page says when that record starts; hours the site did not read are filled from upstream's funding settlement records (the collector backfills 30 days the first time it sees an instrument), and hours with neither are blank. All of it is research reading, not a signal, and none of it counts toward the record.",
   // -------- 永续大户仓位(/perps/whales,2026-12-17,Y8)。页面上的字在 perps 分片。
   "全站永续合约最大的仓位和最近 24 小时的开仓、加仓、减仓、平仓、反手。":
     "The largest perpetual positions across Polymarket and the last 24 hours of opens, adds, trims, closes and flips.",
@@ -1202,8 +1210,8 @@ export const DICT_GUIDE: Record<string, string> = {
   // -------- 永续排行榜和永续钱包页(/perps/leaderboard、/perps/wallet/<地址>,2026-12-18,Y10 T32)。页面上的字在 perps 分片。
   "Polymarket 永续的官方排行榜，点进任意一个地址看它的永续持仓、开平仓和名次变化。":
     "The official Polymarket perpetuals leaderboard; open any address to see its perpetuals positions, opens and closes, and rank over time.",
-  "排行榜：日、周、月、全部四个窗口，按盈亏、回报率、成交或账户价值排，各取前 100 名，列名次、地址、盈亏、回报率、成交和账户价值。周榜按盈亏排时多一列「7 天前」的名次。":
-    "The leaderboard: day, week, month and all-time windows, ranked by P&L, return, volume or account value, top 100 each, with rank, address, P&L, return, volume and account value. The weekly board ranked by P&L adds a “7 days ago” rank.",
+  "排行榜：日、周、月、全部四个窗口，按盈亏、回报率、成交或账户价值排，各取前 100 名，列名次、地址、盈亏、回报率、成交和账户价值。周榜按盈亏排时多一列「7 天前」的名次。第五个页签「单笔盈利」是上游的单笔平仓盈利榜：一行一次平仓（地址、品种、方向、盈利、平仓那一刻的杠杆和时间），同一个地址可以占好几行，最多前 100 笔。":
+    "The leaderboard: day, week, month and all-time windows, ranked by P&L, return, volume or account value, top 100 each, with rank, address, P&L, return, volume and account value. The weekly board ranked by P&L adds a “7 days ago” rank. A fifth tab, “Biggest wins”, is upstream's board of single closes: one close per row (address, instrument, side, profit, leverage at the close and its time); one address can hold several rows, at most the top 100.",
   "永续钱包页（点地址进去，/perps/wallet/<地址>）：权益和当前仓位（品种、方向、数量、开仓价、本站算的名义价值、浮盈、权益回报）、本站记下的这个地址近 90 天的开平仓、在周盈亏榜上的名次和近 60 天的走势。":
     "The perps wallet page (click an address, /perps/wallet/<address>): equity and current positions (instrument, side, size, entry, notional computed by the site, unrealized P&L, return on equity), the opens and closes the site recorded for the address over 90 days, and its weekly P&L rank with a 60-day trend.",
   "用表上面的两排按钮换窗口和排序，写在地址栏里（?window=、?sort=），复制链接打开是同一张表。":
@@ -1212,8 +1220,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Any address has a wallet page: append the 42-character 0x address to /perps/wallet/. When the same address is in the prediction-market wallet table, the two wallet pages link to each other.",
   "排行榜是上游的数，本站每个窗口和排序缓存 10 分钟，没重算；读不到时给上一次读到的并标明。「7 天前」来自本站每天存的周盈亏榜前 500 名。":
     "The leaderboard is upstream's figures, cached 10 minutes per window and sort and not recomputed; when a read fails the last copy is shown and marked. “7 days ago” comes from the weekly P&L board's top 500 the site stores daily.",
-  "钱包页的持仓是打开时按需读的，缓存 5 分钟；全站每分钟最多读 30 次，用完了页面会说「稍后再试」，本站已有的开平仓和名次照样显示。上游的公开持仓没有杠杆和清算价，所以没有这两列。":
-    "Wallet positions are read on demand when the page opens and cached 5 minutes; the whole site reads at most 30 a minute, and when those are used the page says to try again later while still showing the site's recorded opens, closes and ranks. The public portfolio has no leverage or liquidation price, so neither column is shown.",
+  "钱包页的持仓是打开时按需读的，缓存 5 分钟；全站每分钟最多读 30 次，用完了页面会说「稍后再试」，本站已有的开平仓和名次照样显示。杠杆是上游给的；上游没有清算价，「估算清算价」是本站按开仓价、杠杆和品种的最高杠杆估算的，带清算说明。上游说某些品种这次没读到时，页面会写出来，不当作没有仓位。":
+    "Wallet positions are read on demand when the page opens and cached 5 minutes; the whole site reads at most 30 a minute, and when those are used the page says to try again later while still showing the site's recorded opens, closes and ranks. Leverage comes from upstream; upstream gives no liquidation price, so “Est. liquidation price” is the site's estimate from the entry price, the leverage and the instrument's maximum leverage, shown with the liquidation caveats. When upstream says some instruments were not read this time, the page says so instead of treating them as no position.",
   "地址一样不等于是同一个人。全部是研究读数，不是信号：不发告警、不进战绩，不进数据接口和 CSV。":
     "The same address is not proof of the same person. All research readings, not signals: no alerts, not in the track record, not in the data API or CSV.",
   "预测盘和永续互相挂链接：BTC、ETH、SOL、原油、黄金、标普和 Pre-IPO 公司的预测盘事件页上有一条「同一标的的永续」（价格和资金费率），永续品种页上有一条「相关的预测盘事件」。按标题关键词配对，管理员可以手工加、删；没有配对时不显示。":
@@ -1261,4 +1269,54 @@ export const DICT_GUIDE: Record<string, string> = {
     "Only comments whose author is in the smart-money pool or holds at least $1,000 in one of the event's markets are kept; too-short ones (under 12 characters), ones with links, repeats and ones reported 3 or more times are dropped; text is kept up to 500 characters.",
   "持仓是本站读到时按行情快照价格折的美元，不是现在的；作者的交易钱包取 Polymarket 资料里的代理钱包。只陈述读数，不推断意图，不进战绩。":
     "Positions are valued in dollars at the market snapshot's price when this site read them, not now; the author's trading wallet is the proxy wallet on their Polymarket profile. Readings only, no guess at intent, not in the record.",
+  // -------- 流动性奖励(/rewards,2026-12-18,Z4)。页面上的字在 rewards 分片。
+  "哪些市场的流动性奖励多、竞争少，在中间价附近挂 $1,000 每天大概能分到多少。":
+    "Which markets pay large liquidity rewards with little competition, and roughly what $1,000 resting near the midpoint would earn a day.",
+  "顶上四格：有奖励（每天 ≥ $1）的市场数和全站每天合计；筛出来的市场数和合计；其中官方竞争度为 0 的；收益估算显示没有、排名相关多少。":
+    "Four tiles at the top: markets with rewards ($1 a day or more) and the site-wide daily total; the filtered markets and their total; those among them with competitiveness 0; and whether the earnings estimate is shown, with its rank correlation.",
+  "奖励表：一行一个市场，默认按每日奖励从高到低：市场名（品类；开了持仓奖励的标「持仓奖励」）、每日奖励（带长短条）、最大价差、最小份数、官方竞争度、估算日收益和估算年化（门槛开着才有这两列）、当前价差、现价、24 小时成交、截止。":
+    "Rewards table: one row per market, largest daily reward first: the market (category; markets that also pay holding rewards are tagged “Holding rewards”), daily reward (with a bar), max spread, min size, competitiveness, estimated daily earnings and estimated APR (these two only while the check passes), spread, price, 24h volume and end date.",
+  "「每日奖励至少」选一档（全部、$10、$50、$100 以上），点表头换排序；品类和「只看自选」在顶上的筛选条里。筛选和排序写在地址里，页面每 5 分钟自己刷新。":
+    "Pick a level under “Daily reward at least” (All, $10+, $50+, $100+) and click a column header to sort; category and “Watchlist only” are in the filter bar at the top. Filters and sorting go into the address, and the page refreshes itself every 5 minutes.",
+  "点市场名打开市场卡，卡上「流动性奖励」一块写着这个市场的计分条件、官方竞争度和估算。":
+    "Click a market name to open its market card; the “Liquidity rewards” block there shows the market's scoring rules, competitiveness and estimate.",
+  "数来自 Polymarket CLOB 公开的奖励列表，本站每 30 分钟读一轮，只存每天 ≥ $1 的市场；每天的奖励按每分钟抽样的挂单得分分给所有挂单的人。":
+    "The figures come from the public rewards list of Polymarket's CLOB, read every 30 minutes, keeping markets that pay $1 a day or more; each day's reward is split among everyone with resting orders by their score, sampled every minute.",
+  "一张挂单的分 = ((最大价差 − 离中间价的距离) / 最大价差)² × 份数，不到最小份数、离得比最大价差远的不算；中间价在 10¢–90¢ 之间只挂一边按三分之一算，之外两边都要挂。":
+    "An order scores ((max spread − distance from the midpoint) / max spread)² × size; orders below the min size or farther out than the max spread do not count; with the midpoint between 10¢ and 90¢ a one-sided order counts a third, outside that range both sides are required.",
+  "估算：每日奖励前 200 的市场每 30 分钟读一次盘口，按上面的公式算整本盘口的分，再算在中间价上下 1¢ 各挂 $500（Yes 的买单和 No 的买单）能分到的份额。前 100 个市场上，盘口算出的分和官方竞争度的排名相关不到 0.6 时，估算两列整列不显示，页脚写原因。":
+    "Estimate: the order books of the 200 largest daily rewards are read every 30 minutes and scored with the formula above, then the share earned by $500 on each side 1¢ from the midpoint (a Yes bid and a No bid) is worked out. When the book scores and Polymarket's competitiveness have a rank correlation below 0.6 over the top 100 markets, both estimate columns are hidden and the footer says why.",
+  "官方竞争度的口径 Polymarket 没公开，只看大小。全部是研究读数，不是做市建议：不进告警和战绩。":
+    "Polymarket has not published how competitiveness is computed, so read it only as higher or lower. All research readings, not market-making advice: nothing here feeds alerts or the record.",
+  // -------- 永续爆仓(/perps/liquidations,2026-12-18,Z6)。页面上的字在 perps 分片。
+  "Polymarket 永续成交流水里上游标出的爆仓：全站多空各爆了多少、哪些品种爆得多、最新的几笔，和 ≥ $50,000 的大额成交。":
+    "Liquidations flagged upstream on Polymarket's perpetuals trade tape: how much was liquidated on each side site-wide, which instruments saw the most, the latest ones, and fills of $50,000 and up.",
+  "顶上四个数：近 24 小时多头、空头被强平的名义额（下面一行是近 7 天）、爆仓笔数和最大一笔、成交最近一次读到是多久以前。":
+    "Four numbers at the top: the notional of longs and of shorts liquidated in the last 24 hours (the line below gives 7 days), the number of liquidations and the largest one, and how long ago trades were last read.",
+  "全站多空爆仓：近 7 天，绿色朝上是多头被强平，红色朝下是空头，一根柱 1、4 或 24 小时（按你所在的时区）。":
+    "Longs and shorts liquidated, site-wide: the last 7 days, longs in green pointing up and shorts in red pointing down, one bar per 1, 4 or 24 hours (in your own time zone).",
+  "各品种近 24 小时：有爆仓的品种按多空合计排，列多头、空头、笔数、最大一笔和最近一笔；超过 15 分钟没读到成交的品种标「采集慢了」。":
+    "By instrument, last 24 hours: instruments with liquidations, largest long plus short total first, with longs, shorts, count, the largest and the most recent; instruments whose trades have not been read for over 15 minutes are tagged “Reading late”.",
+  "最新爆仓：全站最新 50 笔，时间、品种、被强平的一边、名义额、成交价和上游给的标记价。":
+    "Latest liquidations: the latest 50 across all instruments, with time, instrument, the side liquidated, notional, fill price and the mark upstream gives.",
+  "大额成交：名义额 ≥ $50,000 的成交（含爆仓行），方向是主动方。":
+    "Large fills: fills of $50,000 notional and up (liquidations included); the side is the taker's.",
+  "各品种页「清算地图（估算）」下面是「实际爆仓（近 24 小时）」：这个品种每小时的多空爆仓和最新 10 笔。":
+    "On each instrument's page, “Actual liquidations (last 24 hours)” sits under “Liquidation map (estimated)”: that instrument's longs and shorts liquidated per hour and its latest 10.",
+  "在图上换一根柱的宽度（1 / 4 / 24 小时），把鼠标放在柱上或用左右方向键看每一段的多空和笔数。":
+    "Switch the bar width on the chart (1 / 4 / 24 hours), and hover a bar or use the arrow keys to see each bar's longs, shorts and count.",
+  "大额成交表可以选品种、方向（主动买入 / 主动卖出）、最低名义额（$50K、$100K、$250K、$1M）和时间窗（24 小时 / 7 天），每页 100 笔；筛选写在地址栏里，复制链接打开是同一页。上面的数、图和两张爆仓表不跟这些筛选。":
+    "The large-fills table can be filtered by instrument, side (taker buy / taker sell), minimum notional ($50K, $100K, $250K, $1M) and window (24 hours / 7 days), 100 fills a page; the filters go into the address, so a copied link opens the same page. The numbers, the chart and the two liquidation tables above do not follow these filters.",
+  "点品种名进品种页，估算的清算地图和实际爆仓放在一起看。":
+    "Click an instrument to open its page, where the estimated liquidation map and actual liquidations sit together.",
+  "想在爆仓时收到通知：在个人页「监控规则」里打开「永续爆仓提醒」，设一串合计至少多少（默认 $250,000）、品种和被强平的一方；同一品种同一方向相隔 60 秒以内的爆仓连成一串，15 分钟最多一条。付费档可用，站点开关默认关。":
+    "To be told about liquidations, switch on the perps liquidation alert under Monitoring on your account page, with a minimum per run ($250,000 by default), instruments and the side liquidated; liquidations on one instrument and side less than 60 seconds apart form one run, with at most one alert every 15 minutes. Paid tier only, and the site switch starts off.",
+  "上游只给保险基金接管（backstop）的成交打爆仓标记，盘口上的普通强平和自动减仓没有标记，所以每个爆仓数都是下限。被强平的是哪边按成交价对标记价判断：低于标记价是多头，高于是空头。":
+    "Upstream flags only fills taken over by the insurance fund (backstop) as liquidations; ordinary liquidations on the book and auto-deleveraging carry no flag, so every liquidation figure is a lower bound. The liquidated side is read from the fill price against the mark: below the mark is a long, above is a short.",
+  "11-13 起爆仓按每块不超过 $10 万分批平，一次大爆仓是一串小成交，笔数会显得多。":
+    "Since 11-13 liquidations are closed in slices of at most $100K, so one large liquidation is a string of smaller fills and the count looks high.",
+  "成交每 2 分钟读一轮：24 小时成交额前 8 的品种每轮读，其余每 10 分钟；读得慢只会晚，不会少。没走完的、有没读到的小时的那一段画浅，「—」是没有读数，不是 0。":
+    "Trades are read every 2 minutes: the 8 instruments with the most 24-hour volume every round, the others every 10 minutes; slow reading only makes figures late, never short. Bars still running or with unread hours are drawn lighter, and “—” means no reading, not 0.",
+  "只陈述上游标出的成交，不推断谁被强平。全部是研究读数：不进战绩和 CSV；爆仓明细和每小时汇总在数据接口里有（接入文档 §28）。":
+    "It states the fills upstream flags and does not guess who was liquidated. All research readings: not in the record or CSV; the liquidation fills and hourly totals are in the data API (API reference §28).",
 };

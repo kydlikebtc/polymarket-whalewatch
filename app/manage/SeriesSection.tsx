@@ -15,6 +15,9 @@ import {
   gateView,
   kalshiLine,
   perpsLine,
+  perpsTradesLine,
+  rewardsBooksLine,
+  rewardsLine,
   oiLine,
   ratioText,
   sweepLine,
@@ -249,6 +252,17 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           分钟以前的报价不再显示。
         </div>
       )}
+      {status.rewardsStale && status.rewardsRun?.lastOkAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          流动性奖励那条循环超过 100 分钟没有读到奖励列表（平时每 30
+          分钟一轮），上一次是 {utcStamp(status.rewardsRun.lastOkAt)}{" "}
+          UTC。看一下引擎日志里的 [rewards] 行，或者上面「上游调用」里 rewards
+          这个标签是不是一直在出错。页面上的奖励是上一次读到的。
+        </div>
+      )}
       {status.wipeoutEmpty && (
         <div
           className="ds-callout ds-callout--warn"
@@ -379,6 +393,12 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {kalshiLine(status.kalshiRun, status.nowSec)}
       </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {rewardsLine(status.rewardsRun, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {rewardsBooksLine(status.rewardsBooks, status.nowSec)}
+      </p>
       <p
         className="ds-hint"
         style={{
@@ -391,6 +411,19 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           status.perpsStale,
           status.nowSec,
           status.perpsUncategorized,
+        )}
+      </p>
+      <p
+        className="ds-hint"
+        style={{
+          margin: "0 0 var(--s-2)",
+          ...(status.perpsTradesStale ? { color: "var(--ww-down)" } : {}),
+        }}
+      >
+        {perpsTradesLine(
+          status.perpsTrades,
+          status.perpsTradesStale,
+          status.nowSec,
         )}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>

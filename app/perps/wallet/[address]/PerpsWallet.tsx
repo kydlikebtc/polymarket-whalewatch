@@ -23,6 +23,7 @@ import { agoText, Dash, num } from "../../../markets/marketColumns";
 import { DataTable, type DataColumn } from "../../../table/DataTable";
 import type { SortState } from "../../../table/tableModel";
 import { CaveatChip, LoadError, PageHead, StatCard, Tag } from "../../../ui";
+import { LiqCaveats } from "../../LiqCaveats";
 import { perpsPriceText } from "../../perpsView";
 import {
   contractsText,
@@ -157,6 +158,25 @@ export function PerpsWalletPage({ address }: { address: string }) {
         render: (p) => num(usdShort(p.notional)),
       },
       {
+        key: "lev",
+        label: t("杠杆"),
+        tip: t("上游给的这个仓位的杠杆。"),
+        align: "right",
+        sortValue: (p) => p.leverage,
+        render: (p) => (p.leverage == null ? <Dash /> : num(`${p.leverage}×`)),
+      },
+      {
+        key: "liq",
+        label: t("估算清算价"),
+        tip: t(
+          "按开仓价、仓位杠杆和这个品种的最高杠杆估算，不是上游给的数。这是估算。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。",
+        ),
+        align: "right",
+        sortValue: (p) => p.liqPrice,
+        render: (p) =>
+          p.liqPrice == null ? <Dash /> : num(perpsPriceText(p.liqPrice)),
+      },
+      {
         key: "pnl",
         label: t("浮盈"),
         tip: t("上游给的未实现盈亏，美元。"),
@@ -257,7 +277,7 @@ export function PerpsWalletPage({ address }: { address: string }) {
               </li>
               <li>
                 {t(
-                  "上游的公开持仓没有杠杆和清算价，所以这里没有这两列。名义价值是本站用最新的标记价乘数量算的。",
+                  "杠杆是上游给的；上游没有清算价，「估算清算价」是本站按开仓价、杠杆和品种的最高杠杆算的。名义价值是本站用最新的标记价乘数量算的。",
                 )}
               </li>
               <li>
@@ -384,6 +404,23 @@ export function PerpsWalletPage({ address }: { address: string }) {
           </section>
 
           <h2 className="perps-h2">{t("当前仓位")}</h2>
+          {view.coverageGap ? (
+            <div
+              className="ds-callout ds-callout--warn"
+              style={{ marginBottom: "var(--s-3)" }}
+            >
+              {view.coverageGap.metadata
+                ? t("上游说这次没拿到品种信息，下面的持仓可能不全。")
+                : t(
+                    "上游说这次没读到 {list} 的持仓：下面没列出，不等于没有仓位。",
+                    {
+                      list: view.coverageGap.instruments.join(
+                        lang === "en" ? ", " : "、",
+                      ),
+                    },
+                  )}
+            </div>
+          ) : null}
           <DataTable<PerpsWalletPosition>
             id="perps-wallet-positions"
             ariaLabel={t("当前仓位")}
@@ -409,7 +446,8 @@ export function PerpsWalletPage({ address }: { address: string }) {
                       })
                     : t("持仓刚刚读的。")}
                   {lang === "en" ? " " : ""}
-                  {t("上游的公开持仓没有杠杆和清算价。")}
+                  {t("杠杆是上游给的，估算清算价是本站算的。")}
+                  <LiqCaveats perAccount />
                 </div>
               ) : undefined
             }

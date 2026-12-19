@@ -48,6 +48,7 @@ export const NAV: NavEntry[] = [
       { href: "/pulse", label: "市场脉搏" },
       { href: "/compare", label: "跨平台价差" },
       { href: "/new", label: "新盘雷达" },
+      { href: "/rewards", label: "流动性奖励" },
     ],
   },
   {
@@ -63,6 +64,7 @@ export const NAV: NavEntry[] = [
       { href: "/perps/whales", label: "永续大户仓位" },
       { href: "/perps/flow", label: "永续大户开平仓流" },
       { href: "/perps/leaderboard", label: "永续排行榜" },
+      { href: "/perps/liquidations", label: "永续爆仓" },
     ],
   },
   {

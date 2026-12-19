@@ -159,4 +159,20 @@ describe("fetchWithRetry", () => {
     expect(init.headers).toEqual({ "User-Agent": "polymarket-monitor" });
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
+
+  it("passes a POST body through and leaves GET requests without one", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok);
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchWithRetry("https://x/books", {
+      method: "POST",
+      body: '[{"token_id":"1"}]',
+    });
+    const post = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(post.method).toBe("POST");
+    expect(post.body).toBe('[{"token_id":"1"}]');
+    await fetchWithRetry("https://x/api");
+    const get = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(get.method).toBeUndefined();
+    expect(get.body).toBeUndefined();
+  });
 });

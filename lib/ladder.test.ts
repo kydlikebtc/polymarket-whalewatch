@@ -415,3 +415,139 @@ describe("倒挂口径", () => {
     expect(up.inversions).toEqual([]);
   });
 });
+
+// Z1：方向型事件（Protocol V2）。字段照官方文档 market-details：事件 moduleType "directional"，市场 instrumentKind
+// threshold / bucket / void 和 instrumentIndex（1 = 最低一档）。门槛线标题形如 "$100,000 or higher"。
+describe("方向型事件", () => {
+  const line = (i: number, x: number, price: number, extra = {}) =>
+    mkt({
+      groupItemTitle: `$${x.toLocaleString("en-US")} or higher`,
+      instrumentKind: "threshold",
+      instrumentIndex: i,
+      outcomePrices: JSON.stringify([String(price), String(1 - price)]),
+      ...extra,
+    });
+  const bucket = (i: number, title: string, price: number) =>
+    mkt({
+      groupItemTitle: title,
+      instrumentKind: "bucket",
+      instrumentIndex: i,
+      outcomePrices: JSON.stringify([String(price), String(1 - price)]),
+    });
+  const event = (markets: unknown[]) => ({
+    slug: "bitcoin-directional-dec-31",
+    title: "Bitcoin price on December 31?",
+    moduleType: "directional",
+    negRisk: false,
+    markets,
+  });
+
+  it("门槛线按 instrumentIndex 排成向上阶梯，区间格用门槛线切出边界，void 不进", () => {
+    // 故意打乱顺序：排序只看 instrumentIndex。
+    const ls = parseLadders(
+      event([
+        line(3, 120_000, 0.2),
+        line(1, 100_000, 0.8),
+        line(2, 110_000, 0.5),
+        bucket(4, "$120,000 or higher", 0.2),
+        bucket(1, "Below $100,000", 0.2),
+        bucket(3, "$110,000–$120,000", 0.3),
+        bucket(2, "$100,000–$110,000", 0.3),
+        mkt({
+          groupItemTitle: "Void",
+          instrumentKind: "void",
+          instrumentIndex: 1,
+          outcomePrices: JSON.stringify(["0", "1"]),
+        }),
+      ]),
+    );
+    expect(ls.map((l) => l.kind)).toEqual(["up", "range"]);
+    const up = ls[0];
+    expect(up.rungs.map((r) => r.lo)).toEqual([100_000, 110_000, 120_000]);
+    expect(up.median).toBe(110_000);
+    const range = ls[1];
+    expect(range.rungs.map((r) => [r.lo, r.hi])).toEqual([
+      [null, 100_000],
+      [100_000, 110_000],
+      [110_000, 120_000],
+      [120_000, null],
+    ]);
+    expect(range.sumDev).toBeCloseTo(0, 6);
+    expect(range.median).not.toBeNull();
+  });
+
+  it("门槛和 instrumentIndex 对不上（不是越来越大）：门槛阶梯不画，区间格改按标题读", () => {
+    const ls = parseLadders(
+      event([
+        line(1, 110_000, 0.8),
+        line(2, 100_000, 0.5),
+        line(3, 120_000, 0.2),
+        bucket(1, "<100,000", 0.2),
+        bucket(2, "100,000-110,000", 0.3),
+        bucket(3, "110,000-120,000", 0.3),
+        bucket(4, ">120,000", 0.2),
+      ]),
+    );
+    expect(ls.map((l) => l.kind)).toEqual(["range"]);
+    expect(ls[0].rungs.map((r) => [r.lo, r.hi])).toEqual([
+      [null, 100_000],
+      [100_000, 110_000],
+      [110_000, 120_000],
+      [120_000, null],
+    ]);
+  });
+
+  it("门槛线解析不出的那格扔掉、计数；倒挂照向上阶梯的口径算", () => {
+    const ls = parseLadders(
+      event([
+        line(1, 100_000, 0.8, { bestBid: "0.79", bestAsk: "0.81" }),
+        line(2, 110_000, 0.5, { bestBid: "0.84", bestAsk: "0.86" }),
+        line(3, 120_000, 0.2, { bestBid: "0.19", bestAsk: "0.21" }),
+        mkt({
+          groupItemTitle: "TBD",
+          instrumentKind: "threshold",
+          instrumentIndex: 4,
+          outcomePrices: JSON.stringify(["0.1", "0.9"]),
+        }),
+      ]),
+    );
+    expect(ls).toHaveLength(1);
+    expect(ls[0].kind).toBe("up");
+    expect(ls[0].dropped).toBe(1);
+    // 买 100,000 的卖一 0.81，卖 110,000 的买一 0.84：免手续费，每股 0.03。
+    expect(ls[0].inversions).toHaveLength(1);
+    expect(ls[0].inversions[0].edge).toBeCloseTo(0.03, 6);
+  });
+
+  it("没有 moduleType 的事件照旧按标题读（字段在也不看）", () => {
+    const ls = parseLadders({
+      slug: "bitcoin-above-on-december-19-2026",
+      title: "Bitcoin above ___ on December 19?",
+      negRisk: false,
+      markets: [
+        mkt({
+          groupItemTitle: "44,000",
+          question:
+            "Will the price of Bitcoin be above $44,000 on December 19?",
+          instrumentKind: "threshold",
+          instrumentIndex: 9,
+          outcomePrices: JSON.stringify(["0.82", "0.18"]),
+        }),
+        mkt({
+          groupItemTitle: "46,000",
+          question:
+            "Will the price of Bitcoin be above $46,000 on December 19?",
+          outcomePrices: JSON.stringify(["0.22", "0.78"]),
+        }),
+        mkt({
+          groupItemTitle: "48,000",
+          question:
+            "Will the price of Bitcoin be above $48,000 on December 19?",
+          outcomePrices: JSON.stringify(["0.02", "0.98"]),
+        }),
+      ],
+    });
+    expect(ls.map((l) => l.kind)).toEqual(["up"]);
+    expect(ls[0].rungs.map((r) => r.lo)).toEqual([44_000, 46_000, 48_000]);
+  });
+});

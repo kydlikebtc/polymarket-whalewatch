@@ -114,6 +114,7 @@ import {
 import { fetchReceiptLogs, orderHashEvidence } from "./orderHash";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution, parseResolutionRows } from "./resolutions";
+import { fetchRewardsPage, parseRewardMarket, REWARDS_MIN_RATE, type RewardMarket } from "./rewards";
 import { fetchGlobalOi } from "./seriesGlobal";
 import {
   fetchClosedHolders,
@@ -157,6 +158,7 @@ import {
   type PerpsFetcher,
 } from "./perps/client";
 import { judgeGateP1, runPerpsRound } from "./perps/collect";
+import { fetchPerpsTradesPage, type PerpsTrade } from "./perps/trades";
 import { parseLadderNumber, parseLadders } from "./ladder";
 import { fetchEventComments, fetchEventIds } from "./holderComments";
 import {
@@ -3279,6 +3281,52 @@ const clobBookProbe: Probe = {
   },
 };
 
+/** 奖励列表（Z3）一页读几行：只看形状和排序，不必读满 500 行。 */
+const REWARDS_PROBE_PAGE = 50;
+
+const configCount = (r: unknown): number => {
+  const cfg = r != null && typeof r === "object" ? (r as { rewards_config?: unknown }).rewards_config : null;
+  return Array.isArray(cfg) ? cfg.length : 0;
+};
+
+const clobRewardsProbe: Probe = {
+  id: "clob-rewards",
+  group: "clob",
+  label: "GET /rewards/markets/multi · 流动性奖励(按每日奖励从高到低翻页)",
+  async run(c) {
+    const page = await fetchRewardsPage(null, { pageSize: REWARDS_PROBE_PAGE });
+    const row = c.firstRow("/rewards/markets/multi");
+    c.requireKeys(
+      row,
+      ["condition_id", "market_id", "question", "rewards_config", "rewards_max_spread", "rewards_min_size", "market_competitiveness", "tokens", "event_slug", "end_date"],
+      "奖励列表的一行",
+    );
+    const cfg = Array.isArray(row?.rewards_config) ? row.rewards_config[0] : null;
+    if (cfg != null && typeof cfg === "object") {
+      c.requireKeys(cfg as Record<string, unknown>, ["rate_per_day", "start_date", "end_date"], "奖励列表的 rewards_config");
+    }
+    const parsed = page.rows.map(parseRewardMarket).filter((m): m is RewardMarket => m != null);
+    c.expectRows(parsed.length, "有奖励的市场", { match: "/rewards/markets/multi" });
+    if (parsed.length === 0) return;
+    // 循环按「某页最后一行 < $1/天」停：排序不是从高到低，就会停早或停不下来。
+    const outOfOrder = parsed.filter((m, i) => i > 0 && m.rate > parsed[i - 1].rate + 1e-9).length;
+    if (outOfOrder > 0) {
+      c.warn("rewards_order", `${outOfOrder} 行比上一行的每日奖励还高:order_by=rate_per_day&position=DESC 可能不再按奖励降序`);
+    }
+    if (page.rows.length >= REWARDS_PROBE_PAGE && page.nextCursor == null) {
+      c.warn("rewards_cursor", `满页 ${page.rows.length} 行却没有下一页的游标:循环会以为翻到头了`);
+    }
+    const multi = page.rows.filter((r) => configCount(r) > 1).length;
+    const top = parsed[0];
+    c.info(
+      `第一页 ${page.rows.length} 行,解析 ${parsed.length} 行;最高 $${Math.round(top.rate)}/天(最大价差 ${top.maxSpread}¢,最小 ${top.minSize} 份),` +
+        `≥ $${REWARDS_MIN_RATE}/天 ${parsed.filter((m) => m.rate >= REWARDS_MIN_RATE).length} 行` +
+        (multi > 0 ? `;有 ${multi} 行带不止一条奖励配置` : "") +
+        `;下一页游标 ${page.nextCursor ?? "(没有)"}`,
+    );
+  },
+};
+
 const clobWsProbe: Probe = {
   id: "clob-ws",
   group: "clob",
@@ -4966,6 +5014,76 @@ const perpsLoopProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Z5 永续成交与爆仓
+
+/**
+ * 永续成交流水(Z5,lib/perps/trades.ts):未平仓最大的品种(一般是 BTC)从 30 分钟前往后读两页(sort=asc 加
+ * start_timestamp,第二页跟 cursor),看字段、升序、cursor 接不接得上(第二页不早于第一页、没有重复的 trade_id),
+ * 数一数上游标了爆仓的行和结算行。容器连不上永续主机,在 PR 上真读一次。
+ */
+const perpsTradesProbe: Probe = {
+  id: "perps-trades",
+  group: "perps",
+  label: "永续 · 成交流水往后读两页(升序 + cursor),数爆仓行(只在 PR 上跑)",
+  optIn: PERPS_PASS_ENV,
+  timeoutMs: 60_000,
+  async run(c) {
+    const rawTickers = await getPerpsJson(perpsApiUrl("tickers"), defaultPerpsFetcher);
+    const tickers = (rowsOf(rawTickers) ?? []).map(parseTicker).filter((t) => t != null);
+    c.expectRows(tickers.length, "永续品种", { match: "perpetuals" });
+    if (tickers.length === 0) return;
+    const pick =
+      tickers.find((t) => t!.symbol.startsWith("BTC-")) ??
+      [...tickers].sort((a, b) => (b!.openInterestUsd ?? 0) - (a!.openInterestUsd ?? 0))[0]!;
+    const startMs = (c.nowSec - 1800) * 1000;
+    const p1 = await fetchPerpsTradesPage(pick!.instrumentId, startMs, null, {
+      fetcher: defaultPerpsFetcher,
+    });
+    c.requireKeys(
+      c.firstRow("info/trades"),
+      ["trade_id", "instrument_id", "side", "price", "quantity", "timestamp"],
+      "info/trades 的行",
+    );
+    c.expectRows(p1.rows.length, `${pick!.symbol} 近 30 分钟的成交`, { strict: true, match: "info/trades" });
+    const rows: PerpsTrade[] = [...p1.rows];
+    let p2Note = "只有一页";
+    if (p1.more) {
+      if (p1.cursor == null) {
+        c.fail("perps_trades_no_cursor", "第一页 more 是 true 却没有 cursor:翻不了页,Z5 会停在第一页");
+      } else {
+        await c.env.pause(300);
+        const p2 = await fetchPerpsTradesPage(pick!.instrumentId, startMs, p1.cursor, {
+          fetcher: defaultPerpsFetcher,
+        });
+        const seen = new Set(p1.rows.map((t) => t.tradeId));
+        const dup = p2.rows.filter((t) => seen.has(t.tradeId)).length;
+        const lastMs = p1.rows.length ? p1.rows[p1.rows.length - 1].tsMs : 0;
+        const back = p2.rows.length > 0 && p2.rows[0].tsMs < lastMs;
+        p2Note = `第二页 ${p2.rows.length} 行,more=${p2.more},和第一页重复 ${dup} 行`;
+        if (dup > 0 || back)
+          c.fail(
+            "perps_trades_cursor",
+            `跟 cursor 读的第二页${dup > 0 ? `和第一页重复 ${dup} 行` : ""}${back ? "比第一页最后一行还早" : ""}:Z5 的去重会算错`,
+          );
+        rows.push(...p2.rows);
+      }
+    }
+    const unsorted = rows.some((t, i) => i > 0 && t.tsMs < rows[i - 1].tsMs);
+    if (unsorted) c.fail("perps_trades_order", "sort=asc 读回来的成交不是从旧到新:Z5 的游标会漏行");
+    const early = rows.filter((t) => t.tsMs < startMs).length;
+    if (early > 0) c.warn("perps_trades_start", `${early} 行早于 start_timestamp:上游不按这个参数筛了`);
+    const liqs = rows.filter((t) => t.liq != null);
+    const settle = rows.filter((t) => t.settlement).length;
+    const methods = [...new Set(liqs.map((t) => t.liq!.method ?? "—"))].join("、");
+    const maxUsd = rows.reduce((m, t) => Math.max(m, t.notional), 0);
+    c.info(
+      `${pick!.symbol}(id ${pick!.instrumentId})从 30 分钟前读:第一页 ${p1.rows.length} 行(上游 ${p1.rawRows} 行),more=${p1.more};${p2Note};` +
+        `爆仓行 ${liqs.length}${liqs.length ? `(方式 ${methods})` : ""},结算行 ${settle},最大一笔 $${Math.round(maxUsd).toLocaleString("en-US")}`,
+    );
+    if (liqs.length > 0) c.info(`爆仓行样本:${JSON.stringify(liqs[0]).slice(0, 400)}`);
+  },
+};
+
 // ------------------------------------------------------------- Y4 链上大额成交对账
 
 export const Y4_PASS_ENV = "CANARY_Y4_PASS";
@@ -5083,10 +5201,21 @@ const gammaLadderProbe: Probe = {
     let quoted = 0;
     let rungs = 0;
     const sample: string[] = [];
+    // Z1：方向型事件（moduleType "directional"）和市场的 instrumentKind，有就数出来；读成阶梯的方向型事件另数。
+    let directional = 0;
+    let directionalParsed = 0;
+    const instrumentKinds: Record<string, number> = {};
     for (const ev of rows) {
       const markets = Array.isArray(ev.markets) ? ev.markets.filter(isRow) : [];
       if (markets.some((m) => "groupItemRange" in m)) withRange++;
+      for (const m of markets)
+        if (typeof m.instrumentKind === "string")
+          instrumentKinds[m.instrumentKind] = (instrumentKinds[m.instrumentKind] ?? 0) + 1;
       const ls = parseLadders(ev);
+      if (String(ev.moduleType ?? "").toLowerCase() === "directional") {
+        directional++;
+        if (ls.length > 0) directionalParsed++;
+      }
       for (const l of ls) {
         kinds[l.kind]++;
         inversions += l.inversions.length;
@@ -5116,6 +5245,19 @@ const gammaLadderProbe: Probe = {
       c.warn("ladder_threshold_value", `${thresholdLooksLikeValue} 格的 groupItemThreshold 等于标题里的门槛：它可能不再是展示顺序`);
     if (rungs > 0 && quoted === 0)
       c.warn("ladder_no_quotes", "阶梯的格一格都没有 bestBid / bestAsk：倒挂没法按盘口算");
+    const kindList = Object.entries(instrumentKinds)
+      .map(([k, v]) => `${k} ${v}`)
+      .join("、");
+    c.info(
+      directional > 0 || kindList
+        ? `方向型事件 ${directional} 个（读成阶梯的 ${directionalParsed} 个）；市场的 instrumentKind：${kindList || "无"}`
+        : "前 40 个事件里没有方向型事件（moduleType 都不是 directional）",
+    );
+    if (directional > 0 && directionalParsed === 0)
+      c.warn(
+        "ladder_directional_unparsed",
+        `${directional} 个方向型事件一条阶梯都没读成：instrumentKind / instrumentIndex 或门槛线标题的写法和文档不一样`,
+      );
   },
 };
 
@@ -5201,6 +5343,7 @@ export const PROBES: Probe[] = [
   gammaUpdownProbe,
   gammaKeysetDiffProbe,
   clobBookProbe,
+  clobRewardsProbe,
   clobWsProbe,
   rpcProbe,
   supplyProbe,
@@ -5234,6 +5377,7 @@ export const PROBES: Probe[] = [
   chainFillsHourProbe,
   // 只在 CANARY_PERPS_PASS=1 时跑(永续采集的 PR 上)。
   perpsLoopProbe,
+  perpsTradesProbe,
   gammaLadderProbe,
   gammaCommentsProbe,
   // 只在 CANARY_NEW_MARKETS_PASS=1 时跑(新盘雷达的 PR 上)。

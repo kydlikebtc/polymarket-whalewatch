@@ -29,6 +29,11 @@ import {
   WIPEOUT_STEP_SEC,
 } from "./settleWipeout";
 import { YIELD_RUN_KEY, YIELD_STALE_AFTER_SEC } from "./yieldSweep";
+import {
+  REWARDS_LABEL,
+  REWARDS_RUN_KEY,
+  REWARDS_STALE_AFTER_SEC,
+} from "./rewards";
 
 // 2026-11-10 03:00:00 UTC,在 5 分钟格上。
 const T0 = Date.UTC(2026, 10, 10, 3, 0, 0) / 1000;
@@ -787,6 +792,83 @@ describe("readSeriesStatus:跨平台价差", () => {
       JSON.stringify({ startedAt: T0, catalogListing: true, lastOkAt: null }),
     );
     expect(readSeriesStatus(db, T0 + 86_400).kalshiStale).toBe(false);
+    db.close();
+  });
+});
+
+describe("readSeriesStatus:流动性奖励", () => {
+  it("带上最近一轮;读到过、却超过 100 分钟没再读到算停了;上游调用算进来", () => {
+    const db = openDb(":memory:");
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      REWARDS_RUN_KEY,
+      JSON.stringify({
+        startedAt: T0,
+        ms: 16_000,
+        pages: 15,
+        kept: 7_258,
+        totalRate: 93_956,
+        complete: true,
+        lastOkAt: T0 - 1800,
+        lastCompleteAt: T0 - 1800,
+      }),
+    );
+    db.prepare(
+      `INSERT INTO upstream_calls (bucket, label, calls, rate_limited, errors)
+       VALUES (?, ?, 15, 0, 1)`,
+    ).run(T0 - 3600, REWARDS_LABEL);
+    const s = readSeriesStatus(db, T0);
+    expect(s.rewardsRun).toMatchObject({
+      startedAt: T0,
+      pages: 15,
+      kept: 7_258,
+      lastOkAt: T0 - 1800,
+    });
+    expect(s.rewardsStale).toBe(false);
+    expect(s.upstream).toContainEqual(
+      expect.objectContaining({ label: REWARDS_LABEL, calls: 15, errors: 1 }),
+    );
+    expect(
+      readSeriesStatus(db, T0 - 1800 + REWARDS_STALE_AFTER_SEC).rewardsStale,
+    ).toBe(false);
+    expect(
+      readSeriesStatus(db, T0 - 1800 + REWARDS_STALE_AFTER_SEC + 1)
+        .rewardsStale,
+    ).toBe(true);
+    db.close();
+  });
+
+  it("还没跑过:null,不算停了", () => {
+    const db = openDb(":memory:");
+    const s = readSeriesStatus(db, T0);
+    expect(s.rewardsRun).toBeNull();
+    expect(s.rewardsStale).toBe(false);
+    expect(s.rewardsBooks).toBeNull();
+    db.close();
+  });
+
+  it("带上奖励估算(Z4)最近一次读盘口、算门槛的记录", () => {
+    const db = openDb(":memory:");
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      "rewards_estimate_check",
+      JSON.stringify({
+        at: T0 - 600,
+        asked: 200,
+        read: 200,
+        n: 98,
+        rho: 0.946,
+        passed: true,
+      }),
+    );
+    expect(readSeriesStatus(db, T0).rewardsBooks).toMatchObject({
+      at: T0 - 600,
+      asked: 200,
+      read: 200,
+      n: 98,
+      rho: 0.946,
+      passed: true,
+      failed: 0,
+      error: null,
+    });
     db.close();
   });
 });

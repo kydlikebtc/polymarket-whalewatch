@@ -1,5 +1,8 @@
 // 美国站公开网关（Y20，T43）：只给探针 us-gateway 用的读法和配对口径，本站不接这个数据源。
 //
+// 12-18 用网页读取工具读了 /v1/events：外层 {events: [...]}，行有 id（字符串）、slug、title、category、startDate /
+// startTime / endDate（ISO）、gameId（数字）、sportradarGameId、markets（每个带 marketSides），没有 eventDate；
+// active=true 也会给已经结束的旧事件，要再带 closed=false。
 // docs.polymarket.us（12-18 读）：公开网关 https://gateway.polymarket.us 不要 key，能读 Markets、Events、Series、
 // Sports、Search；下单、持仓、账户和两条 WebSocket 在 https://api.polymarket.us，要 key。GET /v1/events、
 // GET /v1/markets 用 limit / offset 翻页；GET /v1/markets/{slug}/bbo 给一个市场的买一卖一。价格是
@@ -82,14 +85,25 @@ export function parseUsEvents(body: unknown): UsEventLite[] {
 }
 
 /**
+ * 美国站 slug 前面的产品代号。12-18 用网页读取工具读 /v1/events：旧的体育事件写成 `aec-nfl-phi-gb-2025-11-10`
+ * （合约条款文件也叫 AEC.pdf），国际站同一场是 `nfl-phi-gb-2025-11-10`；第三方文章里的例子是 `tec-…`。
+ * 开着的事件（例 `mls-winner-2026-11-07`、`ufc-lightw-2026-12-31-champ`）没有这个前缀。
+ */
+const US_SLUG_PREFIX = /^(?:aec|tec)-(?=[a-z0-9])/;
+
+/**
  * 一个美国站 slug 在国际站可能的写法：原样；去掉日期后面的短随机尾巴（例 `tec-mls-winner-2026-11-07-vwh`
- * → `tec-mls-winner-2026-11-07`）。
+ * → `tec-mls-winner-2026-11-07`）；再把这两种去掉产品代号前缀（`aec-` / `tec-`）。查到以后还要标题和日期对得上，
+ * 多试几种写法不会配错。
  */
 export function slugCandidates(slug: string): string[] {
   const s = slug.toLowerCase();
   const out = [s];
   const m = /^(.*\d{4}-\d{2}-\d{2})-[a-z0-9]{2,5}$/.exec(s);
   if (m) out.push(m[1]);
+  for (const x of [...out]) {
+    if (US_SLUG_PREFIX.test(x)) out.push(x.replace(US_SLUG_PREFIX, ""));
+  }
   return out;
 }
 

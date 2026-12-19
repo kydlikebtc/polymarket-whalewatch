@@ -1,5 +1,5 @@
 import type { DB } from "../db";
-import type { PerpsPortfolio } from "./client";
+import { portfolioCovers, type PerpsPortfolio } from "./client";
 import { hourOf } from "./store";
 
 // 关口 P2：永续「平仓」事件的误报核对（Y8，T30，2026-12-17）。
@@ -10,6 +10,8 @@ import { hourOf } from "./store";
 //   让样本散在一小时的 12 轮里，不全挤在整点后头几轮。
 // - 核对：事件时刻 10 分钟后，用 info/portfolio?address= 重读这个账户。同一品种还有仓位、方向和平仓前相同
 //   （size 符号相同、绝对值不为 0）就是误报；没有仓位或者方向反了算平仓属实。读失败的样本记 failed，不进分母。
+//   上游回答里的 coverage 说这个品种这次没读到（missing_instrument_ids，或 metadata_available 是 false，12-18 实读才知道
+//   有这个字段）时，「没有仓位」不能算属实，同样记 failed，不进分母。
 // - 预算：portfolio 和钱包页（T32）共用全站每分钟 30 次（lib/perps/portfolioBudget.ts），核对排在后面；拿不到
 //   这一分钟就不读。到期一小时还没读上的记 skipped（不进分母，不补）。
 // - 读数：管理页的核对卡看最近 7 天（按抽中时刻）：样本数、误报数、误报率。样本满 200、误报率低于 2% 时，
@@ -131,11 +133,14 @@ export function sampleCloses(
 
 /**
  * 判一个样本：同一品种的净仓位（按 instrument_id；上游没给 id 的按 symbol）和平仓前同方向、不为 0 就是误报。
+ * 上游说这次没读到这个品种（coverage）时判不了，是 unknown（记 failed）。
  */
 export function judgeClose(
   sample: { instrumentId: number; symbol: string; side: string },
   portfolio: PerpsPortfolio,
-): { outcome: "false" | "ok"; sizeNow: number } {
+): { outcome: "false" | "ok" | "unknown"; sizeNow: number | null } {
+  if (!portfolioCovers(portfolio, sample.instrumentId))
+    return { outcome: "unknown", sizeNow: null };
   let net = 0;
   for (const p of portfolio.positions) {
     const same =
@@ -211,7 +216,7 @@ export async function checkDueCloses(
         { instrumentId: s.instrument_id, symbol: s.symbol, side: s.side },
         p,
       );
-      outcome = j.outcome;
+      outcome = j.outcome === "unknown" ? "failed" : j.outcome;
       sizeNow = j.sizeNow;
     } catch {
       outcome = "failed";

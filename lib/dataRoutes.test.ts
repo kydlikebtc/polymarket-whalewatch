@@ -7,6 +7,10 @@ import { GET as history } from "../app/api/data/markets/[conditionId]/history/ro
 import { GET as markets } from "../app/api/data/markets/route";
 import { GET as site } from "../app/api/data/site/route";
 import { GET as indexRoute } from "../app/api/data/index/[id]/route";
+import { GET as perpsLiqHistory } from "../app/api/data/perps/liquidations/history/route";
+import { GET as perpsLiq } from "../app/api/data/perps/liquidations/route";
+import { GET as rewardHistory } from "../app/api/data/rewards/[conditionId]/history/route";
+import { GET as rewards } from "../app/api/data/rewards/route";
 import { GET as whales } from "../app/api/data/whales/route";
 import { contractErrors } from "../scripts/openapi/contractCheck";
 import { resetRateLimiter } from "./apiGuard";
@@ -17,10 +21,12 @@ import { openDb, type DB } from "./db";
 import { FLOW_BUCKET } from "./flowBuckets";
 import { INDEX_BY_ID } from "./indexLabels";
 import { lastFreezableDay, setIndexFreshPublic, utcDay } from "./indices";
+import { PERPS_TRADES_CURSOR_KEY, writeTrades } from "./perps/trades";
+import { REWARDS_RUN_KEY, rewardDayOf } from "./rewards";
 import { FIRST_HOUR_KEY, HOUR_SEC, ROLLED_HOUR_KEY } from "./seriesRollup";
 import { ensureDevUser, grantPlan, upsertUserByTgChat } from "./users";
 
-// 数据接口的五条路由走一遍门(docs/api-access.md §23):公开部署 + 真库 + 真 key。
+// 数据接口的各条路由走一遍门(docs/api-access.md §23,奖励和永续爆仓 §28):公开部署 + 真库 + 真 key。
 // 读取层的口径在 lib/dataApi.test.ts;这里钉的是五条路由一致的那部分 —— 不带 key 是
 // 免费档、带错 key 401、key 按主人的会员档给深度、粒度和天数的上限、限流、缓存头,
 // 以及每个响应(200 和各个错误)逐字段对 /api-docs/openapi.json。
@@ -139,6 +145,45 @@ function seed(db: DB): void {
     );
   }
   config.run("index_cursor:smart_buy_share_v1", last);
+  // 流动性奖励(Z10):CID 有奖励,近 3 个过完的日子各一行。
+  config.run(
+    REWARDS_RUN_KEY,
+    JSON.stringify({ startedAt: NOW - 320, lastOkAt: NOW - 300 }),
+  );
+  db.prepare(
+    `INSERT INTO rewards_latest (condition_id, event_slug, market_slug, question, rate, max_spread,
+                                 min_size, token0, token1, rank, first_seen, seen_at)
+     VALUES (?, 'e-1', 'm-1', 'Market 1', 42.5, 4.5, 20, 't0', 't1', 1, ?, ?)`,
+  ).run(CID, NOW - 5 * 86_400, NOW - 300);
+  for (let k = 1; k <= 3; k++) {
+    db.prepare(
+      "INSERT INTO rewards_day (condition_id, day, rate_c, max_spread_t, min_size) VALUES (?, ?, 4250, 45, 20)",
+    ).run(CID, rewardDayOf(NOW) - k * 86_400);
+  }
+  // 永续爆仓(Z10):BTC-USD 一个品种,近 3 天每天一笔多头爆仓。
+  db.prepare(
+    `INSERT INTO perps_instruments (instrument_id, symbol, display_symbol, updated_at, settled)
+     VALUES (6, 'BTC-USD', 'BTC', 0, 0)`,
+  ).run();
+  writeTrades(
+    db,
+    [1, 2, 3].map((k) => ({
+      tradeId: 1000 + k,
+      instrumentId: 6,
+      side: "short" as const,
+      price: 100,
+      quantity: 1000,
+      notional: 100_000,
+      tsMs: (NOW - k * 86_400) * 1000,
+      settlement: false,
+      liq: { mark: 101, method: "backstop" },
+    })),
+    NOW,
+  );
+  config.run(
+    PERPS_TRADES_CURSOR_KEY,
+    JSON.stringify({ 6: { ms: NOW * 1000, ids: [], readAt: NOW - 60 } }),
+  );
 }
 
 beforeAll(() => {
@@ -240,6 +285,26 @@ const ROUTES: RouteCase[] = [
   {
     name: "/api/data/index/{id}",
     call: (q = "", h) => callIndex("smart-buy-share", q, h),
+  },
+  {
+    name: "/api/data/rewards",
+    call: (q = "", h) => rewards(get(`/api/data/rewards${q}`, h)),
+  },
+  {
+    name: "/api/data/rewards/{conditionId}/history",
+    call: (q = "", h) =>
+      rewardHistory(get(`/api/data/rewards/${CID}/history${q}`, h), {
+        params: Promise.resolve({ conditionId: CID }),
+      }),
+  },
+  {
+    name: "/api/data/perps/liquidations",
+    call: (q = "", h) => perpsLiq(get(`/api/data/perps/liquidations${q}`, h)),
+  },
+  {
+    name: "/api/data/perps/liquidations/history",
+    call: (q = "", h) =>
+      perpsLiqHistory(get(`/api/data/perps/liquidations/history${q}`, h)),
   },
 ];
 function callIndex(
@@ -398,6 +463,19 @@ describe("数据接口的门(公开部署)", () => {
       [route("/api/data/whales"), "?limit=abc"],
       [route("/api/data/index/{id}"), "?interval=1h"],
       [route("/api/data/index/{id}"), "?days=-1"],
+      [route("/api/data/rewards"), "?limit=0"],
+      [route("/api/data/rewards"), "?minRatePerDay=-1"],
+      [route("/api/data/rewards"), "?minRatePerDay=2000000"],
+      [route("/api/data/rewards/{conditionId}/history"), "?interval=1h"],
+      [route("/api/data/rewards/{conditionId}/history"), "?days=0"],
+      [route("/api/data/perps/liquidations"), "?side=up"],
+      [route("/api/data/perps/liquidations"), "?instrument=btc%20usd"],
+      [route("/api/data/perps/liquidations"), "?minUsd=1e12"],
+      [route("/api/data/perps/liquidations"), "?days=0"],
+      [route("/api/data/perps/liquidations"), "?limit=1001"],
+      [route("/api/data/perps/liquidations"), "?before=abc"],
+      [route("/api/data/perps/liquidations/history"), "?interval=5m"],
+      [route("/api/data/perps/liquidations/history"), "?instrument=%20"],
     ];
     for (const [r, q] of cases) {
       const res = await r.call(q, keyHeaders(devKey()));
@@ -523,7 +601,135 @@ describe("数据接口的门(公开部署)", () => {
     });
   });
 
-  it("带 key 按 key 每分钟 120 次,五条端点共用", async () => {
+  describe("流动性奖励与永续爆仓(Z10)", () => {
+    const RW = () => route("/api/data/rewards");
+    const RH = () => route("/api/data/rewards/{conditionId}/history");
+    const PL = () => route("/api/data/perps/liquidations");
+    const PH = () => route("/api/data/perps/liquidations/history");
+
+    it("奖励列表各档一样;历史日线按档给天数,只到昨天", async () => {
+      const list = await read(RW(), await RW().call());
+      expect(list).toMatchObject({
+        limit: 100,
+        markets: 1,
+        matched: 1,
+        totalRatePerDay: 42.5,
+        stale: false,
+      });
+      expect(list.rows[0]).toMatchObject({
+        conditionId: CID,
+        ratePerDay: 42.5,
+        maxSpreadCents: 4.5,
+      });
+      const free = await read(RH(), await RH().call("?days=30"));
+      expect(free).toMatchObject({ interval: "1d", days: 7, maxDays: 7 });
+      expect(free.recordedSince).toBe(rewardDayOf(NOW) - 3 * 86_400);
+      expect(free.points.map((p: any) => p.ratePerDay)).toEqual([
+        42.5, 42.5, 42.5,
+      ]);
+      expect(free.window.to).toBe(rewardDayOf(NOW));
+      const paid = await read(
+        RH(),
+        await RH().call("?days=365", keyHeaders(paidKey())),
+      );
+      expect(paid).toMatchObject({ plan: "paid", days: 90, maxDays: 90 });
+      const dev = await read(
+        RH(),
+        await RH().call("?days=3650", keyHeaders(devKey())),
+      );
+      expect(dev).toMatchObject({ plan: "dev", days: 400, maxDays: 400 });
+      const bad = await rewardHistory(get("/api/data/rewards/0xnope/history"), {
+        params: Promise.resolve({ conditionId: "0xnope" }),
+      });
+      expect(bad.status).toBe(400);
+    });
+
+    it("爆仓明细:不带 key 7 天,付费和 dev 90 天;next 往回翻", async () => {
+      const free = await read(PL(), await PL().call("?days=30"));
+      expect(free).toMatchObject({
+        plan: "free",
+        days: 7,
+        maxDays: 7,
+        lowerBound: true,
+        instrument: null,
+      });
+      expect(free.rows.map((r: any) => r.tradeId)).toEqual([1001, 1002, 1003]);
+      expect(free.rows[0]).toMatchObject({
+        instrument: "btc-usd",
+        display: "BTC",
+        liquidated: "long",
+        takerSide: "sell",
+        notional: 100_000,
+      });
+      for (const key of [paidKey(), devKey()]) {
+        const body = await read(
+          PL(),
+          await PL().call("?days=365", keyHeaders(key)),
+        );
+        expect(body).toMatchObject({ days: 90, maxDays: 90 });
+      }
+      const p1 = await read(
+        PL(),
+        await PL().call("?limit=2&instrument=BTC-USD"),
+      );
+      expect(p1.instrument).toBe("btc-usd");
+      expect(p1.rows).toHaveLength(2);
+      const p2 = await read(
+        PL(),
+        await PL().call(`?limit=2&before=${encodeURIComponent(p1.next)}`),
+      );
+      expect(p2.rows.map((r: any) => r.tradeId)).toEqual([1003]);
+      expect(p2.next).toBeNull();
+      const short = await read(PL(), await PL().call("?side=short"));
+      expect(short.rows).toEqual([]);
+    });
+
+    it("爆仓汇总:免费档没有小时线(403);付费 90 天,dev 400 天;不给品种是全站", async () => {
+      const hourly = await PH().call("?interval=1h");
+      expect(hourly.status).toBe(403);
+      expect((await read(PH(), hourly)).error).toContain("needs a paid key");
+      const site = await read(PH(), await PH().call());
+      expect(site).toMatchObject({
+        interval: "1d",
+        days: 7,
+        instrument: null,
+        lowerBound: true,
+      });
+      expect(
+        site.points.reduce((s: number, p: any) => s + (p.liqLongUsd ?? 0), 0),
+      ).toBe(300_000);
+      const paid = await read(
+        PH(),
+        await PH().call(
+          "?interval=1h&days=365&instrument=btc-usd",
+          keyHeaders(paidKey()),
+        ),
+      );
+      expect(paid).toMatchObject({ days: 90, maxDays: 90 });
+      expect(paid.instrument).toEqual({
+        instrumentId: 6,
+        slug: "btc-usd",
+        display: "BTC",
+      });
+      const dev = await read(
+        PH(),
+        await PH().call("?interval=1h&days=3650", keyHeaders(devKey())),
+      );
+      expect(dev).toMatchObject({ days: 400, maxDays: 400 });
+    });
+
+    it("不认识的品种 404", async () => {
+      for (const r of [PL(), PH()]) {
+        const res = await r.call("?instrument=doge-usd");
+        expect(res.status, r.name).toBe(404);
+        expect(await read(r, res)).toEqual({
+          error: "unknown instrument: doge-usd",
+        });
+      }
+    });
+  });
+
+  it("带 key 按 key 每分钟 120 次,各条端点共用", async () => {
     const key = keyHeaders(devKey());
     for (let i = 0; i < 120; i++) {
       const r = ROUTES[i % ROUTES.length];

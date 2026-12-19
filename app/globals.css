@@ -31,20 +31,24 @@
 
   /* 文字 */
   --ww-text: #081d35; /* 主文字、标题、表格单元格、KPI 值 */
-  --ww-text-muted: #6c757d; /* 次要文字、12px 大写小标、说明、副行 */
+  /* 次要文字。对比度：白底 5.4、--ww-surface-muted 5.1、--ww-surface-sunken 4.8（原 #6c757d 在浅灰底上只有
+     4.4，2026-12-18 无障碍体检 Z12 压深） */
+  --ww-text-muted: #636c74; /* 次要文字、12px 大写小标、说明、副行 */
   --ww-text-faint: #adb5bd; /* 弱图标、(?) 提示、±0.5¢ 死区、样本不足 */
   --ww-text-empty: #dee2e6; /* 矩阵零值占位「·」—— 与 0 严格分家 */
   --ww-text-on-dark: rgba(255, 255, 255, 0.86);
 
   /* 交互 */
-  --ww-link: #0784c3; /* 链接、主按钮底、当前选中、KPI 关键值 */
+  /* 链接色比品牌蓝 #0784c3 深一档：#0784c3 在白底上只有 4.1，在选中底上 3.6，不够正文的 4.5；
+     #0670a6 白底 5.4、选中底 4.7（Z12）。下面几个底色的透明度仍按品牌蓝算。 */
+  --ww-link: #0670a6; /* 链接、当前选中、KPI 关键值 */
   --ww-link-border: rgba(7, 132, 195, 0.4);
   --ww-link-bg: rgba(7, 132, 195, 0.06);
   --ww-link-bg-active: rgba(7, 132, 195, 0.1); /* 选中 tab / 分段项底 */
   /* 实心底（主按钮、开关的开态）。和 --ww-link 分开：上面压的是白字，深色主题里
      链接色要提亮，实心底不能跟着亮。 */
-  --ww-link-solid: #0784c3;
-  --ww-link-solid-hover: #0670a6;
+  --ww-link-solid: #0670a6; /* 白字 5.4（#0784c3 只有 4.1） */
+  --ww-link-solid-hover: #055d8a;
   --ww-on-solid: #fff; /* 压在实心底上的字和开关的圆钮 */
 
   /* 面与线 */
@@ -69,17 +73,19 @@
   --ww-border-dashed: #ced4da; /* 空档卡虚线边、中性比例条 */
   --ww-gridline: #eef0f2; /* 图表竖网格线 */
 
-  /* 绿 · 通过 / 正常 / 命中 / 买 / 涨 */
-  --ww-up: #00a186;
+  /* 绿 · 通过 / 正常 / 命中 / 买 / 涨。原来是 Etherscan 的 #00a186，白底只有 3.3、标签的淡绿底上 2.9，
+     当字用不够；Z12 压深到 #007a66（白底 5.3、淡绿底 4.7）。线、柱、点也跟着深一点。 */
+  --ww-up: #007a66;
   --ww-up-border: rgba(0, 161, 134, 0.45);
   --ww-up-bg: rgba(0, 161, 134, 0.1);
   --ww-up-wash: rgba(0, 161, 134, 0.06);
-  /* 小字号的绿字（11px 的「已连接」徽章）：--ww-up 在白底上对比度只有 3.3，
-     小字压在淡绿底上更低，所以单独给一档深的。 */
-  --ww-up-strong: #007d68;
+  /* 小字号的绿字（11px 的「已连接」徽章）。--ww-up 压深以后两者一样深；名字留着，深色主题里
+     它们也是同一个值。 */
+  --ww-up-strong: #007a66;
 
-  /* 红 · 反向 / 停跳 / 卖 / 跌 */
-  --ww-down: #dc3545;
+  /* 红 · 反向 / 停跳 / 卖 / 跌。字用 #c82333（白底 5.6、标签的淡红底上 4.9；原 #dc3545 在淡红底上
+     3.9，Z12）；危险按钮的实心底仍是 #dc3545（白字 4.5）。 */
+  --ww-down: #c82333;
   --ww-down-border: rgba(220, 53, 69, 0.45);
   --ww-down-bg: rgba(220, 53, 69, 0.1);
   --ww-down-solid: #dc3545; /* 危险按钮的实心底，同 --ww-link-solid 的理由 */
@@ -187,7 +193,7 @@
   --n-950: var(--ww-text);
   --n-1000: var(--ww-code-bg); /* 唯一深色面（代码块） */
 
-  /* 品牌：单一蓝 #0784c3；深浅只体现在底色透明度上 */
+  /* 品牌：单一蓝。底色透明度按 #0784c3 算；字和实心底用压深的 #0670a6（见 --ww-link） */
   --brand-50: var(--ww-link-bg);
   --brand-100: var(--ww-link-bg-active);
   --brand-200: var(--ww-link-border);
@@ -319,8 +325,8 @@
     --ww-link-border: rgba(77, 184, 232, 0.45);
     --ww-link-bg: rgba(77, 184, 232, 0.1);
     --ww-link-bg-active: rgba(77, 184, 232, 0.16);
-    --ww-link-solid: #0784c3;
-    --ww-link-solid-hover: #1795d6;
+    --ww-link-solid: #0670a6;
+    --ww-link-solid-hover: #0874aa;
 
     /* 面与线 */
     --ww-surface: #12171f;
@@ -391,8 +397,8 @@
   --ww-link-border: rgba(77, 184, 232, 0.45);
   --ww-link-bg: rgba(77, 184, 232, 0.1);
   --ww-link-bg-active: rgba(77, 184, 232, 0.16);
-  --ww-link-solid: #0784c3;
-  --ww-link-solid-hover: #1795d6;
+  --ww-link-solid: #0670a6;
+  --ww-link-solid-hover: #0874aa;
 
   /* 面与线 */
   --ww-surface: #12171f;
@@ -506,6 +512,16 @@ a {
 a:hover {
   color: var(--ww-link);
   text-decoration: underline;
+}
+/* 夹在一段字里的链接带下划线（WCAG 1.4.1：不能只靠颜色和周围的字分开，axe 的 link-in-text-block）。
+   说明文字是灰的、深色主题里链接和正文亮度接近，光靠蓝色分不出来。段落、空态、提示、说明条、
+   告示框和开发者页的步骤里的链接算；导航、按钮、卡片和表格里自成一块的链接带 class 或不在这些
+   容器里，不受影响（Z12）。 */
+:where(p, .ds-empty, .ds-hint, .note-strip, .ds-callout, .dev-steps li)
+  a:not([class]) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 
 h1,
@@ -693,6 +709,15 @@ p {
   flex: 0 0 auto;
 }
 /* 时钟整块是去 /status 的链接；不要全站链接那套蓝字和下划线，它还是一行灰字。 */
+/* 单元格里链接后面跟一个标签（「BTC 采集慢了」）：放进一行的弹性盒，链接自成一块、不算夹在字里
+   （深色主题里链接和正文亮度接近，夹在字里就得带下划线）。 */
+.cell-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+}
+
 a.topbar__clock {
   text-decoration: none;
 }
@@ -6962,6 +6987,129 @@ button.heat__group-head:focus-visible {
   font-weight: 700;
   margin-bottom: var(--s-1);
 }
+/* 接口试用台(app/developers/playground,Z11):端点选择 + key 一行,参数表单两栏(名字 | 控件),窄屏叠起来。 */
+.dev-play__top {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+.dev-play__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.dev-play__field select,
+.dev-play__field input {
+  width: 100%;
+  min-width: 0;
+}
+.dev-play__key {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+.dev-play__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.dev-play__path {
+  overflow-wrap: anywhere;
+}
+.dev-play__summary {
+  margin: var(--s-2) 0 var(--s-3);
+}
+.dev-play__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.dev-play__param {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: var(--s-1) var(--s-3);
+  align-items: start;
+}
+.dev-play__name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  min-width: 0;
+}
+.dev-play__name code {
+  font-weight: 600;
+}
+.dev-play__param .ds-input {
+  width: 100%;
+  min-width: 0;
+}
+.dev-play__desc {
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--t-sm);
+}
+.dev-play__body {
+  height: auto;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+.dev-play__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+.dev-play__status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+.dev-play__headers {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--s-3);
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+}
+.dev-play__headers > div {
+  display: contents;
+}
+.dev-play__headers dt {
+  color: var(--ww-text-muted);
+}
+.dev-play__headers dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dev-play__out {
+  max-height: 480px;
+  overflow: auto;
+}
+.dev-play__codebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+@media (max-width: 700px) {
+  .dev-play__top,
+  .dev-play__param {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dev-play__name {
+    padding-top: 0;
+  }
+  .dev-play__desc {
+    grid-column: 1;
+  }
+}
 
 /* 个人页 API 用量(app/me/ApiUsagePanel.tsx,Y30 / T22):五组堆叠,前四组用系列色,第五组(实时流)
    用「其他」的灰。图例借成交额历史的 .vol-legend。 */
@@ -7864,7 +8012,7 @@ button.heat__group-head:focus-visible {
 }
 .onboard__foot {
   margin: var(--s-3) 0 0;
-  color: var(--ww-text-faint);
+  color: var(--ww-text-muted);
   font-size: var(--t-base);
 }
 .onboard__sr {
@@ -8088,6 +8236,28 @@ button.heat__group-head:focus-visible {
   flex-wrap: wrap;
   gap: var(--s-2) var(--s-4);
   margin-bottom: var(--s-4);
+}
+/* 永续总表的「即将开盘」（Z2）：已上架、还没开盘的品种一行一个，窄屏折行；倒计时用等宽数字，每秒走不跳宽度。 */
+.perps-upcoming-panel {
+  margin-bottom: var(--s-5);
+}
+.perps-upcoming {
+  list-style: none;
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  display: grid;
+  gap: var(--s-2);
+}
+.perps-upcoming__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  font-size: var(--t-sm);
+}
+.perps-upcoming__count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 /* 永续钱包页：开平仓面板和上面的仓位表隔开。 */
 .pwl-events {

@@ -79,7 +79,8 @@ export function RecordLayersTable({
                 ) : c.tone === "strong" ? (
                   <b>{c.verdict}</b>
                 ) : c.tone === "muted" ? (
-                  <span className="faint">{c.verdict}</span>
+                  // 是一句话，不是占位符：用次要文字的灰（最淡那档当字读不清，Z12）。
+                  <span className="muted">{c.verdict}</span>
                 ) : (
                   c.verdict
                 )}

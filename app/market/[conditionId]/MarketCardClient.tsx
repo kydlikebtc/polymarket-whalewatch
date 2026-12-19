@@ -22,6 +22,7 @@ import { CombosSection } from "./CombosSection";
 import { BookSection } from "./BookSection";
 import { ClarificationsNote } from "./ClarificationsNote";
 import { MmSkewNote } from "./MmSkewNote";
+import { RewardsNote } from "./RewardsNote";
 import { HolderCommentsNote } from "./HolderCommentsNote";
 import { ScoreTimeline } from "./ScoreTimeline";
 import { CostDistributionBlock } from "./CostDistribution";
@@ -1063,6 +1064,9 @@ export default function MarketCard() {
 
       {/* 09 成交额历史(Coinglass 方向第三期 G13)—— 读市场日聚合,零上游,打开就读。 */}
       <VolumeSection conditionId={conditionId} />
+
+      {/* 流动性奖励(Z4)—— 每天奖励 ≥ $1 的市场才画,读奖励循环存下的表,零上游。 */}
+      <RewardsNote conditionId={conditionId} />
 
       {/* 10 盘口深度(图表化 V11)—— 点一下读一次 CLOB 盘口,已结算的不画。 */}
       <BookSection

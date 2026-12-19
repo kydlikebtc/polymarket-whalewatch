@@ -40,6 +40,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/wipeouts", priority: 0.6 },
   // 新盘雷达(Y13):最近 24 小时上线的新盘、首批大单、第一小时价格。
   { path: "/new", priority: 0.5 },
+  // 流动性奖励（Z4）：有奖励的市场、计分条件、竞争度和挂单收益估算。
+  { path: "/rewards", priority: 0.6 },
   { path: "/voices", priority: 0.5 },
   // 指数(Y27):每天定稿的几个读数;每个公开指数的 /indices/<短名> 在下面按定义列。
   { path: "/indices", priority: 0.7 },
@@ -52,6 +54,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/perps/flow", priority: 0.5 },
   // 永续排行榜(Y10):官方排行榜四个窗口 × 四种排序;钱包页 /perps/wallet/<地址> 任意地址都能开,不列。
   { path: "/perps/leaderboard", priority: 0.5 },
+  // 永续爆仓（Z6）：上游标出的爆仓、各品种排行、大额成交。
+  { path: "/perps/liquidations", priority: 0.5 },
   // 跨平台价差(Coinglass 方向第五期 G18):同一件事在 Polymarket 和 Kalshi 上的价。
   { path: "/compare", priority: 0.6 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。

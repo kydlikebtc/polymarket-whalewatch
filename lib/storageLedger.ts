@@ -7,6 +7,8 @@ import {
   PERPS_EVENTS_KEEP_DAYS,
   PERPS_BOARD_KEEP_DAYS,
   PERPS_FALSE_CHECKS_KEEP_DAYS,
+  PERPS_TRADE_HOUR_KEEP_DAYS,
+  PERPS_TRADES_KEEP_DAYS,
 } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
 import { API_USAGE_KEEP_DAYS } from "./apiUsage";
@@ -17,6 +19,7 @@ import path from "path";
 import { ACCUM_RULES } from "./accumAlerts";
 import { BIG_WIN_KEEP_DAYS } from "./bigWinSightings";
 import { CLARIFY_KEEP_DAYS } from "./clarifications";
+import { REWARDS_DAY_KEEP_DAYS } from "./rewards";
 import { COMBO_KEEP_DAYS } from "./comboRules";
 import type { DB } from "./db";
 import { deriveBackupDir, listSnapshots } from "./dbBackup";
@@ -287,6 +290,24 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "永续采集（每小时清一次）",
   },
   {
+    table: "rewards_day",
+    column: "day",
+    unit: "sec",
+    keepDays: REWARDS_DAY_KEEP_DAYS,
+    archive: false,
+    what: "有流动性奖励的市场 × UTC 日：那天最后读到的每日奖励、最大价差、最小份数（Z3）",
+    prunedBy: "流动性奖励（每轮清一段，8 小时清完一遍）",
+  },
+  {
+    table: "perps_funding_hour",
+    column: "hour",
+    unit: "sec",
+    keepDays: PERPS_1H_KEEP_DAYS,
+    archive: false,
+    what: "永续品种 × 小时：上游的资金费率结算记录，采集第一次见到一个品种时往回补 30 天（Z2）",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
     table: "perps_positions",
     column: "round",
     unit: "sec",
@@ -311,6 +332,42 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: PERPS_EVENTS_KEEP_DAYS,
     archive: false,
     what: "永续大户相邻两轮比出来的开仓、加仓、减仓、平仓、反手（T29）",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_liquidations",
+    column: "ts",
+    unit: "sec",
+    keepDays: PERPS_TRADES_KEEP_DAYS,
+    archive: false,
+    what: "永续成交流水里上游标了爆仓的每一笔（Z5）：只有保险基金接管的那部分，是下限",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_liq_alerts",
+    column: "created_at",
+    unit: "sec",
+    keepDays: PERPS_TRADES_KEEP_DAYS,
+    archive: false,
+    what: "频道发过的永续爆仓提醒（Z7）：一次触发一行，同一品种同一方向的冷却从这里读",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_big_trades",
+    column: "ts",
+    unit: "sec",
+    keepDays: PERPS_TRADES_KEEP_DAYS,
+    archive: false,
+    what: "永续名义额 ≥ $50,000 的成交（Z5，含爆仓行）",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_trade_hour",
+    column: "hour",
+    unit: "sec",
+    keepDays: PERPS_TRADE_HOUR_KEEP_DAYS,
+    archive: false,
+    what: "永续品种 × 小时：主动买入额、主动卖出额、成交笔数、多空爆仓额和笔数（Z5）",
     prunedBy: "永续采集（每小时清一次）",
   },
   {
@@ -711,6 +768,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     why: "一人一条，账户删掉时一起删，不随时间增长",
   },
   {
+    table: "perps_liq_rules",
+    what: "用户的永续「爆仓提醒」设置（Z7）",
+    why: "一人一条，账户删掉时一起删，不随时间增长",
+  },
+  {
     table: "ladder_alert_rules",
     what: "用户的「阶梯倒挂提醒」设置（T35）",
     why: "一人一条，账户删掉时一起删，不随时间增长",
@@ -739,6 +801,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     table: "user_wallet_group_members",
     what: "钱包分组里的钱包（T40）",
     why: "每组最多 50 个，分组删掉时一起删，不随时间增长",
+  },
+  {
+    table: "rewards_latest",
+    what: "每个有流动性奖励（≥ $1/天）的市场现在的奖励条件（一个市场一行，每 30 分钟覆盖，Z3）",
+    why: "行数不超过有奖励的市场数（12-18 是 7 千多），奖励结束的连着两轮没出现就删，不随时间增长",
   },
 ];
 

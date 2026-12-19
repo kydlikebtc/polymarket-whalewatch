@@ -12,7 +12,7 @@ import {
 import { DICT } from "../../lib/i18n/dict";
 import { parseInline } from "../../lib/markdownDoc";
 
-// API 介绍页(Y30,T23)四页共用:语言(服务端按 cookie / Accept-Language 挑,和 /api-docs 一样)、
+// API 介绍页(Y30,T23;Z11 加试用台)几页共用:语言(服务端按 cookie / Accept-Language 挑,和 /api-docs 一样)、
 // 页内导航、行内 markdown 渲染(更新日志、示例说明用)。中文是字典键,英文在 lib/i18n/dict/developers.ts。
 
 export type DevT = (zh: string, params?: TParams) => string;
@@ -26,6 +26,7 @@ export async function devLang(): Promise<{ lang: Lang; t: DevT }> {
 
 const TABS = [
   ["/developers", "概览"],
+  ["/developers/playground", "试用台"],
   ["/developers/pricing", "价格与套餐"],
   ["/developers/changelog", "更新日志"],
   ["/developers/terms", "条款"],

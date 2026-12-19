@@ -65,11 +65,21 @@ const clock = (startSec: number) => {
   };
 };
 
+// marketId 是 gamma 的数字 id(写进 gamma_id);market_id 是本站字典的 id,和它不是一回事,这里故意给个别的数。
 function latest(db: DB, n: number, marketId: number, seenAt = NOW) {
   db.prepare(
-    `INSERT OR REPLACE INTO market_latest (condition_id, market_id, rank, seen_at, slug, title, event_slug)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(cid(n), marketId, n, seenAt, `m-${n}`, `Market ${n}`, `ev-${n}`);
+    `INSERT OR REPLACE INTO market_latest (condition_id, market_id, gamma_id, rank, seen_at, slug, title, event_slug)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    cid(n),
+    900_000 + n,
+    marketId,
+    n,
+    seenAt,
+    `m-${n}`,
+    `Market ${n}`,
+    `ev-${n}`,
+  );
 }
 
 describe("parseClarifications", () => {
@@ -180,6 +190,26 @@ describe("runClarifyPass", () => {
       [8, cid(8), NOW + 600],
     ]);
     expect(readClarifyRun(db)?.startedAt).toBe(NOW + 1200);
+  });
+
+  it("maps through gamma_id, never through the dictionary id", async () => {
+    const up = upstream(() => [raw(3), raw(4)]);
+    const lookup = vi.fn(async () => new Map<number, string>());
+    // 3 号说明指着 gamma 市场 503:字典 id 恰好是 503 的市场(gamma id 是 777)不是它。
+    db.prepare(
+      `INSERT INTO market_latest (condition_id, market_id, gamma_id, rank, seen_at, slug, title, event_slug)
+       VALUES (?, 503, 777, 1, ?, 'wrong', 'Wrong market', 'ev-wrong')`,
+    ).run(cid(30), NOW);
+    latest(db, 4, 504);
+    const r = await runClarifyPass(db, {
+      ...clock(NOW),
+      fetcher: up.fetcher,
+      lookup,
+    });
+    expect(r.mapped).toBe(1);
+    expect(readMarketClarifications(db, cid(30))).toEqual([]);
+    expect(readMarketClarifications(db, cid(4))).toHaveLength(1);
+    expect(lookup).toHaveBeenCalledWith([503], expect.any(Map));
   });
 
   it("stops paging at a page with nothing new", async () => {

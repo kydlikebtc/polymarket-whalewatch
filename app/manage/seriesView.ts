@@ -401,6 +401,76 @@ export function mmLine(r: SeriesStatus["mmRun"], nowSec: number): string {
   return `${head}${when}；${read}${failed}。${ok}`;
 }
 
+/** 流动性奖励那条循环(Z3,/rewards 和市场卡的「流动性奖励」)最近一轮读到了什么。 */
+export function rewardsLine(
+  r: SeriesStatus["rewardsRun"],
+  nowSec: number,
+): string {
+  const head = "流动性奖励（CLOB 的奖励列表，每 30 分钟一轮）：";
+  if (r == null) {
+    return `${head}还没跑过。引擎启动后半小时内跑第一轮。`;
+  }
+  const when =
+    `最近一轮 ${utcStamp(r.startedAt)} UTC（${agoText(Math.max(0, nowSec - r.startedAt))}），` +
+    `花了 ${durationText(r.ms)}`;
+  const read =
+    r.pages > 0
+      ? `翻了 ${count(r.pages)} 页，每天 ≥ $1 的市场 ${count(r.kept)} 个，合计每天 ${usdCompact(r.totalRate)}；` +
+        `新出现 ${count(r.added)} 个，结束 ${count(r.dropped)} 个` +
+        (r.missing > 0
+          ? `，这一轮没出现、先留着的 ${count(r.missing)} 个`
+          : "") +
+        (r.duplicates > 0 ? `（跨页重复 ${count(r.duplicates)} 行）` : "")
+      : "一页都没读到";
+  const state = r.capped
+    ? "；读满页数上限还没到 $1/天，后面的没读，这一轮不数没出现的"
+    : !r.complete && r.pages > 0
+      ? "；这一轮没读完，不数没出现的"
+      : "";
+  const unreadable =
+    r.unreadable > 0 ? `；形状不对、丢掉 ${count(r.unreadable)} 行` : "";
+  const error = r.error ? `；出错：${r.error}` : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没读到过。"
+      : r.lastOkAt !== r.startedAt
+        ? `上一次读到是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  return `${head}${when}；${read}${state}${unreadable}${error}。${ok}`;
+}
+
+/** 流动性奖励的盘口估算(Z4)那一行:读了几本盘口、排名相关多少、页面显不显示估算。 */
+export function rewardsBooksLine(
+  b: SeriesStatus["rewardsBooks"],
+  nowSec: number,
+): string {
+  const head =
+    "奖励估算（每日奖励前 200 的市场的盘口，跟着奖励列表每 30 分钟读一次）：";
+  if (b == null) return `${head}还没读过。`;
+  const when =
+    `最近一次 ${utcStamp(b.at)} UTC（${agoText(Math.max(0, nowSec - b.at))}），` +
+    `花了 ${durationText(b.ms)}`;
+  const read =
+    b.asked === 0
+      ? "奖励列表里还没有市场，没读"
+      : `读到 ${count(b.read)}/${count(b.asked)} 本盘口` +
+        (b.noMid > 0 ? `（${count(b.noMid)} 本有一边没人挂单）` : "") +
+        (b.failed > 0 ? `，${count(b.failed)} 本没读到` : "");
+  const check =
+    b.rho == null
+      ? `排名相关算不出（前 ${count(b.top)} 个里能比的 ${count(b.n)} 个）`
+      : `前 ${count(b.top)} 个市场上和官方竞争度的排名相关 ${b.rho.toFixed(2)}（${count(b.n)} 个）`;
+  const gate = b.passed
+    ? "，过了门槛，页面显示估算"
+    : "，没过门槛（要至少 30 个、相关 ≥ 0.6），页面不显示估算";
+  const cats =
+    b.catAsked > 0
+      ? `；补查 ${count(b.catAsked)} 个事件的品类，查到 ${count(b.catLearned)} 个`
+      : "";
+  const error = b.error ? `；出错：${b.error}` : "";
+  return `${head}${when}；${read}；${check}${gate}${cats}${error}。`;
+}
+
 /** 永续采集(Y5,T7)那一行。 */
 export function perpsLine(
   r: SeriesStatus["perpsRun"],
@@ -423,9 +493,17 @@ export function perpsLine(
           ? `，${count(r.positionsFailed)} 个品种没读到`
           : "");
   const stats = r.statsDay ? `；全站统计读到 ${r.statsDay}` : "";
-  // T27：品种信息每天一次、24 小时统计每轮一次；没分到上游四个品类里的品种在总表上归「其他」。
+  // T27：24 小时统计每轮一次；没分到上游四个品类里的品种在总表上归「其他」。Z2：品种信息每小时一次（以前每天一次，
+  // 旧状态只有 infoDay），资金费率历史补了几个品种。
   const info =
-    (r.infoDay ? `；品种信息读到 ${r.infoDay}` : "；品种信息还没读到") +
+    (r.infoAt != null
+      ? `；品种信息 ${utcStamp(r.infoAt)} UTC 读（每小时一次）`
+      : r.infoDay
+        ? `；品种信息读到 ${r.infoDay}`
+        : "；品种信息还没读到") +
+    ((r.fundingBackfilled?.length ?? 0) > 0
+      ? `，资金费率历史补了 ${count(r.fundingBackfilled.length)} 个品种`
+      : "") +
     (r.statsOkAt != null ? `，24 小时统计 ${utcStamp(r.statsOkAt)} UTC` : "") +
     (uncategorized.length > 0
       ? `；${count(uncategorized.length)} 个品种没分类（总表归「其他」）：${uncategorized.slice(0, 8).join("、")}${uncategorized.length > 8 ? " 等" : ""}`
@@ -440,4 +518,46 @@ export function perpsLine(
       : "";
   const staleNote = stale ? "。行情已经超过 10 分钟没读到，过期了。" : "。";
   return `${head}${tick}；${pos}${stats}${info}${back}${err}${staleNote}`;
+}
+
+/**
+ * 永续成交与爆仓（Z5）那一行：最近一轮读了几个品种、几次请求、新存下多少笔；读满上限、没轮到、读失败、被限流分别
+ * 说一句。爆仓只有上游标出来的那部分（保险基金接管），是下限。
+ */
+export function perpsTradesLine(
+  r: SeriesStatus["perpsTrades"],
+  stale: boolean,
+  nowSec: number,
+): string {
+  const head =
+    "永续成交与爆仓（每 2 分钟一轮：成交额前 8 的品种每轮读，其余每 10 分钟；存上游标了爆仓的成交、≥ $5 万的成交和小时汇总）：";
+  if (r == null) return `${head}还没跑过。引擎启动后两到四分钟内跑第一轮。`;
+  const last =
+    `最近一轮 ${utcStamp(r.at)} UTC（${agoText(Math.max(0, nowSec - r.at))}）：` +
+    `读了 ${count(r.read)}/${count(r.due)} 个品种，${count(r.requests)} 次请求，花了 ${durationText(r.ms)}；` +
+    `新成交 ${count(r.fresh)} 笔，其中上游标了爆仓的 ${count(r.liqs)} 笔` +
+    (r.liqs > 0 ? `（${usdCompact(r.liqUsd)}）` : "") +
+    `，≥ $5 万的 ${count(r.bigs)} 笔`;
+  const lag =
+    r.capped > 0
+      ? `；${count(r.capped)} 个品种读满 5 页还有，下一轮接着读` +
+        (r.lagSec != null && r.lagSec > 0
+          ? `，最落后的读到 ${agoText(r.lagSec)}`
+          : "")
+      : "";
+  const skipped =
+    r.skipped > 0 ? `；${count(r.skipped)} 个品种这一轮没轮到` : "";
+  const failed = r.failed > 0 ? `；${count(r.failed)} 个品种没读到` : "";
+  const limited = r.rateLimited
+    ? "；被限流，这一轮停下，整个永续采集进退避"
+    : "";
+  const error = r.error ? `；报错：${r.error}` : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没读成功过。"
+      : r.lastOkAt !== r.at
+        ? `上一次读成功是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  const staleNote = stale ? "超过 10 分钟没读成功一个品种，过期了。" : "";
+  return `${head}${last}${lag}${skipped}${failed}${limited}${error}。${ok}${staleNote}`;
 }

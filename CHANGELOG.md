@@ -38,6 +38,291 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Accessibility and size check (Z12)
+
+`scripts/a11y/axe-pages.mjs` (`npm run a11y`) runs axe-core in Chromium on 15 main pages (`scripts/a11y/pages.mjs`), each in
+Chinese and English, light and dark, against a running server; serious and critical findings fail it. Before the fixes the
+two Chinese themes had 1,190 serious findings, nearly all contrast in the light theme; after them all 60 page views have no
+finding of any level.
+
+- Light theme text colors, a shade deeper on the same hue (WCAG AA, 4.5:1): `--ww-link` `#0784c3` → `#0670a6`,
+  `--ww-text-muted` `#6c757d` → `#636c74`, `--ww-up` `#00a186` → `#007a66` (and `--ww-up-strong`), `--ww-down` `#dc3545` →
+  `#c82333`. Tints and borders are still computed from the old points. `--ww-link-solid` is `#0670a6` in both themes (white
+  text 5.4; it was 4.1).
+- Links inside running text (paragraphs, empty states, hints, note strips, callouts, the developer steps) are underlined.
+- The language button's accessible name includes its visible label (「EN · 切换语言」).
+- The onboarding footnote and the record table's 「还没有结算的样本」 use the muted grey instead of the faint one; the
+  instrument cell of the liquidation ranking keeps link and tag apart; the site filter bar is a named region.
+
+`scripts/perf-budget.mjs` (`npm run perf:budget`, run after a build, and in CI after the webpack build) reads each page's
+first-load JS from the build manifests (root main files plus the chunks of the client components the page uses, gzip level
+9, polyfills and lazy chunks left out) and compares it with `docs/perf-budget.json`, which holds one budget per bundler
+(webpack for CI, Turbopack for the Docker image). A page more than 10% over its budget, or a page without one, fails;
+`--update` rewrites the current bundler's budget. 64 pages measure 670–890 kB; about 500 kB of every page is the site-wide
+translation dictionary.
+
+### 2026-12-18 — API playground (Z11)
+
+New page `/developers/playground` (tab 试用台 in the API pages' bar, linked from the overview): every operation of the
+OpenAPI table (`lib/openapi/operations.ts`) as a form. The server page folds the table into form descriptions
+(`lib/openapi/playground.ts`: path and query parameters with their enums, ranges and defaults, an example body for the
+POST) and picks real path ids from the local database (`lib/openapi/playgroundSamples.ts`: the top market, the top
+rewards market, a wallet, an event, the newest order; fixed fallbacks when a table is empty). The browser sends the
+request same-origin with the key typed into the page (cookies omitted, so the call behaves like a program's) and shows
+the status, timing, `content-type` / `cache-control` / `etag` / `retry-after` and the formatted JSON (first 60,000
+characters). The live stream is not sent from the page; its curl uses `-N`. Under the form, the same call as curl,
+TypeScript (fetch) and Python (requests), regenerated as the form changes: the key is always the environment variable
+`WHALEWATCH_API_KEY` (optional-key endpoints send it only when set), never the key typed into the page, which lives only
+in the component's state. Values are percent-encoded strictly enough to sit inside shell quotes. A unit test generates
+the three snippets for every operation (TypeScript parsed, Python checked by the acceptance kit with `ast.parse`); the
+acceptance script ran every generated curl against a local server with a developer key: 33 answered locally, the 6
+on-demand lookups that need Polymarket's Data API answered their documented upstream failure from the container, and
+every keyed endpoint refused the same call without the key; with a stand-in for the Data API and gamma in front of the
+server, all 39 answered 2xx.
+
+### 2026-12-18 — Rewards and perps liquidations in the data API (Z10)
+
+Four read-only data endpoints over tables the Z3 and Z5 loops already fill, under the same rules as the other
+`/api/data/*` endpoints (API reference §28): key optional, depth by the key owner's plan, 401 on a bad key instead of a
+silent downgrade, 400 on any bad parameter, 60-second cache with ETag, and one shared per-minute budget. Zero upstream,
+not a signal.
+
+- `GET /api/data/rewards` (`lib/dataRewards.ts`): the markets paying liquidity rewards now, highest daily rate first, with
+  the scoring max spread and min size, upstream competitiveness, price and 24 h volume, plus the count and daily total of
+  every rewarded market. The same for every plan; the /rewards page's $1,000 estimate is not included.
+- `GET /api/data/rewards/{cid}/history`: the last reading of each finished UTC day from `rewards_day`; a day with no
+  reading is null, not zero, and there are no points before the market's first recorded day. Daily only: 7 days without a
+  key, 90 with a paid key, 400 with a developer key (the table keeps 400 days, pinned by a test).
+- `GET /api/data/perps/liquidations` (`lib/perps/dataLiq.ts`): fills upstream flagged as liquidations, newest first,
+  filtered by instrument, liquidated side and size, paged back with `before` set to the previous page's `next`
+  (`<ms>:<trade id>`). 7 days without a key, 90 with a paid or developer key (the table keeps 90 days). An unknown
+  instrument answers 404.
+- `GET /api/data/perps/liquidations/history`: hourly or daily taker buys, sells, trade count and long/short liquidations
+  from `perps_trade_hour`, per instrument or site-wide, only for finished hours read in full: the window ends at the last
+  whole hour before the instruments were read through (site-wide, the earliest read time of the instruments that are not
+  lagging, the same rule as the /perps/liquidations bars). Each point says how many hours were read; an instrument counts
+  every hour from its first fill as read (no row means no trades, 0), the site total only the hours with a row (null
+  otherwise). Hourly needs a paid or developer key.
+
+Every liquidation figure is a lower bound: upstream only flags the fills its insurance fund took over. OpenAPI gains four
+operations and four response types; the MCP server goes to 0.4.1 with `get_rewards` (a `conditionId` switches to the
+history) and `get_perps_liquidations` (`view: "history"` switches to the totals). The perps pages, the guide and the docs
+stopped saying perps data stays out of the data API: their own figures still do, the liquidations are in.
+
+### 2026-12-18 — My alert record on /me (Z9)
+
+The /me 监控规则 tab gains “My alert record (last 30 days)” under the rule list (`app/me/RuleRecordPanel.tsx`), read
+from the new session endpoint `/api/me/rule-record` (`lib/ruleRecord.ts`). One row per rule: how many notifications it
+sent over the last 30 days (every kind counts) and, for rules that include large trades, smart consensus or new wallet
+cohorts, the median move in cents in the alert's direction 1 hour and 24 hours later, the settled win rate (draws left
+out, the same `settleWon` rule as /record) and, when the rule has a stake, the P&L of following each alert at its price
+with that stake until settlement (fees and slippage left out). The inbox stores one row per event and not which rule
+matched it, so each rule is matched again against the stored events with `matchWatchRule`, the same check delivery
+makes: order notices go only to order rules, per-fill rows from rounds with order pushes on only to fill rules, as at
+enqueue time; the maximum chase cannot be checked again, so a count can be slightly wider than what was received. A rule
+counts from its last save. Grades come from `alert_outcomes`; an order chain counts once, through its first fill that
+has an alert, and a consensus that grows counts its first alert only (folded per cell after picking the gradable rows).
+A cell under 10 samples shows 「样本不足（n 条）」. No new table, zero upstream, cached a minute per user and recomputed
+as soon as the rules change; the block is hidden when the user has no rules.
+
+### 2026-12-18 — Perps order-book depth chart (Z8)
+
+Each perpetual's page gains “Order-book depth (last 7 days)” (`app/perps/PerpsDepth.tsx`): resting bids (up, green)
+and asks (down, red) within ±5, ±20 or ±100 bp of the mid, one bar per hour, with the best bid–ask spread in a pane
+below, and a line above the chart giving the latest full hour's bids, asks and spread against the median of both sides
+over the hours read. The figures are upstream's hourly averages of book snapshots taken every 30 seconds, read on demand
+from `info/book-depth` (`interval=1h`, 168 full hours plus the current one in one request) when the page opens, through
+the new page endpoint `/api/perps/depth/{symbol}` (`lib/perps/depth.ts`). Nothing is stored: each instrument's reading is
+cached in the process for 30 minutes, several people opening the same instrument share one read, and the site reads at
+most 6 times a minute (60 of upstream's 1,000 weight a minute) through the same 250 ms gate as the collector. When the
+budget is spent, the collector is backing off, or upstream answers 429 (the page then pauses 60 seconds), the endpoint
+answers 429 with Retry-After and the panel says to try again later, with a Retry button and no automatic retry.
+Instruments not open yet are not read. Like the other perpetuals data, the endpoint stays out of the contract, OpenAPI
+and MCP.
+
+### 2026-12-18 — Perps liquidation alerts (Z7)
+
+After each trades round (`lib/perps/liqAlerts.ts`, rules and copy in `lib/perps/liqChannel.ts`), liquidations on one
+instrument and side less than 60 seconds apart are chained into a run, since liquidations have been sliced into blocks
+of at most $100K since 11-13 and a single fill almost never reaches the threshold. A run reaching $250,000, or
+$1,000,000 on one instrument and side within 5 minutes, is recorded in `perps_liq_alerts` with a 15-minute cooldown
+per instrument and side counted by trade time; a cascade that keeps going gets one alert every 15 minutes with the
+whole run so far. Both amounts are set on the new /manage card, which also shows a dry run: what the current amounts
+would have sent over the last 7 days and the largest runs. Telegram targets that tick 「永续爆仓」 get one message a
+round (at most 10 runs, largest first); Discord routes of kind `perps_liquidation` get one message a run. Paid users
+can set their own alert on /me (minimum per run, instruments, the side liquidated, channels), with their own
+cooldown and at most 10 a round. Every alert gives the trade times in UTC and says the figures are a lower bound.
+
+The site switch `perps_liq_alerts` is off by default and joins the switch board with its gate (a week of production
+trade data, then a look at the dry run). While it is off, the cursor (`perps_liquidations.seen_at`, new: the round a
+liquidation was read in) moves on and nothing is recorded or sent; liquidations traded before it was turned on are
+never sent; and queued notices and Discord jobs are dropped once it is turned off. `/perps/liquidations` says whether
+the alerts are open and links to the /me panel.
+
+### 2026-12-18 — Perps liquidations page (Z6)
+
+`/perps/liquidations` shows what the Z5 trade tape holds, read only from local tables (`lib/perps/liqBoard.ts`,
+`/api/perps/liquidations`, cached 60 seconds per filter, gzip and ETag through `lib/packedJson.ts`). The title says
+「上游标出的永续爆仓」 and the header chip says why every figure is a lower bound: upstream flags only fills taken over by
+the insurance fund, the liquidated side is read from the fill price against the mark, liquidations are sliced at
+$100K since 11-13, and trades are read every 2 minutes (every 10 for the quieter instruments).
+
+Four tiles (longs and shorts liquidated over 24 hours with the 7-day figure under each, the count and the largest, and
+when trades were last read); 7 days of long-up / short-down bars from `perps_trade_hour`, 1, 4 or 24 hours each in the
+visitor's own time zone; each instrument's last 24 hours, flagging instruments not read for 15 minutes; the latest 50
+liquidations with fill price and mark; and fills of $50,000 and up, filterable by instrument, taker side, size and 24
+hours or 7 days, 100 a page. Only that last table follows the filters. Each instrument page gets
+「实际爆仓（近 24 小时）」 right under the estimated liquidation map, with the instrument's hourly bars and latest 10.
+
+Unread is kept apart from zero: before the first hour read there is no bar; a site-wide hour with no row from any
+instrument has no bar; for one instrument, hours up to its last successful read with no trades are 0 and hours after it
+have no bar; a bar is lighter while its hours are still running or not read to the end (site-wide, by the earliest read
+among instruments that are not lagging). With nothing read at all the page and the panel say 「还没有记录」. The tests
+check that the 24-hour figures, the ranking and the hourly bars add up to the liquidation rows.
+
+### 2026-12-18 — Perps trades and liquidations (Z5)
+
+The perps collector gains a third step: every 2 minutes it reads the public trade tape (`info/trades`) forward from the
+last millisecond it read, `sort=asc` and following `cursor`, 100 rows a page. The endpoint weighs 10 against the
+1,000-a-minute IP budget, so the 8 instruments with the most 24-hour volume are read every round and the others every
+10 minutes, at most 5 pages an instrument and 30 requests a round; an instrument that hits the cap or is left over goes
+first next round. On 12-18 BTC-USD, the busiest by far, printed about 5 trades a minute.
+
+Three tables: `perps_liquidations` (every fill upstream flags with `liquidation_details`; 90 days),
+`perps_big_trades` (fills of $50,000 and up; 90 days) and `perps_trade_hour` (taker buys and sells, trade count and
+long and short liquidations per instrument and hour; 400 days). Upstream flags only insurance-fund backstop fills (its
+8-24 changelog says ordinary order-book liquidations do not carry the details yet, nor does auto-deleveraging), so the
+liquidation figures are a lower bound. The liquidated side is read from the fill price against the mark (below the
+mark = a long), with the taker side kept too. Settlement rows are not trades and stay out. The last millisecond read and
+its trade ids are kept per instrument (config `perps_trades_cursor`), so re-reading that millisecond never counts a trade
+twice; the detail rows, the hourly sums and the cursor move in one transaction. A 429 stops the round and puts the whole
+perps collector into its back-off. `/manage` shows the round on the market-snapshot card, a PR-only canary probe
+(`perps-trades`) reads two pages of BTC, and the tests replay the two pages read on 12-18 (162 fills, one backstop
+liquidation). Phase-C refinement: `docs/plans/2026-12-18-z-series-phase-c.md`.
+
+### 2026-12-18 — Liquidity rewards board (Z4)
+
+`/rewards` lists every market that pays a liquidity reward (from Z3's 30-minute reading), $10 a day and up by default
+($1, $50 or $100 to choose): daily reward, maximum spread, minimum size, upstream's competitiveness, category, price,
+spread, 24-hour volume and end, sortable, with a CSV export for paid keys. Each market card shows the same terms in a
+block above the order book when the market pays.
+
+For the 200 markets that pay the most, the engine now reads one side's order book per market after each rewards round
+(`POST /books`, 50 tokens a request; the other token's book is its mirror) and scores every resting order with
+Polymarket's published formula (size × ((v − s) / v)² within the maximum spread v of the size-cutoff midpoint, both
+sides, the single-sided rule outside 10–90¢) into `rewards_latest.book_*`. From that score the page estimates what
+$500 a side at the midpoint ± 1¢ would earn a day and what that is a year on $1,000. The estimate is shown only while
+the book scores rank the top 100 markets the way upstream's competitiveness does (Spearman 0.6 or more on at least 30
+markets, checked every round and at most 100 minutes old; 0.946 on 12-18) and only for books read in the last 70
+minutes; it leaves out other makers moving, fills, fees and the $1 minimum payout, and says so. Up to 100 events a round
+get their category looked up so the filter bar's category works on markets outside the 5-minute snapshot. `/manage`
+shows the book step's last round on the market-snapshot card.
+
+### 2026-12-18 — Liquidity rewards data (Z3)
+
+Polymarket pays makers a daily reward per market for resting orders near the midpoint. The engine now reads the CLOB's
+public rewards list (`/rewards/markets/multi`, 500 rows a page, highest daily reward first) every 30 minutes and stops
+after the page whose last row pays under $1 a day: on 12-18 that was 15 pages in under 16 seconds and about 7,250
+markets paying some $94,000 a day. Each market's reward terms (daily amount, maximum spread, minimum size), upstream's
+competitiveness figure, spread, 24-hour volume and both tokens go into `rewards_latest`, one row per market; each UTC
+day's reading per market goes into `rewards_day` (kept 400 days, pruned one slice of condition ids per round).
+
+Upstream's order among markets with the same daily amount is not stable between requests (over 800 markets pay exactly
+$5, over 1,800 exactly $1), so paging by offset repeats or skips a few rows at page edges. Rows are de-duplicated, and a
+market drops out of `rewards_latest` only after two complete rounds without it; a round that fails part-way writes what
+it read and counts no misses. `/manage` shows the loop's last round on the market-snapshot card, and a daily canary
+probe (`clob-rewards`) checks the first page's fields, order and cursor. No page yet: Z4 adds `/rewards`. Phase-B
+refinement: `docs/plans/2026-12-18-z-series-phase-b.md`.
+
+### 2026-12-18 — Clarifications matched to markets by gamma's id
+
+The clarifications loop (W3, 12-11) first tried to match each note's gamma market id against
+`market_latest.market_id`, but that column holds the site's own dictionary id (`series_market.id`), not gamma's.
+The two ranges never overlapped, so the local step matched nothing and every note waited for the by-id gamma lookup
+(20 a round); had the dictionary ever grown into gamma's range, a note could have been attached to the wrong market.
+The market snapshot now stores gamma's id in a new `market_latest.gamma_id` column and the local step matches on it.
+
+### 2026-12-18 — Perps: opening soon, biggest wins, funding history (Z2)
+
+Polymarket lists some perpetuals a few hours before they open (`opens_at` on `info/instruments`, since 12-15; orders
+are refused with `instrument_not_open` until then). Read live on 12-18: H200-USD carried `opens_at` 17:00 UTC and was
+already in `tickers` with zero open interest, so it sat in the `/perps` table as an ordinary row. Instrument info is
+now read every hour instead of once a day (and within 5 minutes when `tickers` brings an instrument with no info yet),
+`perps_instruments` keeps `opens_at`, and an instrument whose opening time is still ahead is listed above the table
+under 「即将开盘」 with its category, maximum leverage, opening time and a live countdown. It is left out of the
+instrument count, the open-interest total, the category tabs and the funding rankings, and it moves into the table on
+the first refresh after the opening time; its own page says it is not open yet.
+
+`/perps/leaderboard` gains a fifth tab, 「单笔盈利」, from `leaderboard/wins`: one row per close (address, instrument,
+side, profit, the leverage when the closing fills executed, and when), the same address can hold several rows, and
+upstream gives at most the top 100 (`limit` 1–100, no `offset`) for day, week, month or all. Cached 5 minutes and
+sharing the leaderboard's back-off after a 429.
+
+The first time the collector sees an instrument it backfills 30 days of upstream funding settlements from
+`info/funding` (paged back by `end_timestamp`; a `cursor` is refused) into a new table, `perps_funding_hour` (one row
+per instrument and settled hour, 400 days), at most 3 instruments a minute and never while a positions round is
+running. The funding grid on `/perps/funding` and the funding curves use the site's own hourly reading where it has
+one and the settlement record otherwise; the notes say when earlier cells come from upstream. `/manage` shows when
+instrument info was last read and how many instruments have their history. The upstream route registry now lists the
+perps routes the site calls (instruments, statistics, portfolio, leaderboard wins, funding).
+
+Correction: a funding rate below 0.001% (an hourly settlement of 2.2e-9, seen in the backfilled record) was printed in
+exponent form, `+2.2e-7%`. Tiny rates now print as plain decimals with two significant digits (`+0.00000022%`), and a
+rate that rounds to nothing prints `0.0000%`.
+
+### 2026-12-18 — Directional markets read the way upstream labels them (Z1)
+
+Protocol V2 directional events (`moduleType: "directional"` on the gamma event) mark each market as a threshold line,
+a bucket or a void (`instrumentKind`, with `instrumentIndex`, 1 = lowest), per the official market-details page. The
+ladder reader (T34) now takes that structure when it is there: threshold lines become an "at or above" ladder ordered
+by `instrumentIndex` (values still read from the titles, such as "$100,000 or higher"; if they do not rise with the
+index, no ladder is drawn), buckets become a range ladder whose edges come from the lines (n lines cut n + 1 buckets;
+titles are the fallback), and void markets stay out. Events without the field are read exactly as before. On the
+wallet page, a holding in a directional market shows which bucket or line it is, from the `metadata.instrument` that
+`/v2/positions` rows carry since 12-15. The `gamma-ladder` probe also counts directional events and instrument kinds
+(folded into that probe rather than a new one). None of the bitcoin ladders read on 12-18 carried these fields yet.
+
+### 2026-12-18 — Discord services menu: page links in a grouped card (Y-series follow-up)
+
+`/services` (and `/help`) used to list every page as one line of the reply text, which Discord cuts at 1,900 characters
+here. It was full: three entries had already been dropped to make room for new pages (the system status page, the
+feature guide `/guide`, and the 聪明钱分歧 line). Bot-answered services still sit in the text with their command; the
+page entries now go in one card (embed) under the text, one field per site-navigation group (总览, 市场, 资金, 鲸鱼,
+信号与战绩, 帮助, 账户), each page a link. The text is now about 820 characters and the card about 1,500 of Discord's 6,000,
+so new pages no longer push old ones out. `/guide` and 聪明钱分歧 are back, and the four perps sub-pages (funding board,
+whale positions, open/close flow, leaderboard) have their own links. A test keeps each entry in the same group as on
+the site navigation. The status page stays out (it is not in the navigation or the sitemap).
+
+### 2026-12-18 — US-site probe: slug prefixes seen on the live gateway (Y-series follow-up)
+
+A web-fetch read of `gateway.polymarket.us/v1/events` on 2026-12-18 showed older sports events with a product prefix
+(`aec-nfl-phi-gb-2025-11-10`, where the international site has `nfl-phi-gb-2025-11-10`). The `us-gateway` probe now also
+tries each slug without an `aec-` / `tec-` prefix before matching; a hit still needs the title and date to agree. The probe
+remains PR-only and the site still does not use this source.
+
+### 2026-12-18 — Perps fixes after reading the live API (Y-series follow-up)
+
+The perps routes that phase 4 wrote from the documentation alone (`info/instruments`, `info/statistics`,
+`info/portfolio`, the leaderboard's `roi` / `notional` / `account_value` sorts and `offset`) were read once through a web
+fetch on 2026-12-18 (the GitHub runner is still down). Four things differed from the docs and are fixed:
+
+- **Pre-IPO instruments were filed under 「其他」.** Upstream has a fifth category, `pre_ipo` (8 instruments such as
+  OpenAI and Stripe, all isolated-only); it now maps to Pre-IPO, and the prediction × perps pairing (T33) uses it, so
+  Pre-IPO perps can pair with listing and valuation markets (the name list it relied on was empty).
+- **Delisted instruments would stay on /perps with frozen numbers.** Delisted instruments simply vanish from
+  `info/instruments` (none carries `settlement`). An instrument missing from a full daily list whose ticker has not
+  updated for an hour is now marked delisted and leaves the board; it comes back if it reappears. A short list (under 10
+  rows or under half the listed instruments) delists nothing.
+- **The perps wallet page now shows leverage and an estimated liquidation price.** `info/portfolio` positions carry
+  `leverage` after all. The estimate uses the T31 formula and carries its caveats (without the top-1,000 line, which
+  does not apply to one account's full portfolio).
+- **Gate P2 no longer counts an incomplete answer as a confirmed close.** The portfolio answer has a `coverage` object
+  (`metadata_available`, `missing_instrument_ids`). A false-close sample whose instrument the answer left out is now
+  recorded as failed (outside the denominator) instead of "close confirmed", which would have flattered the false-close
+  rate. The wallet page says which instruments were not read.
+
+Comments that said "not tested" on these routes now say what the live read showed.
+
 ### 2026-12-18 — AI explainers, admin preview only (AI 解读, Y18)
 
 With `ANTHROPIC_API_KEY` set and the new switch `ai_explain` on (off by default, logged in the switch log), the engine

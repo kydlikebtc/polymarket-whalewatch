@@ -28,6 +28,10 @@
 | `/api/data/categories`           | `GET`                 | 可选 API key  | 60s   | 数据接口：分品类合计（§23）                   |
 | `/api/data/whales`               | `GET`                 | 可选 API key  | 60s   | 数据接口：聪明钱池与官方盈利榜（§23）         |
 | `/api/data/index/{id}`           | `GET`                 | 可选 API key  | 60s   | 数据接口：每日指数（§23）                     |
+| `/api/data/rewards`              | `GET`                 | 可选 API key  | 60s   | 数据接口：此刻有流动性奖励的市场（§28）       |
+| `/api/data/rewards/{cid}/history`| `GET`                 | 可选 API key  | 60s   | 数据接口：一个市场每天的流动性奖励（§28）     |
+| `/api/data/perps/liquidations`   | `GET`                 | 可选 API key  | 60s   | 数据接口：永续爆仓明细（§28）                 |
+| `/api/data/perps/liquidations/history` | `GET`           | 可选 API key  | 60s   | 数据接口：永续成交与爆仓汇总（§28）           |
 | `/api/stream`                    | `GET`                 | API key       | 无    | 实时流：大单和鲸鱼动作（SSE，§24）            |
 | `/api/orders`                    | `GET`                 | API key       | 无    | 合单列表：每张合单现在的样子（§25）           |
 | `/api/orders/{id}`               | `GET`                 | API key       | 无    | 一张合单：明细、链上事件、盘口（§25）         |
@@ -62,7 +66,7 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **信号**         | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动                                     |
 | **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`、`/api/oi-history/{cid}`                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
-| **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`、`/api/data/index/{id}` | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号               |
+| **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`、`/api/data/index/{id}`、`/api/data/rewards`、`/api/data/rewards/{cid}/history`、`/api/data/perps/liquidations`、`/api/data/perps/liquidations/history` | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号               |
 | **实时流**       | `/api/stream`                                                                                                                               | **零上游调用**——每 5 秒读一次本地表，有新的就推；断线最多补 1 小时，**不保证送达**；不是信号             |
 | **合单**         | `/api/orders`、`/api/orders/{id}`                                                                                                           | **零上游调用**——读本地的合单表，回答每张合单现在的样子；事件本身走 `bus[]`、webhook 和实时流；不是信号   |
 | **钱包情报**     | `/api/wallets/intel`                                                                                                                        | **零上游调用**——只读本站本地库里已有的钱包读数；本站没见过的地址回 `known: false`，不去上游补；不是信号 |
@@ -1556,6 +1560,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-12-18** 数据接口新增四条端点（§28）：`GET /api/data/rewards`（此刻有流动性奖励的市场，按每天奖励排）、
+  `GET /api/data/rewards/{cid}/history`（一个市场每天的奖励，只有日线）、`GET /api/data/perps/liquidations`（永续
+  爆仓明细，下限，`before` 往回翻页）、`GET /api/data/perps/liquidations/history`（永续每小时或每天的主动买卖额、
+  多空爆仓额）。key 可带可不带，分档、限流、缓存和报错同 §23；永续明细不带 key 往回 7 天，付费和 dev 90 天。MCP
+  server 加两个只读工具 `get_rewards`、`get_perps_liquidations`（0.4.1）。additive，既有端点零变更。
 
 - **2026-12-17** **合作方**（Builder 合作包）：运营者可以给一把 key 挂一个合作方，存它自己的下单链接参数。
   挂了的 key 收到的 webhook bus 事件（§10）和实时流的 `item`、`order`（§24）多一个 `links.trade`（带它参数的
@@ -4056,3 +4066,226 @@ curl -s -X POST "$BASE/api/wallets/intel" \
 | `sameEntity` | 疑似同一人：`{ wallets, strong }`，`wallets` 是同一组的其他钱包，`strong` = 有链上资金往来的证据（否则只是动作高度同步）。**站点没公开这项时整个字段不出现**；公开时不在任何组里是 `null`。 |
 
 别把 `known: false` 读成「这个钱包没交易过」：它只说明本站没注意过它（没进过提醒、没上过榜、没被查过）。
+
+## 28. 数据接口：流动性奖励与永续爆仓
+
+2026-12-18 新增：两组本站自己攒下的读数，站内 `/rewards` 和 `/perps/liquidations` 读的同一份。全部读本地表，
+**零上游**；不是信号：没有事件 id、不推送、不进战绩。key、分档、`401` / `403` / `400`、限流（和 §23 的各条
+端点共用一份预算）、60 秒缓存、`ETag` 和每个响应都带的 `updatedAt` / `plan` / `notice`，规矩和 §23 一样。
+
+- **流动性奖励：** 奖励循环每 30 分钟读一次 CLOB 的奖励列表，存下每天奖励不少于 $1 的市场（12 月中旬大约
+  7,200 个，每天合计约 $94,000），每个市场每个 UTC 日再记一行。列表是此刻的快照，各档一样；历史只有日线。
+- **永续爆仓：** 永续成交循环每 2 分钟读一次各品种的成交，上游标为爆仓的成交存 90 天，每个品种每小时的
+  买卖额和爆仓额存 400 天。**每个爆仓数都是下限：** 上游只给保险基金接管（`method: "backstop"`）的成交打爆仓
+  标记，在盘口里成交掉的强平单和自动减仓不标。被强平的是哪一方上游不给，本站按成交价和标记价推：成交价低于
+  标记价是多头被强平，高于是空头。
+
+各档能往回多远：
+
+| 端点                                   | `free`（不带 key） | `paid`                 | `dev`                   |
+| -------------------------------------- | ------------------ | ---------------------- | ----------------------- |
+| `/api/data/rewards`                    | 此刻的快照         | 同左                   | 同左                    |
+| `/api/data/rewards/{cid}/history`      | 日线 7 天          | 日线 90 天             | 日线 400 天（本站只留 400 天） |
+| `/api/data/perps/liquidations`         | 7 天               | 90 天                  | 90 天（明细只留 90 天） |
+| `/api/data/perps/liquidations/history` | 日线 7 天          | 日线、小时线 90 天     | 日线、小时线 400 天     |
+
+- 免费档要小时线回 `403`；天数超过上限截到上限，响应里的 `days` 是实际给的天数、`maxDays` 是上限。
+- 奖励和永续成交都是这一版上线才开始记的：「90 天」要等真攒够了天数。历史响应带 `recordedSince`，在那之前
+  没有点，不是 0。
+
+```bash
+# 不带 key：每天奖励前 20 的市场、近 7 天的 BTC 爆仓（≥ $100k）
+curl -s "https://whalewatch.wired.fund/api/data/rewards?limit=20" | jq '.rows[] | {question, ratePerDay, maxSpreadCents, minSize}'
+curl -s "https://whalewatch.wired.fund/api/data/perps/liquidations?instrument=btc-usd&minUsd=100000" | jq '.rows[] | {ts, liquidated, notional}'
+
+# 付费会员的 key：近 30 天全站每小时的多空爆仓额
+curl -s -H "x-feed-token: $WHALEWATCH_KEY" \
+  "https://whalewatch.wired.fund/api/data/perps/liquidations/history?interval=1h&days=30" | jq '.points[] | {ts, liqLongUsd, liqShortUsd}'
+```
+
+### `GET /api/data/rewards`
+
+此刻有流动性奖励的市场，按每天奖励从高到低。站内 `/rewards` 上「$1,000 挂单的估算」不在这里：那是页面上的
+读数，有自己的门槛。
+
+| 参数            | 说明                                                                   |
+| --------------- | ---------------------------------------------------------------------- |
+| `limit`         | 最多给几行，1–1000，默认 100                                           |
+| `minRatePerDay` | 只要每天奖励不少于它的市场（美元），0–1000000 的数，默认 0；不对回 400 |
+
+```typescript
+interface DataRewards {
+  updatedAt: number;
+  plan: string; // free / paid / dev —— 开放集
+  limit: number; // 回显
+  readAt: number | null; // 奖励列表最近一次读成功的时刻；还没读到过为 null
+  stale: boolean; // 最近一次读成功超过 100 分钟（或从没读到过）
+  markets: number; // 此刻有奖励的市场一共几个（不看 minRatePerDay）
+  totalRatePerDay: number; // 它们每天的奖励合计（美元）
+  minRatePerDay: number; // 回显
+  matched: number; // 每天奖励不少于 minRatePerDay 的市场几个（rows 最多 limit 行）
+  rows: {
+    conditionId: string;
+    rank: number; // 最近一次读到它时，按每天奖励排第几（1 起）
+    question: string;
+    groupItemTitle: string | null; // 多选事件里的这一项
+    marketSlug: string | null;
+    eventSlug: string | null;
+    category: string | null; // 一级品类（按事件）；不知道为 null
+    ratePerDay: number; // 每天的奖励（美元）
+    maxSpreadCents: number; // 计分的最大价差（美分）：挂单离中间价不超过它才计分
+    minSize: number; // 计分的最小份数
+    competitiveness: number | null; // 上游给的 market_competitiveness（口径没公开，只作参考）
+    spread: number | null; // 买一卖一价差（0–1）
+    volume24h: number | null; // 美元
+    price: number | null; // 第一个结果的价（0–1）
+    outcome0: string | null;
+    outcome1: string | null;
+    marketEnd: number | null; // 市场的截止时刻
+    firstSeen: number; // 本站第一次在奖励列表里见到它
+    seenAt: number; // 最近一次见到它
+  }[];
+  notice: string;
+}
+```
+
+- 上游的奖励列表里同额的市场每次排的顺序不一样，翻页时会重复、漏掉几个。本站去了重，一个市场连着两轮完整的
+  读数都没出现才删，所以偶尔有一个刚结束奖励的市场多留一轮（`seenAt` 比 `readAt` 早）。
+- 计分规则和每天怎么分钱见 Polymarket 的流动性奖励文档；本站只转述上游给的参数，不保证你挂单能拿到多少。
+
+### `GET /api/data/rewards/{cid}/history`
+
+一个市场每天的奖励：那个 UTC 日奖励循环最后一次读到的每天奖励、最大价差、最小份数。`cid` 格式不对回 `400`；
+本站从没记到过这个市场的奖励不是错误，回 `200`、`points` 为空。
+
+| 参数       | 说明                                                                           |
+| ---------- | ------------------------------------------------------------------------------ |
+| `interval` | 只有 `1d`（默认）；别的值回 400                                                |
+| `days`     | 往回几天，正整数，默认 7；超过这一档的上限截到上限（见上面的分档表）           |
+
+```typescript
+interface DataRewardHistory {
+  updatedAt: number;
+  plan: string;
+  interval: string; // 回显：1d
+  days: number; // 实际给的天数
+  maxDays: number; // 这一档最多几天
+  conditionId: string; // 小写
+  current: {
+    question: string;
+    groupItemTitle: string | null;
+    marketSlug: string | null;
+    eventSlug: string | null;
+    rank: number;
+    ratePerDay: number;
+  } | null; // 它此刻在奖励列表里的样子；此刻没有奖励为 null
+  window: { from: number; to: number } | null; // 只给过完的 UTC 日（今天不在里面）；从没记到过为 null
+  recordedSince: number | null; // 本站第一次记到这个市场的奖励那天（这个市场的，不是全站）
+  points: {
+    ts: number; // 那一天 UTC 0 点
+    day: string; // YYYY-MM-DD
+    ratePerDay: number | null; // 那天没有读数为 null，不是 0
+    maxSpreadCents: number | null;
+    minSize: number | null;
+  }[]; // 按天升序，一天一项；recordedSince 以前没有项
+  notice: string;
+}
+```
+
+- **那天没有读数是 `null`：** 那天它不在每天 ≥ $1 的列表里（奖励停了或者降到了 $1 以下），或者那天奖励循环
+  一次都没读成。两种分不开，都不是 0。
+- 一天里奖励改过的，这里是那天最后一次读到的；一天之内的变化不留。
+
+### `GET /api/data/perps/liquidations`
+
+永续爆仓明细：上游标为爆仓的成交，新的在前，一页最多 `limit` 行，用 `before` 往回翻。
+
+| 参数         | 说明                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| `instrument` | 品种：小写的交易对，和 `/perps` 页地址里的一样（`btc-usd`），不分大小写；不给是全部品种；格式不对回 400，不认识的品种回 404 |
+| `side`       | 被强平的一方：`long` / `short`；不给是两边                                                     |
+| `minUsd`     | 名义额不少于它（美元），0–1000000000 的数，默认 0                                              |
+| `days`       | 往回几天，正整数，默认 7；超过这一档的上限截到上限（不带 key 7 天，付费和 dev 90 天）          |
+| `limit`      | 最多给几行，1–1000，默认 100                                                                  |
+| `before`     | 翻页：上一页响应里的 `next`，原样放进来                                                       |
+
+```typescript
+interface DataPerpsLiquidations {
+  updatedAt: number;
+  plan: string;
+  days: number; // 实际给的天数
+  maxDays: number; // 这一档最多几天
+  limit: number; // 回显
+  instrument: string | null; // 回显（小写）；没筛为 null
+  side: string | null; // 回显：long / short；没筛为 null
+  minUsd: number; // 回显
+  window: { from: number; to: number }; // from = 此刻往回 days 天，to = 此刻
+  lowerBound: true; // 每个数都是下限
+  rows: {
+    tradeId: number; // 上游的成交编号（≤ 9e15，在 JS 安全整数以内）
+    instrument: string; // 小写交易对：btc-usd
+    display: string; // 页面上的名字：BTC-USD
+    ts: number; // 成交时刻（unix 秒）
+    tsMs: number; // 同一刻的毫秒
+    liquidated: string; // 被强平的一方：long / short（按成交价和标记价推）
+    takerSide: string; // 主动方：buy / sell
+    price: number;
+    quantity: number; // 合约数
+    notional: number; // 价 × 数量（美元）
+    mark: number | null; // 上游给的标记价
+    method: string | null; // 上游给的接管方式（今天只有 backstop）
+  }[]; // 新的在前
+  next: string | null; // 还有更早的：下一页把它原样放进 before；这一页不满 limit 行为 null
+  notice: string;
+}
+```
+
+- **翻页：** 下一页带同样的参数，再加 `before=<next>`；`next` 是这一页最后一行的 `<毫秒>:<tradeId>`，只给比它早的。
+  时间窗每次都从此刻往回算 `days` 天，翻到窗口的起点就没有下一页了。
+- 一次大的强平在上游会切成好几笔成交：同一个品种、同一方向、相隔几秒的一串行。要按「一次爆仓」看，自己按
+  时间把它们合起来（站内爆仓提醒的口径：同品种同方向、相邻两笔相隔不超过 60 秒算一串）。
+
+### `GET /api/data/perps/liquidations/history`
+
+永续每小时或每天的成交和爆仓汇总：主动买入额、主动卖出额、成交笔数、多头和空头被强平的名义额、爆仓笔数。
+不给品种是全站合计。
+
+| 参数         | 说明                                                                          |
+| ------------ | ----------------------------------------------------------------------------- |
+| `interval`   | `1d`（默认）/ `1h`；小时线要付费会员或 dev 的 key，免费档回 403               |
+| `days`       | 往回几天，正整数，默认 7；超过这一档、这种粒度的上限截到上限（见上面的分档表） |
+| `instrument` | 品种（同上）；不给是全站合计；格式不对回 400，不认识的品种回 404              |
+
+```typescript
+interface DataPerpsLiqHistory {
+  updatedAt: number;
+  plan: string;
+  interval: string; // 回显：1d / 1h
+  days: number;
+  maxDays: number;
+  instrument: { instrumentId: number; slug: string; display: string } | null; // 全站合计为 null
+  window: { from: number; to: number } | null; // 本站还没读到过成交为 null
+  readThrough: number | null; // 读到了哪一刻（窗口的终点由它往前取整）
+  recordedSince: number | null; // 本站第一次读到成交的那个小时（给了品种是这个品种的）
+  lowerBound: true; // 爆仓额、爆仓笔数是下限
+  points: {
+    ts: number; // 这一根的起点（日线是 UTC 0 点）
+    hours: number; // 这一根里读到了几个小时（小时线 0 或 1，日线最多 24）
+    buyUsd: number | null; // 主动买入额（美元）；hours 为 0 时这一项和下面几项都是 null
+    sellUsd: number | null; // 主动卖出额
+    trades: number | null; // 成交笔数（不含品种结算时的平仓）
+    liqLongUsd: number | null; // 多头被强平的名义额（美元）
+    liqShortUsd: number | null; // 空头被强平的名义额
+    liqCount: number | null; // 爆仓笔数
+  }[]; // 按 ts 升序；recordedSince 以前没有项
+  notice: string;
+}
+```
+
+- **只给过完、读全了的时段：** 窗口的终点是 `readThrough` 往前最后一个整点（日线是 UTC 0 点）。给了品种，
+  `readThrough` 是这个品种最近一次读成功的时刻；全站是 15 分钟内读成功过的在线品种里最早的那一个（都落后了，
+  按读到过的品种里最早的那个）——和 `/perps/liquidations` 页面上的柱子同一条。
+- **`hours` 怎么数：** 给了品种，它第一次有成交以后、`readThrough` 以前的每个小时都算读到了，那一小时没有
+  成交记 0；全站只有某个品种有成交行的小时才算读到了（最忙的 BTC 每分钟都有成交，一行都没有就是没读到）。
+  `hours` 为 0 时各项是 `null`，不是 0。
+- 买卖说的是主动成交（吃单）那一方；爆仓额是下限（见本节开头）。

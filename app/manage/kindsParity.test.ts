@@ -59,7 +59,7 @@ describe("TG 投递种类 ↔ /manage 勾选清单", () => {
   it("新能力默认关 —— 内容引擎三类与 cohort 都不该出厂就推", () => {
     // 「新增种类一律默认关,运营者显式勾选才推」是 2026-08-28 立的规矩,
     // 这里把它钉死,免得下一个新类型顺手默认开。
-    for (const kind of ["cohort", "accumulation", "pulse", "scorecard", "weekly", "moves", "overview", "perps_whale"] as const) {
+    for (const kind of ["cohort", "accumulation", "pulse", "scorecard", "weekly", "moves", "overview", "perps_whale", "perps_liquidation"] as const) {
       expect(DEFAULT_TG_KINDS[kind], `「${kind}」出厂应为关`).toBe(false);
     }
   });

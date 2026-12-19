@@ -11,6 +11,16 @@ import {
   DATA_SITE_INTERVALS,
   DATA_WHALES_DEFAULT_LIMIT,
   DATA_WHALES_MAX_LIMIT,
+  DATA_PERPS_INSTRUMENT_RE,
+  DATA_PERPS_INTERVALS,
+  DATA_PERPS_LIQ_DEFAULT_LIMIT,
+  DATA_PERPS_LIQ_MAX_LIMIT,
+  DATA_PERPS_LIQ_SIDES,
+  DATA_PERPS_MAX_MIN_USD,
+  DATA_REWARDS_DEFAULT_LIMIT,
+  DATA_REWARDS_INTERVALS,
+  DATA_REWARDS_MAX_LIMIT,
+  DATA_REWARDS_MAX_RATE,
   type DataInterval,
 } from "../dataApiRules";
 import {
@@ -207,6 +217,12 @@ const indexIdPath = (what: string): ParamSpec => ({
   in: "path",
   description: `指数的短名(不带版本):smart-buy-share、whale-net-inflow、wipeout-cost、fresh-longshot-bets。${what}不认识的短名、还没公开的指数(fresh-longshot-bets 在运营者打开公开开关之前)回 404。`,
   schema: { type: "string", pattern: "^[a-z0-9-]+(\\.csv)?$" },
+});
+const perpsInstrument = (what: string): ParamSpec => ({
+  name: "instrument",
+  in: "query",
+  description: `永续品种:小写的交易对,和 /perps 页地址里的一样(btc-usd),不分大小写。${what}格式不对回 400,不认识的品种回 404。`,
+  schema: { type: "string", pattern: DATA_PERPS_INSTRUMENT_RE.source },
 });
 const DATA_ERROR_NOTES: Partial<Record<ErrorStatus, string>> = {
   400: "参数不对。数据接口的参数非法时一律回 400,不静默回落默认值。",
@@ -640,6 +656,121 @@ export const OPERATIONS: OperationSpec[] = [
       ...DATA_ERROR_NOTES,
       404: "不认识的短名,或者这个指数还没公开。",
     },
+  },
+
+  {
+    path: "/api/data/rewards",
+    operationId: "getDataRewards",
+    tag: "data",
+    summary: "流动性奖励:此刻有奖励(每天 ≥ $1)的市场",
+    description: `${DATA_NOTE}奖励循环每 30 分钟读一次 CLOB 的奖励列表;此刻的快照,各档一样(只是限流不同)。按每天奖励从高到低。不带估算(那是页面上的读数,有自己的门槛)。60 秒缓存。`,
+    anchor: "get-apidatarewards",
+    auth: "optional",
+    params: [
+      dataLimit(
+        DATA_REWARDS_DEFAULT_LIMIT,
+        DATA_REWARDS_MAX_LIMIT,
+        "最多给几行(按每天奖励排)。",
+      ),
+      {
+        name: "minRatePerDay",
+        in: "query",
+        description: `只要每天奖励不少于它的市场(美元)。不是 0–${DATA_REWARDS_MAX_RATE} 的数回 400。`,
+        schema: {
+          type: "number",
+          minimum: 0,
+          maximum: DATA_REWARDS_MAX_RATE,
+          default: 0,
+        },
+      },
+    ],
+    ok: "DataRewardsResponse",
+    errors: [400, 401, 429, 500],
+    retryAfter: true,
+    errorNotes: DATA_ERROR_NOTES,
+  },
+  {
+    path: "/api/data/rewards/{conditionId}/history",
+    operationId: "getDataRewardHistory",
+    tag: "data",
+    summary: "流动性奖励历史:一个市场每天的奖励",
+    description: `${DATA_NOTE}只有日线:每个 UTC 日最后一次读到的每天奖励、最大价差、最小份数,只给过完的日子;本站只留 400 天。那天没有读数(不在每天 ≥ $1 的列表里,或者奖励循环没读到)是 null,不是 0。这个市场本站从没记到过奖励不是错误:回 200、points 为空。60 秒缓存。`,
+    anchor: "get-apidatarewardscidhistory",
+    auth: "optional",
+    params: [cidPath, dataInterval(DATA_REWARDS_INTERVALS), dataDays],
+    ok: "DataRewardHistoryResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: DATA_ERROR_NOTES,
+  },
+  {
+    path: "/api/data/perps/liquidations",
+    operationId: "getDataPerpsLiquidations",
+    tag: "data",
+    summary: "永续爆仓明细:上游标为爆仓的成交",
+    description: `${DATA_NOTE}上游只给保险基金接管的成交打爆仓标记,所以每个数都是下限。新的在前,用响应里的 next 往回翻。往回几天按档给:不带 key 7 天,付费和 dev 90 天(明细只留 90 天)。60 秒缓存。`,
+    anchor: "get-apidataperpsliquidations",
+    auth: "optional",
+    params: [
+      perpsInstrument("不给是全部品种。"),
+      {
+        name: "side",
+        in: "query",
+        description:
+          "被强平的一方:long 多头 / short 空头;不给是两边。别的值回 400。",
+        schema: { type: "string", enum: [...DATA_PERPS_LIQ_SIDES] },
+      },
+      {
+        name: "minUsd",
+        in: "query",
+        description: `名义额不少于它(美元)。不是 0–${DATA_PERPS_MAX_MIN_USD} 的数回 400。`,
+        schema: {
+          type: "number",
+          minimum: 0,
+          maximum: DATA_PERPS_MAX_MIN_USD,
+          default: 0,
+        },
+      },
+      {
+        ...dataDays,
+        description:
+          "往回几天。不是正整数回 400;超过这一档的上限截到上限(不带 key 7 天,付费和 dev 90 天),实际天数在响应的 days 里回显。",
+      },
+      dataLimit(
+        DATA_PERPS_LIQ_DEFAULT_LIMIT,
+        DATA_PERPS_LIQ_MAX_LIMIT,
+        "最多给几行。",
+      ),
+      {
+        name: "before",
+        in: "query",
+        description:
+          "翻页:上一页响应里的 next(`<毫秒>:<trade_id>`),只要比它早的。格式不对回 400。",
+        schema: { type: "string", pattern: "^\\d{1,16}:\\d{1,16}$" },
+      },
+    ],
+    ok: "DataPerpsLiquidationsResponse",
+    errors: [400, 401, 404, 429, 500],
+    retryAfter: true,
+    errorNotes: { ...DATA_ERROR_NOTES, 404: "不认识的品种。" },
+  },
+  {
+    path: "/api/data/perps/liquidations/history",
+    operationId: "getDataPerpsLiqHistory",
+    tag: "data",
+    summary: "永续成交与爆仓汇总:每小时或每天",
+    description: `${DATA_NOTE}每一根:主动买入额、主动卖出额、成交笔数、多头和空头被强平的名义额(下限)、爆仓笔数,带读到了几个小时(hours,0 时各项是 null)。只给过完、读全了的时段;本站只留 400 天。不给品种是全站合计。60 秒缓存。`,
+    anchor: "get-apidataperpsliquidationshistory",
+    auth: "optional",
+    params: [
+      dataInterval(DATA_PERPS_INTERVALS),
+      dataDays,
+      perpsInstrument("不给是全站合计。"),
+    ],
+    ok: "DataPerpsLiqHistoryResponse",
+    errors: [400, 401, 403, 404, 429, 500],
+    retryAfter: true,
+    errorNotes: { ...DATA_ERROR_NOTES, 404: "不认识的品种。" },
   },
 
   // ---------------------------------------------------------------- 实时流

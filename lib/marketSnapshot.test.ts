@@ -173,7 +173,21 @@ describe("parseSnapshotRow", () => {
       token0: "70011",
       token1: "70012",
       holdingRewards: null,
+      gammaId: 1001,
     });
+  });
+
+  it("gamma 自己的 id:数字或数字串都认,别的是 null", () => {
+    const id = (v: unknown) =>
+      parseSnapshotRow(gammaRow(1, { id: v }))!.gammaId;
+    expect(id("7668809")).toBe(7668809);
+    expect(id(" 42 ")).toBe(42);
+    expect(id(512)).toBe(512);
+    expect(id("0")).toBeNull();
+    expect(id("12a")).toBeNull();
+    expect(id(-3)).toBeNull();
+    expect(id(1.5)).toBeNull();
+    expect(id(undefined)).toBeNull();
   });
 
   it("两个结果的 token id:字符串化的数组、真数组都读;不是两个、不是数字串的不认", () => {
@@ -858,6 +872,21 @@ describe("runMarketSweep", () => {
     // 下一轮上游不给了:跟着变成 NULL(看不出来),不留旧值。
     await sweep(db, fakeList([[gammaRow(1)]], false), T0 + 325);
     expect(read()[0]).toEqual({ condition_id: cid(1), holding_rewards: null });
+    db.close();
+  });
+
+  it("gamma 的 id 写进 gamma_id,和本站字典的 market_id 分开", async () => {
+    const db = openDb(":memory:");
+    await sweep(db, fakeList([[gammaRow(1), gammaRow(2)]], false), T0 + 25);
+    expect(
+      all(
+        db,
+        "SELECT condition_id, gamma_id, market_id = gamma_id AS same FROM market_latest ORDER BY rank",
+      ),
+    ).toEqual([
+      { condition_id: cid(1), gamma_id: 1001, same: 0 },
+      { condition_id: cid(2), gamma_id: 1002, same: 0 },
+    ]);
     db.close();
   });
 
