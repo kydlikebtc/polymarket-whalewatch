@@ -40,6 +40,21 @@ jobs:
       # workflow triggers on push/pull_request only).
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # PR CI checks GitHub's synthetic merge and needs its first parent.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+          persist-credentials: false
+
+      - name: Determine CI scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mode="$(node .github/scripts/ci-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$PR_HEAD_SHA")"
+          printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
+          printf 'CI scope: %s\n' "$mode" >> "$GITHUB_STEP_SUMMARY"
 
       # Node 22 mirrors the Dockerfile, which uses node:22-bookworm-slim for
       # BOTH the builder and the runner stage. Keeping CI on the same major
@@ -47,7 +62,7 @@ jobs:
       # (package.json has no "engines" field, so the Dockerfile is the only
       # place this project actually pins a Node version.)
       #
-      # `cache: 'npm'` is stated explicitly and stays that way. setup-node v5
+      # Keep the npm cache for full CI; prose-only runs do not need dependencies. setup-node v5
       # added implicit caching driven by package.json's `packageManager` field
       # and v6 narrowed that to npm only, but this project declares no
       # `packageManager`, so the implicit path would cache nothing. The explicit
@@ -57,21 +72,36 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: 'npm'
+          cache: ${{ steps.scope.outputs.mode != 'docs' && 'npm' || '' }}
+
+      - name: Test CI scope rules
+        run: node --test .github/scripts/ci-scope.test.mjs
+
+      - name: Check prose-only changes
+        if: steps.scope.outputs.mode == 'docs'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Check conflict markers without rejecting intentional Markdown spaces.
+          git -c core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab diff --check "$BASE_SHA" HEAD --
+          echo 'Narrative Markdown only: full application checks intentionally not run.' >> "$GITHUB_STEP_SUMMARY"
 
       # npm ci, not npm install: package-lock.json is committed and CI should
       # fail loudly on lockfile drift rather than silently resolving around it.
       # better-sqlite3 is a native module; ubuntu-latest ships python3/make/g++,
       # matching what the Dockerfile builder stage installs for the same reason.
       - name: Install dependencies
+        if: steps.scope.outputs.mode != 'docs'
         run: npm ci
 
       - name: Typecheck
+        if: steps.scope.outputs.mode != 'docs'
         run: npm run typecheck
 
       # vitest run. No secrets are wired into this workflow on purpose: the
       # suite passes against a bare checkout with no .env file present.
       - name: Unit tests
+        if: steps.scope.outputs.mode != 'docs'
         run: npm test
 
       # `next build`, and specifically the **webpack** one. Not redundant with
@@ -108,6 +138,7 @@ jobs:
       # for a second full build to learn the same thing a few minutes earlier is
       # not worth the CI minutes.
       - name: Build (webpack — validates route export shape)
+        if: steps.scope.outputs.mode != 'docs'
         run: npm run build:webpack
 
       # First-load JS per page against docs/perf-budget.json (Z12): fails when a
@@ -116,4 +147,5 @@ jobs:
       # change, refresh the budget with `node scripts/perf-budget.mjs --update`
       # following `npm run build:webpack` and commit the JSON.
       - name: First-load JS budget
+        if: steps.scope.outputs.mode != 'docs'
         run: npm run perf:budget
