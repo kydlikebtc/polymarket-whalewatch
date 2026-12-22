@@ -133,7 +133,6 @@ export default async function RootLayout({
             零字体请求，首屏不闪、离线也一致。
             只留 JetBrains Mono：全站唯一的等宽用处是代码面板与行内 code。 */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="icon" href="/favicon.ico" />
         <link
           rel="preconnect"
           href="https://fonts.gstatic.com"

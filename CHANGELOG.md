@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-22 — Docker files and favicon rewritten
+
+The files that still came from an early outside contribution are written afresh, so the whole repository can be
+relicensed by its maintainer:
+
+- `Dockerfile`: same base image (`node:22-bookworm-slim`, now one `NODE_IMAGE` build argument for both stages), same
+  build steps and the same runtime file set. Files are owned by `node` as they are copied (`COPY --chown`) instead of a
+  recursive `chown` afterwards, which duplicated every file in a second layer. Stages are named `build` and `runtime`.
+- `docker-compose.yml`: new comments; the resolved configuration (`docker compose config`) is identical, including the
+  service, container, image and volume names and host port 61001.
+- `.dockerignore`: same entries, grouped and commented.
+- `app/favicon.ico`: the WW mark from the home-screen icon (`/api/pwa-icon`) at 16, 32, 48 and 64 px, replacing the
+  blue chart icon. The hand-written `<link rel="icon">` in `app/layout.tsx` is gone: Next adds it from
+  `app/favicon.ico`.
+
 ### 2026-12-22 — Security pass before open-sourcing
 
 - Outbound webhooks no longer reach private networks (`lib/webhookTarget.ts`). Members have registered their own

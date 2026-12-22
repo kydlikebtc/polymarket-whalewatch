@@ -1,21 +1,30 @@
+# One service: the WhaleWatch site with its embedded engine, built from the
+# Dockerfile next to this file. `docker compose up -d --build` builds and
+# (re)starts it; data stays in the named volume at the bottom.
+#
+# Keep the service, container, image and volume names as they are on an existing
+# deployment: renaming the volume starts with an empty database, and renaming the
+# service leaves the old container holding the port.
 services:
     whalewatch:
+        image: polymarket-whalewatch:latest
+        container_name: polymarket-whalewatch
         build:
             context: .
             dockerfile: Dockerfile
-        image: polymarket-whalewatch:latest
-        container_name: polymarket-whalewatch
         restart: unless-stopped
-        # Loads TELEGRAM_*, LARGE_THRESHOLDS, POLL_INTERVAL_MS from .env.
+        # Settings and secrets (tokens, thresholds, PUBLIC_URL …) come from .env;
+        # see .env.example for the full list.
         env_file:
             - .env
+        # These two win over anything .env says, so the server and the engine
+        # always agree on the port and on the database file inside the volume.
         environment:
-            # Fixed in-container values; override the host PORT and DB path so the
-            # dashboard + embedded engine agree on the volume-backed SQLite file.
             PORT: '3000'
             DASH_DB: /app/data/data.sqlite
+        # Published on host port 61001; change the number before the colon to use
+        # another one. Put a TLS-terminating proxy in front for a public site.
         ports:
-            # host:container — change the left side to expose a different host port.
             - '61001:3000'
         volumes:
             - whalewatch-data:/app/data
@@ -50,5 +59,6 @@ services:
             # next start + first loop beats need a moment on cold boot.
             start_period: 300s
 
+# Holds data.sqlite, its WAL files and the daily snapshots under backups/.
 volumes:
     whalewatch-data:
