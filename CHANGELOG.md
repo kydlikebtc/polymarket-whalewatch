@@ -38,6 +38,15 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-22 — README rewritten for the open-source release
+
+Both READMEs are rewritten as the front page of an open-source project with an official site: links to the site, the
+user guide, the API and the Telegram channel up top; what the official site has that a fresh deployment doesn't; a
+short feature overview (each page is explained in the site's own `/docs` guide); the edge-audit findings in brief;
+self-hosting with a production checklist and a table of optional integrations; how it works; contributing; the
+license. The long per-page descriptions, the done-items roadmap and the July screenshot gallery are gone from the
+README (the guide and this changelog carry them). New `docs/logo.png` is the WW mark.
+
 ### 2026-12-22 — Docker files and favicon rewritten
 
 The files that still came from an early outside contribution are written afresh, so the whole repository can be

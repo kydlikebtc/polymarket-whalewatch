@@ -147,8 +147,8 @@ closed with a pointer back here:
   setting `ADMIN_TOKEN`, running with `PUBLIC_READONLY=0` on a public host,
   serving `data.sqlite` over HTTP, committing `.env`, or leaving the container
   port reachable without a proxy in front are operator errors. Correct
-  configuration is documented under "Quick start → Production" and
-  "Layer 5 — running it 7×24" in [`README.md`](README.md), and in
+  configuration is documented under "Self-hosting" in
+  [`README.md`](README.md#-self-hosting) and in
   [`.env.example`](.env.example); the guard
   logic itself is in [`lib/apiGuard.ts`](lib/apiGuard.ts). Note that with
   `NODE_ENV=production` (which the Docker image sets) writes are **fail-closed**
