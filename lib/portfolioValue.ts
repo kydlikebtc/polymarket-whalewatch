@@ -62,7 +62,7 @@ export async function fetchPortfolioValue(
   const url = dataApiV2Url("/value", { user: w, _cb: newCacheBust() });
   const res = await fetchWithRetry(url, {
     timeoutMs: 8000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "portfolioValue",
   });
   if (!res.ok) throw new Error(`portfolioValue ${res.status}`);

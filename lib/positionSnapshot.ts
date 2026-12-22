@@ -226,7 +226,7 @@ const defaultFetcher = (url: string): Promise<Response> =>
     // 429 不在这里重试:限速器统一等。
     attempts: 1,
     timeoutMs: 20_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: SNAPSHOT_LABEL,
   });
 

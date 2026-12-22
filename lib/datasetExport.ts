@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { siteHostFrom } from "./siteDefaults";
 import { strategyCode } from "./strategyCodes";
 
 // 公开数据集导出(docs/plans/2026-08-27-outlet-trio-design.md #3)。
@@ -7,8 +8,10 @@ import { strategyCode } from "./strategyCodes";
 // 防篡改校验不在这里重造:逐日 hash 链走 /api/record 的 digest,CSV 是
 // 便利导出不是存证载体(文档同此表述)。
 
-export const DATASET_LICENSE_LINE =
-  "# license: CC BY 4.0 — attribution: whalewatch.wired.fund";
+/** 第一行注释:许可和署名,署名是本站的主机名(PUBLIC_URL)。 */
+export function datasetLicenseLine(host: string = siteHostFrom(process.env)): string {
+  return `# license: CC BY 4.0 — attribution: ${host}`;
+}
 
 const HEADER = [
   "emitted_at_utc",
@@ -79,7 +82,7 @@ export function buildRecordCsv(
     .all() as Row[];
 
   const lines = [
-    DATASET_LICENSE_LINE,
+    datasetLicenseLine(),
     `# generated: ${iso(nowSec)} — rows: ${rows.length} (published signals only; unsettled rows included with empty won)`,
     "# integrity: per-day sha256 digest chain via /api/record (field digests[]); recompute with scripts/verify-digest.ts or the verify button on /record",
     HEADER,

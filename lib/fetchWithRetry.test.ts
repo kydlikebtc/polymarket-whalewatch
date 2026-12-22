@@ -153,10 +153,10 @@ describe("fetchWithRetry", () => {
     const fetchMock = vi.fn().mockResolvedValue(ok);
     vi.stubGlobal("fetch", fetchMock);
     await fetchWithRetry("https://x/api", {
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
     });
     const init = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(init.headers).toEqual({ "User-Agent": "polymarket-monitor" });
+    expect(init.headers).toEqual({ "User-Agent": "polymarket-whalewatch" });
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 

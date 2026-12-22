@@ -147,7 +147,7 @@ export async function fetchDataApiStatus(): Promise<DataApiFreshness> {
   const res = await fetchWithRetry(url, {
     attempts: 2,
     timeoutMs: 8_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "dataApiStatus",
   });
   if (!res.ok) throw new Error(`dataApiStatus ${res.status}`);

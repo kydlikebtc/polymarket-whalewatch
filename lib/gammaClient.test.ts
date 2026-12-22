@@ -241,7 +241,7 @@ describe("fetchGammaPage", () => {
     expect(page.via).toBe("keyset");
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const init = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(init.headers).toEqual({ "User-Agent": "polymarket-monitor" });
+    expect(init.headers).toEqual({ "User-Agent": "polymarket-whalewatch" });
     warn.mockRestore();
     vi.unstubAllGlobals();
   });

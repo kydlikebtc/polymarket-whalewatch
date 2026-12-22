@@ -109,7 +109,7 @@ const defaultFetcher: Fetcher = (url) =>
   fetchWithRetry(url, {
     attempts: 3,
     timeoutMs: 12_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "fetchFineSeries",
   });
 

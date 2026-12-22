@@ -77,7 +77,7 @@ const defaultFetcher: Fetcher = (url) =>
     // 不原地重试：失败的留给 10 分钟后的下一轮。
     attempts: 1,
     timeoutMs: 15_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: HC_LABEL,
   });
 

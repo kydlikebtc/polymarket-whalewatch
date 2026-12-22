@@ -1,10 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import {
   buildRecordCsv,
   csvField,
-  DATASET_LICENSE_LINE,
+  datasetLicenseLine,
 } from "./datasetExport";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const NOW = Math.floor(Date.UTC(2026, 7, 27, 12) / 1000);
 
@@ -116,7 +120,7 @@ describe("buildRecordCsv", () => {
     seed(db);
     const csv = buildRecordCsv(db, NOW);
     const lines = csv.trim().split("\n");
-    expect(lines[0]).toBe(DATASET_LICENSE_LINE);
+    expect(lines[0]).toBe(datasetLicenseLine());
     expect(lines[1]).toContain("rows: 2");
     expect(lines[1]).toContain("2026-08-27T12:00:00.000Z");
     expect(lines[3]).toContain("emitted_at_utc,formation_at_utc,strategy_code");
@@ -158,5 +162,18 @@ describe("buildRecordCsv", () => {
     expect(csv).toContain("rows: 0");
     expect(csv.trim().split("\n")).toHaveLength(4);
     db.close();
+  });
+});
+
+describe("datasetLicenseLine", () => {
+  it("署名跟着 PUBLIC_URL 的主机名走:官方站点不变,别人部署的写他自己的地址", () => {
+    vi.stubEnv("PUBLIC_URL", "https://whalewatch.wired.fund");
+    expect(datasetLicenseLine()).toBe(
+      "# license: CC BY 4.0 — attribution: whalewatch.wired.fund",
+    );
+    vi.stubEnv("PUBLIC_URL", "https://fork.example:8443/");
+    expect(datasetLicenseLine()).toBe(
+      "# license: CC BY 4.0 — attribution: fork.example:8443",
+    );
   });
 });

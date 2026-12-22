@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { siteHost } from "../../../../lib/seo";
 import { openDb } from "../../../../lib/db";
 import {
   getRecap,
@@ -183,7 +184,7 @@ export async function GET(req: Request) {
         }}
       >
         <div style={{ display: "flex" }}>
-          whalewatch.wired.fund/recap — lower bounds from this site&apos;s own
+          {siteHost()}/recap — lower bounds from this site&apos;s own
           records
         </div>
         <div style={{ display: "flex" }}>Not financial advice</div>

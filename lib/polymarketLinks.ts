@@ -79,6 +79,14 @@ function withQuery(base: string, pairs: ReferralPairs): string {
   return `${base}?${pairs.map(([k, v]) => `${k}=${v}`).join("&")}`;
 }
 
+/** 单个市场页：https://polymarket.com/market/<市场短名>，Polymarket 会跳到它所在的事件页。 */
+export function marketSlugUrl(marketSlug: string): string {
+  return withQuery(
+    `${POLYMARKET_SITE}/market/${encodeURIComponent(marketSlug)}`,
+    current.prediction,
+  );
+}
+
 /** 市场（事件）页：https://polymarket.com/event/<事件短名>。 */
 export function marketUrl(eventSlug: string): string {
   return withQuery(

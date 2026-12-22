@@ -136,7 +136,7 @@ export async function fetchLeaderboard(opts: {
     try {
       res = await fetchWithRetry(url, {
         timeoutMs: 10_000,
-        headers: { "User-Agent": "polymarket-monitor" },
+        headers: { "User-Agent": "polymarket-whalewatch" },
         label,
       });
     } catch (e) {

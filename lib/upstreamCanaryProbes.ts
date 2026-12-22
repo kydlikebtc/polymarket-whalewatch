@@ -945,7 +945,7 @@ const snapshotProbe: Probe = {
       {
         attempts: 1,
         timeoutMs: 20_000,
-        headers: { "User-Agent": "polymarket-monitor" },
+        headers: { "User-Agent": "polymarket-whalewatch" },
         label: "canary",
       },
     );
@@ -1330,7 +1330,7 @@ const resolutionsUmaProbe: Probe = {
         {
           attempts: 2,
           timeoutMs: 10_000,
-          headers: { "User-Agent": "polymarket-monitor" },
+          headers: { "User-Agent": "polymarket-whalewatch" },
           label: "canary",
         },
       );
@@ -1414,7 +1414,7 @@ const combosProbe: Probe = {
       tradesPageUrl({ minUsd: COMBO_MIN_USD }, null, 250),
       {
         timeoutMs: 12_000,
-        headers: { "User-Agent": "polymarket-monitor" },
+        headers: { "User-Agent": "polymarket-whalewatch" },
         label: "canary",
       },
     );
@@ -2020,7 +2020,7 @@ async function gammaGet(url: string): Promise<unknown> {
     const res = await fetchWithRetry(url, {
       attempts: 2,
       timeoutMs: 15_000,
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
       label: "canary_gamma_diff",
     });
     return res.ok ? await res.json() : null;
@@ -2790,7 +2790,7 @@ const rereadProbe: Probe = {
           tradesPageUrl({ minUsd: 1, condition: cid }, null, WALLET_TRADES_PAGE_LIMIT),
           {
             timeoutMs: 12_000,
-            headers: { "User-Agent": "polymarket-monitor" },
+            headers: { "User-Agent": "polymarket-whalewatch" },
             label: "canary",
           },
         );
@@ -3510,7 +3510,7 @@ const changelogProbe: Probe = {
       const res = await fetchWithRetry(`${url}?nocache=${cacheBust()}`, {
         attempts: 2,
         timeoutMs: 15_000,
-        headers: { "User-Agent": "polymarket-monitor", Accept: "text/markdown" },
+        headers: { "User-Agent": "polymarket-whalewatch", Accept: "text/markdown" },
         label: "canary_changelog",
       });
       if (!res.ok) continue;
@@ -3580,7 +3580,7 @@ const snapshotShapeProbe: Probe = {
         {
           attempts: 1,
           timeoutMs: 20_000,
-          headers: { "User-Agent": "polymarket-monitor" },
+          headers: { "User-Agent": "polymarket-whalewatch" },
           label: "canary",
         },
       );
@@ -4294,7 +4294,7 @@ async function readPositionRows(wallet: string): Promise<unknown[]> {
   });
   const res = await fetchWithRetry(url, {
     timeoutMs: 15_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "canary-y3",
   });
   if (!res.ok) throw new Error(`/v2/positions ${res.status}`);
@@ -4799,7 +4799,7 @@ export const US_PASS_ENV = "CANARY_US_PASS";
 async function usGet(url: string): Promise<unknown> {
   try {
     const res = await fetch(url, {
-      headers: { "User-Agent": "polymarket-monitor", Accept: "application/json" },
+      headers: { "User-Agent": "polymarket-whalewatch", Accept: "application/json" },
       signal: AbortSignal.timeout(20_000),
     });
     return res.ok ? await res.json() : null;

@@ -44,7 +44,7 @@ async function fetchActivityPage(
   // uncached for the next caller to pay for again.
   const res = await fetchWithRetry(url, {
     timeoutMs: 8000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "fetchFirstActivityTs",
   });
   if (!res.ok) throw new Error(`fetchActivityPage ${res.status}`);

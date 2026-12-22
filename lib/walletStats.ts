@@ -142,7 +142,7 @@ export async function fetchClosedPositions(
     // walletStats caller treats a throw as "uncached, retry next call").
     const res = await fetchWithRetry(url, {
       timeoutMs: 8000,
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
       label: "fetchClosedPositions",
     });
     if (!res.ok) throw new Error(`fetchClosedPositions ${res.status}`);
@@ -242,7 +242,7 @@ export async function fetchResolvedOpenPositions(
     // 200 req/10s /v2/positions limit, and a 429 here would fail the record.
     const res = await fetchWithRetry(url, {
       timeoutMs: 8000,
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
       label: "fetchResolvedOpenPositions",
     });
     if (!res.ok) throw new Error(`fetchResolvedOpenPositions ${res.status}`);
@@ -443,7 +443,7 @@ export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
   });
   const res = await fetchWithRetry(url, {
     timeoutMs: 8000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "fetchUserPnl",
   });
   if (!res.ok) throw new Error(`fetchUserPnl ${res.status}`);
@@ -514,7 +514,7 @@ export async function fetchMarketsTraded(
   const url = dataApiV2Url("/user-stats", { user: wallet });
   const res = await fetchWithRetry(url, {
     timeoutMs: 8000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "fetchMarketsTraded",
   });
   if (!res.ok) throw new Error(`fetchMarketsTraded ${res.status}`);

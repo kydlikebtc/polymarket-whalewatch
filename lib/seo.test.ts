@@ -20,8 +20,9 @@ afterEach(() => {
 });
 
 describe("siteBase / validators", () => {
-  it("defaults to production and strips trailing slashes from PUBLIC_URL", () => {
-    expect(siteBase()).toBe("https://whalewatch.wired.fund");
+  it("defaults to the local dev server and strips trailing slashes from PUBLIC_URL", () => {
+    vi.stubEnv("PUBLIC_URL", "");
+    expect(siteBase()).toBe("http://localhost:3000");
     vi.stubEnv("PUBLIC_URL", "http://my.host:3000/");
     expect(siteBase()).toBe("http://my.host:3000");
   });

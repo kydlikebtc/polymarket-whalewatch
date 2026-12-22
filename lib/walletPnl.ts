@@ -138,7 +138,7 @@ export async function fetchPnlHistory(
   });
   const res = await fetchWithRetry(url, {
     timeoutMs: 15_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "walletPnl",
   });
   if (!res.ok) throw new Error(`walletPnl ${res.status}`);
@@ -190,7 +190,7 @@ export async function fetchProfileStats(
   const url = dataApiV2Url("/user-stats", { user: wallet });
   const res = await fetchWithRetry(url, {
     timeoutMs: 8000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "walletProfile",
   });
   if (!res.ok) throw new Error(`walletProfile ${res.status}`);

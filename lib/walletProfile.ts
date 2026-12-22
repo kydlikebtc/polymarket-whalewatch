@@ -71,7 +71,7 @@ async function fetchActivityPage(
   const res = await fetchWithRetry(url, {
     attempts: 2,
     timeoutMs: 15_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "fetchRecentTrades",
   });
   if (!res.ok) throw new Error(`fetchRecentTrades ${res.status}`);

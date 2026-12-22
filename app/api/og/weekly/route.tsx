@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { siteHost } from "../../../../lib/seo";
 import { openDb } from "../../../../lib/db";
 import { getWeeklyArchive, parseWeekSlug } from "../../../../lib/weeklyArchive";
 import { buildWeeklyReport, type WeeklyReport } from "../../../../lib/xWeekly";
@@ -186,7 +187,7 @@ export async function GET(req: Request) {
         }}
       >
         <div style={{ display: "flex" }}>
-          whalewatch.wired.fund — real data · simulated strategies
+          {siteHost()} — real data · simulated strategies
         </div>
         <div style={{ display: "flex" }}>Not financial advice</div>
       </div>

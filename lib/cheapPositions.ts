@@ -121,7 +121,7 @@ export type CheapPageFetch = (url: string) => Promise<unknown>;
 async function fetchPageBody(url: string): Promise<unknown> {
   const res = await fetchWithRetry(url, {
     timeoutMs: 10_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "cheapPositions",
   });
   if (!res.ok) throw new Error(`cheapPositions ${res.status}`);

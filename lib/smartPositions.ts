@@ -298,7 +298,7 @@ export async function fetchWalletBook(
   );
   const res = await fetchWithRetry(url, {
     timeoutMs: 10_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "smartPositions",
   });
   if (!res.ok) throw new Error(`smartPositions ${res.status}`);

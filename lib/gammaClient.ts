@@ -129,7 +129,7 @@ function defaultFetcher(label: string, timeoutMs: number): GammaFetcher {
   return (url) =>
     fetchWithRetry(url, {
       timeoutMs,
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
       label,
     });
 }

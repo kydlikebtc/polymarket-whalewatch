@@ -51,7 +51,7 @@ export function parseAskBook(raw: unknown): AskBook | null {
 export async function fetchAskBook(tokenId: string): Promise<AskBook | null> {
   const res = await fetch(`${CLOB_API}/book?token_id=${tokenId}`, {
     signal: AbortSignal.timeout(10_000),
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
   });
   if (!res.ok) throw new Error(`fetchAskBook ${res.status}`);
   return parseAskBook(await res.json());
@@ -89,7 +89,7 @@ export async function fetchBook(
     `${CLOB_API}/book?token_id=${encodeURIComponent(tokenId)}`,
     {
       signal: AbortSignal.timeout(timeoutMs),
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
     },
   );
   if (!res.ok) throw new Error(`fetchBook ${res.status}`);

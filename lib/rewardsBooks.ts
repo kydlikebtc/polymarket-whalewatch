@@ -97,7 +97,7 @@ export async function fetchRewardBooks(tokens: string[]): Promise<unknown> {
     body: JSON.stringify(tokens.map((token_id) => ({ token_id }))),
     headers: {
       "Content-Type": "application/json",
-      "User-Agent": "polymarket-monitor",
+      "User-Agent": "polymarket-whalewatch",
     },
     attempts: 2,
     timeoutMs: BATCH_TIMEOUT_MS,

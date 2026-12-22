@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-22 — Site details come from configuration
+
+A copy of the code no longer names the official site unless it is told to.
+
+- `PUBLIC_URL` defaults to `http://localhost:3000` (it was `https://whalewatch.wired.fund`); the engine warns at start when
+  `NODE_ENV=production` and `PUBLIC_URL` is unset. Share images and the CSV attribution lines name the host taken from
+  `PUBLIC_URL` (`lib/siteDefaults.ts`), so the official site's output is unchanged when it is set; the record page's
+  licence chip reads "credit this site".
+- The ↗ trade link on market rows comes from the new optional `TRADE_LINK_BASE`; unset, it opens the market on
+  Polymarket. The official site keeps its old target with
+  `TRADE_LINK_BASE=https://onchain-dev.wired.fund/polymarket/trade-slug?slug=`.
+- The web-push contact falls back to the repository URL; the upstream `User-Agent` and the package name are now
+  `polymarket-whalewatch` (were `polymarket-monitor`).
+
+Deploy note: set `PUBLIC_URL` and `TRADE_LINK_BASE` in the production `.env` before this reaches production.
+
 ### 2026-12-22 — Open source license
 
 The repository moves from the personal-and-research source-available license to open source licenses:

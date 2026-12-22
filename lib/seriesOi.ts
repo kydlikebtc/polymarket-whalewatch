@@ -47,7 +47,7 @@ const defaultFetcher: Fetcher = (url) =>
     // 不原地重试:失败的留给 5 分钟后的下一轮,被限流时不顶着问。
     attempts: 1,
     timeoutMs: 8_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: HOURLY_OI_LABEL,
   });
 

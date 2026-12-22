@@ -5,8 +5,7 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
   "1σ 算不出": "1σ not computable",
   "60 秒缓存 · 无脚本 · 自带署名回链 · 加 ?theme=dark 得深色版":
     "60-second cache · no script · carries its own credit link · add ?theme=dark for the dark version",
-  "CC BY 4.0 · 署名 whalewatch.wired.fund":
-    "CC BY 4.0 · credit whalewatch.wired.fund",
+  "CC BY 4.0 · 署名本站": "CC BY 4.0 · credit this site",
   "CSV 是便利导出,不是存证载体 —— 防篡改校验走上方存证链":
     "The CSV is a convenience export, not the attestation itself; tamper checks go through the attestation chain above",
   "Polymarket 官方结算接口(UMA 结算进度),每个市场一次查询,全站共用 2 分钟缓存":
