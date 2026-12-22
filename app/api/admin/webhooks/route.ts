@@ -2,6 +2,7 @@ import { z } from "zod";
 import { checkWriteAccess, guardExpensive } from "../../../../lib/apiGuard";
 import { keyAllowsEvent, parseBusTypes } from "../../../../lib/apiKeys";
 import { WEBHOOK_TYPES } from "../../../../lib/keyScopes";
+import { webhookUrlProblem } from "../../../../lib/webhookTarget";
 import { listBusDefs } from "../../../../lib/busDefs";
 import { openDb } from "../../../../lib/db";
 import {
@@ -181,6 +182,16 @@ export async function POST(req: Request) {
   } catch (e) {
     return Response.json(
       { error: `请求体不合法:${e instanceof Error ? e.message : String(e)}` },
+      { status: 400 },
+    );
+  }
+  // 本机、内网、保留地址在投递时一律被拒(lib/webhookTarget.ts),登记时就说清楚。
+  const urlProblem = webhookUrlProblem(body.url, { allowHttp: true });
+  if (urlProblem) {
+    return Response.json(
+      {
+        error: `回调地址不可用:${urlProblem}(自建部署要发往内网,在 .env 设 WEBHOOK_ALLOW_PRIVATE=1)`,
+      },
       { status: 400 },
     );
   }

@@ -64,6 +64,20 @@ describe("Telegram Login Widget 回调校验", () => {
     });
   });
 
+  it("⚠️ a 64-character hash that isn't hex is refused, not a crash", () => {
+    const signed = sign(validFields());
+    for (const hash of [
+      "é".repeat(64),
+      "Z".repeat(64),
+      signed.hash.toUpperCase(),
+    ]) {
+      expect(verifyTelegramLogin({ ...signed, hash }, BOT_TOKEN, NOW)).toEqual({
+        ok: false,
+        reason: "bad_signature",
+      });
+    }
+  });
+
   it("⚠️ 裸参数（没有 hash）一律拒", () => {
     expect(verifyTelegramLogin(validFields(), BOT_TOKEN, NOW)).toEqual({
       ok: false,

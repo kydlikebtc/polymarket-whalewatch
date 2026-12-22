@@ -38,6 +38,26 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-22 — Security pass before open-sourcing
+
+- Outbound webhooks no longer reach private networks (`lib/webhookTarget.ts`). Members have registered their own
+  endpoints since `/api/me/webhooks`, and deliveries leave from inside the server's network. Registration (member and
+  admin) refuses localhost names, private, link-local and reserved IP literals and URLs with a user name or password;
+  every delivery also resolves the host and refuses a private answer, and asks fetch not to follow redirects. A 3xx or
+  a refused address counts as a permanent failure; the admin test button says which. `WEBHOOK_ALLOW_PRIVATE=1` turns
+  the check off for self-hosted receivers on the same network.
+- Telegram sign-in compares the hash only when it is 64 hex characters, so a crafted non-hex value is refused instead
+  of throwing (500).
+- The weekly gate-readings workflow skips itself in a public repository (forks included) unless the repository
+  variable `OPS_REPORTS_IN_PUBLIC` is `true`: its summary and the weekly ops issue carry production readings.
+- `SECURITY.md` describes the member side (Telegram and Discord sign-in, Stripe, self-service webhooks, push), the
+  extra secrets and the personal data in the database, and says plainly that outside production mode every request is
+  admin.
+
+Behaviour change: a webhook URL that answers with a redirect, or that points at a private address, stops receiving
+deliveries. After deploying, check that the registered endpoints still succeed (the test button on `/manage` shows
+why one is refused).
+
 ### 2026-12-22 — Site details come from configuration
 
 A copy of the code no longer names the official site unless it is told to.
