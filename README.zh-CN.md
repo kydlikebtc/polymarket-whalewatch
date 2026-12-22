@@ -10,7 +10,7 @@
 [![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Telegram](https://img.shields.io/badge/Telegram-%E9%A2%91%E9%81%93-26A5E4?logo=telegram&logoColor=white)](https://t.me/Polymarket_WhaleWatch)
-[![License: source-available](https://img.shields.io/badge/license-source--available-blue)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 [English](README.md) · **中文**
 
@@ -475,6 +475,9 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | 开发命令、测试约定、commit 格式、不接受什么（英文）         |
 | [DESIGN.md](DESIGN.md)                     | 界面设计决定：颜色语义、emoji 规则、页面结构、公共组件（英文） |
 | [SECURITY.md](SECURITY.md)                 | 私密报告渠道，以及 SQLite 里存了哪些机密（英文）            |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | 参与者行为准则（Contributor Covenant 2.1，英文）            |
+| [TRADEMARKS.md](TRADEMARKS.md)             | 开源许可证不包括的部分：名字和标志（英文）                  |
+| [DISCLAIMER.md](DISCLAIMER.md)             | 不构成投资建议、不交易、不提供担保（英文）                  |
 | [docs/README.md](docs/README.md)           | docs 目录索引：设计与实现文档、截图、两份接口契约（中文）    |
 | [docs/api-access.md](docs/api-access.md)   | 面向订阅方的信号 API 接入文档（站内 `/api-docs` 同源渲染）  |
 | [docs/signals-api.md](docs/signals-api.md) | `/api/signals` 内部契约——设计取舍与口径修订史               |
@@ -485,7 +488,23 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 
 ## 📄 许可
 
-**源码可见，仅限个人与研究用途**——可以读、可以审计、可以学习、可以自建部署。**不授予**商业使用与再分发权，详见 [LICENSE](LICENSE)。这刻意不是 OSI 认可的开源许可，所以 GitHub 会显示为 "Other"。
+WhaleWatch 是开源项目。
+
+| 部分                                                       | 许可证                                          |
+| ---------------------------------------------------------- | ----------------------------------------------- |
+| 仓库里除下面两个目录以外的全部内容                         | [GNU AGPL-3.0](LICENSE)（SPDX `AGPL-3.0-only`） |
+| [`mcp/`](mcp)：发布在 npm 上的 MCP 服务器 `whalewatch-mcp` | [MIT](mcp/LICENSE)                              |
+| [`docs/examples/`](docs/examples)：API 调用示例            | [MIT](docs/examples/LICENSE)                    |
+
+AGPL-3.0 在这里的意思：可以使用、研究、修改、自建部署，也可以拿它提供服务，包括收费服务。但如果你改了代码，又让别人通过网络使用你改过的版本，就必须按同样的许可证把你那个版本的完整源码提供给这些用户。MCP 服务器和 API 示例用 MIT，可以直接放进你自己的产品，不受这一条约束。
+
+许可证只管代码，不管下面这些：
+
+- **行情和成交数据**：软件从 Polymarket（以及 `/compare` 页从 Kalshi）读到的数据属于它们，受它们的条款约束。自己部署就要自己遵守这些条款和限速。
+- **站点公布的数字**：官方站点公布的带评分战绩和指数 CSV，其中 WhaleWatch 自己算出来的部分按 CC BY 4.0 提供；底下的市场数据仍受数据来源的条款约束。
+- **名字和标志**：见 [TRADEMARKS.md](TRADEMARKS.md)。
+
+这里的任何内容都不构成投资建议，见 [DISCLAIMER.md](DISCLAIMER.md)。Copyright (C) 2026 kydlikebtc and contributors.
 
 <div align="center">
 <sub>与 Polymarket 无隶属关系 · 只用公开数据 · 不交易、不托管、不构成投资建议</sub>

@@ -234,6 +234,15 @@ following will be closed regardless of code quality:
 If your idea is adjacent to these but you think it fits, open a feature request
 first and describe the _problem_. It's cheaper than a rejected PR.
 
+## License of contributions
+
+By submitting a contribution you agree that it is licensed under the license of the folder it lands in:
+[AGPL-3.0-only](LICENSE) for most of the repository, [MIT](mcp/LICENSE) for `mcp/` and `docs/examples/`. Only submit
+work you have the right to license that way, and say in the PR if any part of it comes from somewhere else (copied
+code, a generated fixture built from someone else's data).
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Opening a PR
 
 1. Branch off `main`.

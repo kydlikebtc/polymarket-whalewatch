@@ -17,3 +17,8 @@ WHALEWATCH_URL=https://example.com WHALEWATCH_KEY=... python3 python/signals.py
 
 接口的完整说明在 `docs/api-access.md`（站内 `/api-docs`）。被限速时接口回 `429`，正文里的 `retryAfterSec`
 和响应头 `Retry-After` 是要等的秒数；示例都按它等一次再试。
+
+## License
+
+The examples in this folder are MIT ([LICENSE](LICENSE)): copy them into your own code, commercial or not.
+The rest of the repository is AGPL-3.0.

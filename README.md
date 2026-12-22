@@ -10,7 +10,7 @@
 [![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Telegram](https://img.shields.io/badge/Telegram-%E9%A2%91%E9%81%93-26A5E4?logo=telegram&logoColor=white)](https://t.me/Polymarket_WhaleWatch)
-[![License: source-available](https://img.shields.io/badge/license-source--available-blue)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/kydlikebtc/polymarket-whalewatch?color=blue)](https://github.com/kydlikebtc/polymarket-whalewatch/commits/main)
 
 **English** · [中文](README.zh-CN.md)
@@ -481,6 +481,9 @@ State lives in one SQLite file (184 tables). Most of it is **rebuildable cache**
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | Dev commands, test conventions, commit format, what is out of scope         |
 | [DESIGN.md](DESIGN.md)                     | UI decisions: color meaning, emoji rules, page anatomy, shared components   |
 | [SECURITY.md](SECURITY.md)                 | Private reporting channel, and which secrets live in the SQLite file        |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)   | How people treat each other here (Contributor Covenant 2.1)                 |
+| [TRADEMARKS.md](TRADEMARKS.md)             | What the open source license does not cover: the name and logo              |
+| [DISCLAIMER.md](DISCLAIMER.md)             | Not financial advice, no trading, no warranty                               |
 | [docs/README.md](docs/README.md)           | Index of design and implementation documents, screenshots, and the two API contracts        |
 | [docs/api-access.md](docs/api-access.md)   | Subscriber-facing Signals API reference (also served in-app at `/api-docs`) |
 | [docs/signals-api.md](docs/signals-api.md) | Internal contract for `/api/signals` — trade-offs and definition history    |
@@ -491,7 +494,28 @@ State lives in one SQLite file (184 tables). Most of it is **rebuildable cache**
 
 ## 📄 License
 
-Source-available for **personal and research use** — read it, audit it, learn from it, self-host it. Commercial use and redistribution are not granted; see [LICENSE](LICENSE). This is deliberately not an OSI-approved open source license, so GitHub displays it as "Other".
+WhaleWatch is open source.
+
+| Part                                                                    | License                                         |
+| ----------------------------------------------------------------------- | ----------------------------------------------- |
+| Everything in this repository except the two folders below              | [GNU AGPL-3.0](LICENSE) (SPDX `AGPL-3.0-only`) |
+| [`mcp/`](mcp) — the MCP server published to npm as `whalewatch-mcp`     | [MIT](mcp/LICENSE)                              |
+| [`docs/examples/`](docs/examples) — API client examples                 | [MIT](docs/examples/LICENSE)                    |
+
+What AGPL-3.0 means here: you may use, study, modify and self-host the code, and run services on it, commercial ones
+included. If you modify it and let other people use your version over a network, you must offer those people the
+complete source of your version under the same license. The MCP server and the API examples are MIT, so they can go
+into your own products without that condition.
+
+The license covers code. It does not cover:
+
+- **Market data.** What the software reads from Polymarket (and from Kalshi on `/compare`) belongs to them and is
+  governed by their terms. Running a deployment makes you responsible for following those terms and their rate limits.
+- **Published figures.** The graded record and the index CSVs published by the official site are offered under
+  CC BY 4.0 for WhaleWatch's own computed values; the market data underneath stays under its source's terms.
+- **The name and logo.** See [TRADEMARKS.md](TRADEMARKS.md).
+
+Nothing here is financial advice: see [DISCLAIMER.md](DISCLAIMER.md). Copyright (C) 2026 kydlikebtc and contributors.
 
 <div align="center">
 <sub>Not affiliated with Polymarket · Public data only · No trading, no custody, not financial advice</sub>

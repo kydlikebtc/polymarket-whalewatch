@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-22 — Open source license
+
+The repository moves from the personal-and-research source-available license to open source licenses:
+AGPL-3.0-only for the site and the engine, MIT for `mcp/` (the `whalewatch-mcp` npm package) and `docs/examples/`.
+
+- `LICENSE` is the unmodified AGPL-3.0 text, so GitHub detects it; `mcp/LICENSE` and the new `docs/examples/LICENSE`
+  are MIT. `package.json`, the lockfile's root entry and `mcp/package.json` carry the SPDX names.
+- New `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `TRADEMARKS.md` (the name and logo are not covered by the
+  license) and `DISCLAIMER.md` (the old license's not-financial-advice section, kept as its own page).
+- Both READMEs: the badge, and a license section that says which folder carries which license, what AGPL asks of a
+  modified version that others use over a network, and what the license does not cover (Polymarket and Kalshi data,
+  the published figures under CC BY 4.0 for the site's own computed values, the name).
+- `CONTRIBUTING.md` gains "License of contributions"; the issue chooser's commercial-licensing link now points to the
+  README's license section.
+
+No code, route, API field or published number changes.
+
 ### 2026-12-18 — Accessibility and size check (Z12)
 
 `scripts/a11y/axe-pages.mjs` (`npm run a11y`) runs axe-core in Chromium on 15 main pages (`scripts/a11y/pages.mjs`), each in
