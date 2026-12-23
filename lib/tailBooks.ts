@@ -173,7 +173,7 @@ async function fetchBook(token: string): Promise<unknown> {
       attempts: 2,
       timeoutMs: 10_000,
       label: TAIL_BOOK_LABEL,
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
     },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

@@ -459,7 +459,7 @@ export function tokenVerdict(rows: TokenRow[] | undefined): {
   return { state: "resolved", verdict: verdictFromPair(p0, p1), p0, p1, names };
 }
 
-const UA = { "User-Agent": "polymarket-monitor" };
+const UA = { "User-Agent": "polymarket-whalewatch" };
 
 /** 一个市场的全部 token(一次请求)。上游非 2xx 抛错;查不到给空数组。 */
 export async function fetchTokensForCondition(

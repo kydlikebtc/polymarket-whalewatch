@@ -97,7 +97,7 @@ const directFetcher: Fetcher = (url) =>
   fetchWithRetry(url, {
     attempts: 3,
     timeoutMs: 15_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "priceHistory",
   });
 

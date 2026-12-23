@@ -118,3 +118,8 @@ machine-readable OpenAPI 3.1 document: <https://whalewatch.wired.fund/api-docs/o
   serves (6 / 12 / 24 / 48) instead of any integer up to 24.
 - Source lives in the [polymarket-whalewatch](https://github.com/kydlikebtc/polymarket-whalewatch)
   repository under `mcp/`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The rest of the polymarket-whalewatch repository, including the
+site this server talks to, is AGPL-3.0.

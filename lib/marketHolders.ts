@@ -187,7 +187,7 @@ export function parseOpenInterest(
   return null;
 }
 
-const UA = { "User-Agent": "polymarket-monitor" };
+const UA = { "User-Agent": "polymarket-whalewatch" };
 
 /** 一次请求:这个市场每边按股数前 `limit` 名的持有人(带盈亏)。 */
 export async function fetchMarketHolders(

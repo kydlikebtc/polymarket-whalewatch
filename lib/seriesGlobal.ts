@@ -26,7 +26,7 @@ const defaultFetcher: GlobalFetcher = (url) =>
   fetchWithRetry(url, {
     attempts: 2,
     timeoutMs: 10_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: GLOBAL_OI_LABEL,
   });
 

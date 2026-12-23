@@ -8,6 +8,7 @@ import {
 } from "node:crypto";
 import { z } from "zod";
 import type { DB } from "./db";
+import { SOURCE_REPO_URL } from "./siteDefaults";
 
 // 浏览器推送(Web Push,下一轮脑暴 W14,2026-12-11):个人规则不接 Telegram / Discord 也能把通知
 // 推到浏览器(手机上加到主屏幕的网页也行)。
@@ -73,7 +74,7 @@ export function webPushConfig(
   const site = env.PUBLIC_URL?.trim();
   const subject =
     explicit ||
-    (site && contact.test(site) ? site : "https://whalewatch.wired.fund");
+    (site && contact.test(site) ? site : SOURCE_REPO_URL);
   try {
     const ecdh = createECDH("prime256v1");
     ecdh.setPrivateKey(fromB64u(privateKey));

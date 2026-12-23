@@ -43,7 +43,8 @@ export const DICT_COMMON: Record<string, string> = {
   复制: "Copy",
   已复制: "Copied",
   "复制 market slug": "Copy market slug",
-  "在 wired.fund 打开交易页：{s}": "Open the wired.fund trade page: {s}",
+  "打开交易页：{s}": "Open the trade page: {s}",
+  "在 Polymarket 打开：{s}": "Open on Polymarket: {s}",
   "打开市场信号卡：共识/分歧 · 聪明钱敞口 · 拆单 · 新钱包 · 告警战绩":
     "Open the market signal card: consensus/split · smart-money exposure · split-buys · fresh wallets · alert record",
   "{address} · 新标签打开钱包档案":

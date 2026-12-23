@@ -347,7 +347,7 @@ export function parseResolutionRows(
   return out;
 }
 
-const UA = { "User-Agent": "polymarket-monitor" };
+const UA = { "User-Agent": "polymarket-whalewatch" };
 
 /** 一次请求、一个市场。上游非 2xx 抛错;未命中返回 null。 */
 export async function fetchResolution(

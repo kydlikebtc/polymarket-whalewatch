@@ -114,10 +114,10 @@ export const DICT_GLOSSARY: Record<string, string> = {
     'The validation loop: every alert (including 🔥 consensus, tracked by member-weighted average entry price and last-fill time) automatically backfills the market\'s price change 1 hour / 24 hours after the signal (direction-colored; flat within the ±0.5¢ dead zone) and the final settlement result. The top of the page aggregates 1h/24h direction hit rates and settled win rates by signal type (💰 large trades / 🏆 smart money / 🔥 consensus) with a Wilson 95% interval — both the interval and the "small sample" cutoff count MARKETS, not alert rows (see "Effective sample size (market clustering)"), so dozens of alerts piled onto one market count as a single independent observation. Letting the tool grade its own signals. Data is fetched on demand from public price history; no archival required.',
   // ↗
   外部跳转: "External links",
-  "外部跳转：tx 列跳 Polygonscan；slug 旁跳 wired.fund 交易页":
-    "External links: the tx column jumps to Polygonscan; next to the slug, a jump to the wired.fund trade page",
-  "外部跳转链接：tx 列的 ↗ 跳转 Polygonscan 查看该笔成交的链上交易哈希；市场副标题行 ⧉ 旁的 ↗ 用 market slug 跳转 wired.fund 的交易页（onchain-dev.wired.fund/polymarket/trade-slug）。悬停可见完整目标。":
-    "External jump links: the ↗ in the tx column opens Polygonscan to inspect the fill's on-chain transaction hash; the ↗ next to ⧉ on the market subtitle row uses the market slug to open the wired.fund trade page (onchain-dev.wired.fund/polymarket/trade-slug). Hover to see the full target.",
+  "外部跳转：tx 列跳 Polygonscan；slug 旁跳交易页":
+    "External links: the tx column jumps to Polygonscan; next to the slug, a jump to the trade page",
+  "外部跳转链接：tx 列的 ↗ 跳转 Polygonscan 查看该笔成交的链上交易哈希；市场副标题行 ⧉ 旁的 ↗ 跳转这个市场的交易页（站点没有另配交易页时就是 Polymarket 上的市场页）。悬停可见完整目标。":
+    "External jump links: the ↗ in the tx column opens Polygonscan to inspect the fill's on-chain transaction hash; the ↗ next to ⧉ on the market subtitle row opens the market's trade page (Polymarket's own market page unless the site sets a different trade page). Hover to see the full target.",
   // ⧉ (名称「复制 market slug」已在 common 分片)
   "复制该盘口的 market slug 到剪贴板":
     "Copy this market's slug to the clipboard",

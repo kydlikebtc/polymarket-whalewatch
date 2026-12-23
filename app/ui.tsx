@@ -34,6 +34,7 @@ import { useEngineLive } from "./useEngineLive";
 import { LOAD_ERROR_TITLE, classifyLoadError } from "./loadError";
 import { refreshState } from "./refreshState";
 import type { MarketPos } from "./useMarketPositions";
+import { getTradeLinkBase, tradeLinkFor } from "../lib/tradeLink";
 
 /* --------------------------------------------------------------- tip-pop */
 
@@ -979,13 +980,10 @@ export function QuietLink({
 
 /* ----------------------------------------------------- MarketSlugActions */
 
-// External trade page for a market slug (wired.fund tooling).
-export const TRADE_LINK_BASE =
-  "https://onchain-dev.wired.fund/polymarket/trade-slug?slug=";
-
 // The ⧉↗🎯 trio that follows a market subtitle everywhere: ⧉ copies the
 // MARKET slug (the per-market key gamma /markets?slug= takes — not the event
-// slug), ↗ opens the wired.fund trade page, 🎯 opens THIS tool's market
+// slug), ↗ opens the trade page (lib/tradeLink.ts: TRADE_LINK_BASE when the
+// deployment sets one, else Polymarket's own page), 🎯 opens THIS tool's market
 // signal card (new tab, same forced window.open as WalletLink — embedded
 // webviews ignore target=_blank). One component so every list (scanner /
 // consensus / disagreement / accumulation / wallet / discovery) renders the
@@ -1004,13 +1002,18 @@ export function MarketSlugActions({
   const s = slug || eventSlug || "";
   if (!s && !conditionId) return null;
   const cardHref = conditionId ? `/market/${conditionId}` : null;
+  const tradeHref = tradeLinkFor(slug, eventSlug);
   return (
     <>
       {s && <CopyButton text={s} label="复制 market slug" />}
-      {s && (
+      {s && tradeHref && (
         <QuietLink
-          href={`${TRADE_LINK_BASE}${encodeURIComponent(s)}`}
-          title={t("在 wired.fund 打开交易页：{s}", { s })}
+          href={tradeHref}
+          title={
+            getTradeLinkBase()
+              ? t("打开交易页：{s}", { s })
+              : t("在 Polymarket 打开：{s}", { s })
+          }
         >
           ↗
         </QuietLink>

@@ -89,7 +89,7 @@ export async function fetchBook(tokenId: string): Promise<ParsedBook> {
     `${CLOB_API}/book?token_id=${encodeURIComponent(tokenId)}`,
     {
       signal: AbortSignal.timeout(10_000),
-      headers: { "User-Agent": "polymarket-monitor" },
+      headers: { "User-Agent": "polymarket-whalewatch" },
     },
   );
   if (!res.ok) throw new Error(`CLOB /book ${res.status}`);

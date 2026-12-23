@@ -66,9 +66,10 @@ export function verifyTelegramLogin(
     .update(checkString)
     .digest("hex");
 
-  // 常量时间比较:两串等长(都是 64 字符 hex),长度不等直接判否。
+  // 常量时间比较:两串都是 64 个十六进制字符才比。只比字符数不够 —— 64 个
+  // 多字节字符的 Buffer 更长,timingSafeEqual 会抛错,伪造的请求就成了 500。
   if (
-    hash.length !== expected.length ||
+    !/^[0-9a-f]{64}$/.test(hash) ||
     !timingSafeEqual(Buffer.from(hash), Buffer.from(expected))
   ) {
     return { ok: false, reason: "bad_signature" };

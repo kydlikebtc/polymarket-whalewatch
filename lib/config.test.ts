@@ -99,8 +99,8 @@ describe("parseConfig", () => {
     warnSpy.mockRestore();
   });
 
-  it("PUBLIC_URL 默认生产域名,自定义值去尾斜杠", () => {
-    expect(parseConfig({}).publicUrl).toBe("https://whalewatch.wired.fund");
+  it("PUBLIC_URL 默认本机地址(开源后不再默认指向官方站点),自定义值去尾斜杠", () => {
+    expect(parseConfig({}).publicUrl).toBe("http://localhost:3000");
     expect(parseConfig({ PUBLIC_URL: "http://my.host:61001/" }).publicUrl).toBe(
       "http://my.host:61001",
     );

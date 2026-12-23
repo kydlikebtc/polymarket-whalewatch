@@ -152,6 +152,25 @@ describe("postSignalEvent — 状态分类", () => {
       }),
     ).toBe("transient");
   });
+
+  // 2026-12-22 开源前安全审查:不跟随跳转,内网地址不投。
+  it("asks fetch not to follow redirects; a 3xx is permanent", async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response("", {
+          status: 302,
+          headers: { location: "http://169.254.169.254/" },
+        }),
+    );
+    expect(await postSignalEvent(ep, ev, { fetchFn })).toBe("permanent");
+    const init = (fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.redirect).toBe("manual");
+  });
+
+  it("without an injected fetch, a private target is refused before any request (permanent)", async () => {
+    const local = { ...ep, url: "https://127.0.0.1:9/hook" };
+    expect(await postSignalEvent(local, ev)).toBe("permanent");
+  });
 });
 
 describe("registerWebhook / listActiveWebhooks / 熔断", () => {
@@ -385,6 +404,26 @@ describe("buildTestEvent / postTestEvent", () => {
     });
     expect(res.ok).toBe(true);
     expect(res.status).toBe(204);
+  });
+
+  it("a 3xx says redirects are not followed", async () => {
+    const res = await postTestEvent(ep, {
+      fetchFn: async () => new Response("", { status: 301 }),
+    });
+    expect(res.ok).toBe(false);
+    expect(res.status).toBe(301);
+    expect(res.detail).toContain("不跟随跳转");
+  });
+
+  it("a private target is refused without a request, and says how self-hosters allow it", async () => {
+    const res = await postTestEvent({
+      url: "https://169.254.169.254/latest/meta-data/",
+      secret: ep.secret,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.status).toBeNull();
+    expect(res.detail).toContain("地址被拒绝");
+    expect(res.detail).toContain("WEBHOOK_ALLOW_PRIVATE");
   });
 
   it("4xx 诊断点明「真信号也会被永久拒收」,不是含糊的失败", async () => {

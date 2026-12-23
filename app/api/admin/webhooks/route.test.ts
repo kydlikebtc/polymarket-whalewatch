@@ -18,6 +18,13 @@ import {
 } from "../../../../lib/apiKeys";
 import { registerWebhook } from "../../../../lib/webhookDelivery";
 
+// The test action goes through the real delivery path, which resolves the
+// endpoint's host before posting (lib/webhookTarget.ts). The fixtures use
+// .test names, so answer with a public address instead of asking DNS.
+vi.mock("dns/promises", () => ({
+  lookup: async () => [{ address: "93.184.215.14", family: 4 }],
+}));
+
 // /api/admin/webhooks 的动作分发。这条路由承载三件危险程度递增的运维动作
 // (测试 / 停用↔恢复 / 硬删),外加一条**必须原样不变**的老契约:不传 action
 // 就是登记端点(docs/signals-api.md 已发布,运营者的 curl 脚本照着它写)。
@@ -114,6 +121,54 @@ describe("向后兼容", () => {
     expect(typeof body.id).toBe("number");
     expect(body.url).toBe("https://legacy.test/hook");
     expect(row(body.id as number)?.active).toBe(1);
+  });
+});
+
+describe("private targets (2026-12-22 security pass)", () => {
+  it("refuses localhost and private addresses at registration, keeps http for public hosts", async () => {
+    const db = openDb(process.env.DASH_DB!);
+    const key = issueApiKey(
+      db,
+      { label: "private", tier: "realtime", ownerUserId: 1 },
+      1000,
+    );
+    db.close();
+    for (const url of ["http://localhost:3000/hook", "https://10.0.0.8/hook"]) {
+      const { res, body } = await post({
+        apiKeyId: key.id,
+        url,
+        secret: "s".repeat(20),
+      });
+      expect(res.status).toBe(400);
+      expect(String(body.error)).toContain("WEBHOOK_ALLOW_PRIVATE");
+    }
+    const { res } = await post({
+      apiKeyId: key.id,
+      url: "http://plain.test/hook",
+      secret: "s".repeat(20),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("WEBHOOK_ALLOW_PRIVATE=1 lets a self-hosted operator register an internal receiver", async () => {
+    vi.stubEnv("WEBHOOK_ALLOW_PRIVATE", "1");
+    try {
+      const db = openDb(process.env.DASH_DB!);
+      const key = issueApiKey(
+        db,
+        { label: "internal", tier: "realtime", ownerUserId: 1 },
+        1000,
+      );
+      db.close();
+      const { res } = await post({
+        apiKeyId: key.id,
+        url: "http://10.0.0.8:9000/hook",
+        secret: "s".repeat(20),
+      });
+      expect(res.status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

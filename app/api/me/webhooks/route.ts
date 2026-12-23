@@ -15,6 +15,7 @@ import {
   setWebhookActive,
 } from "../../../../lib/webhookDelivery";
 import { getUser } from "../../../../lib/users";
+import { webhookUrlProblem } from "../../../../lib/webhookTarget";
 import {
   effectiveTierFor,
   entitlementFor,
@@ -89,6 +90,17 @@ export async function POST(req: Request) {
     // 回调会把整个事件体(含市场、钱包、金额)暴露在链路上。
     if (!body.data.url.startsWith("https://")) {
       return Response.json({ error: "回调地址必须是 https" }, { status: 400 });
+    }
+    // 投递从服务器内部发出:本机、内网、保留地址一律不收(lib/webhookTarget.ts)。
+    const urlProblem = webhookUrlProblem(body.data.url);
+    if (urlProblem) {
+      return Response.json(
+        {
+          error: "回调地址不能指向本机、内网或保留地址,也不能带用户名和密码",
+          detail: urlProblem,
+        },
+        { status: 400 },
+      );
     }
 
     const user = getUser(db, userId);

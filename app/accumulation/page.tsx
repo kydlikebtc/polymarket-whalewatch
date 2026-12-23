@@ -306,7 +306,7 @@ const AccumRow = memo(function AccumRow({
           )}
           {/* 结果名 = 灰底名称标签（Etherscan name tag，不表示状态）；
               🐳 巨鲸单只在 ≥$50k 时出现，emoji 收在标签里而不是压在金额上。
-              ⧉ copies the MARKET slug, ↗ opens the wired.fund trade page —
+              ⧉ copies the MARKET slug, ↗ opens the trade page —
               same affordance as the 24h scanner. */}
           <div
             style={{

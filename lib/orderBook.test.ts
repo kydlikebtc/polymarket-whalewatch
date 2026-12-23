@@ -133,7 +133,7 @@ describe("fetchAskBook 和 fetchBook", () => {
     expect(fn).toHaveBeenCalledTimes(1);
     const [url, init] = fn.mock.calls[0];
     expect(url).toBe("https://clob.polymarket.com/book?token_id=61872865");
-    expect(init?.headers).toEqual({ "User-Agent": "polymarket-monitor" });
+    expect(init?.headers).toEqual({ "User-Agent": "polymarket-whalewatch" });
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     stubFetch(200, { asks: "nope" });
     expect(await fetchAskBook("61872865")).toBeNull();
@@ -146,7 +146,7 @@ describe("fetchAskBook 和 fetchBook", () => {
     expect(await fetchBook("61872865", 1500)).toEqual(parseBook(LIVE_SHAPE));
     const [url, init] = fn.mock.calls[0];
     expect(url).toBe("https://clob.polymarket.com/book?token_id=61872865");
-    expect(init?.headers).toEqual({ "User-Agent": "polymarket-monitor" });
+    expect(init?.headers).toEqual({ "User-Agent": "polymarket-whalewatch" });
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     stubFetch(200, { asks: [] });
     expect(await fetchBook("61872865")).toBeNull();

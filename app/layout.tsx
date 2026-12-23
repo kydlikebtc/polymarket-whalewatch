@@ -17,6 +17,8 @@ import { csvExportAllowed } from "../lib/tableCsv";
 import { refreshReferralParams } from "../lib/referral";
 import { NO_REFERRAL, type ReferralParams } from "../lib/polymarketLinks";
 import { ReferralInit } from "./ReferralInit";
+import { TradeLinkInit } from "./TradeLinkInit";
+import { cleanTradeLinkBase } from "../lib/tradeLink";
 
 const BASE = siteBase();
 
@@ -131,7 +133,6 @@ export default async function RootLayout({
             零字体请求，首屏不闪、离线也一致。
             只留 JetBrains Mono：全站唯一的等宽用处是代码面板与行内 code。 */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="icon" href="/favicon.ico" />
         <link
           rel="preconnect"
           href="https://fonts.gstatic.com"
@@ -145,6 +146,7 @@ export default async function RootLayout({
       </head>
       <body>
         <ReferralInit params={referral} />
+        <TradeLinkInit base={cleanTradeLinkBase(process.env.TRADE_LINK_BASE)} />
         <SessionProvider identity={signedInAs} csvExport={csvExport}>
           <LangProvider initial={lang}>
             <ThemeProvider initial={theme}>

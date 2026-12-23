@@ -10,10 +10,13 @@ import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { SignalRecord } from "./signalRecord";
 import { strategyCode } from "./strategyCodes";
 import { endpointPushes, parseBusTypes } from "./apiKeys";
+import { guardedWebhookFetch } from "./webhookTarget";
 
 // 对外信号批次 3:webhook 通道(结构化 SignalEvent 直投订户后端)。
 // 安全模型:
-//   - 端点由运营者经 ADMIN_TOKEN 登记(不是订户自助),SSRF 面被信任边界收窄;
+//   - 端点由运营者经 ADMIN_TOKEN 登记,或由付费会员在 /api/me/webhooks 自助登记;
+//     真正发出去的请求都走 lib/webhookTarget.ts 的 guardedWebhookFetch:内网、本机、
+//     保留地址一律拒绝(按地址文字和 DNS 解析结果),不跟随跳转(3xx 算永久失败);
 //   - 每次 POST 带 X-Signature: sha256=<hmac-sha256(secret, body)> —— 订户侧
 //     复算即可验真,伪造投递不可能;
 //   - 只对 tier=realtime 且未吊销的 api_key 挂端点投递(延迟分层不适用于
@@ -279,7 +282,8 @@ export async function postTestEvent(
   endpoint: Pick<WebhookEndpoint, "url" | "secret">,
   deps: { fetchFn?: typeof fetch; nowSec?: number } = {},
 ): Promise<WebhookTestResult> {
-  const fetchFn = deps.fetchFn ?? fetch;
+  // 注入的 fetchFn(测试)跳过地址检查;真实投递走 guardedWebhookFetch。
+  const fetchFn = deps.fetchFn ?? guardedWebhookFetch;
   const body = JSON.stringify(buildTestEvent(deps.nowSec));
   const startedAt = Date.now();
   try {
@@ -291,6 +295,7 @@ export async function postTestEvent(
         test: true,
       }),
       body,
+      redirect: "manual",
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
     const ms = Date.now() - startedAt;
@@ -300,6 +305,14 @@ export async function postTestEvent(
         status: res.status,
         ms,
         detail: `端点返回 HTTP ${res.status} —— 签名与 body 都被收下了,真信号走同一条路。`,
+      };
+    }
+    if (res.status >= 300 && res.status < 400) {
+      return {
+        ok: false,
+        status: res.status,
+        ms,
+        detail: `端点返回跳转(HTTP ${res.status})—— 投递不跟随跳转,真信号也会被判为永久失败。请填跳转之后的最终地址。`,
       };
     }
     if (res.status >= 400 && res.status < 500) {
@@ -319,6 +332,14 @@ export async function postTestEvent(
   } catch (e) {
     const ms = Date.now() - startedAt;
     const name = e instanceof Error ? e.name : "";
+    if (name === "WebhookTargetRefused") {
+      return {
+        ok: false,
+        status: null,
+        ms,
+        detail: `地址被拒绝:${(e as Error).message}。投递只发往公网地址(自建部署要发往内网,在 .env 设 WEBHOOK_ALLOW_PRIVATE=1)。`,
+      };
+    }
     if (name === "TimeoutError" || name === "AbortError") {
       return {
         ok: false,
@@ -493,18 +514,23 @@ export async function postWebhookBody(
   head: { signalId: number; event: string },
   deps: { fetchFn?: typeof fetch } = {},
 ): Promise<PostResult> {
-  const fetchFn = deps.fetchFn ?? fetch;
+  // 注入的 fetchFn(测试)跳过地址检查;真实投递走 guardedWebhookFetch。
+  const fetchFn = deps.fetchFn ?? guardedWebhookFetch;
   try {
     const res = await fetchFn(endpoint.url, {
       method: "POST",
       headers: buildDeliveryHeaders(endpoint.secret, body, head),
       body,
+      redirect: "manual",
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
     if (res.ok) return "ok";
-    if (res.status >= 400 && res.status < 500) return "permanent";
+    // 3xx:不跟随跳转(跳去哪由端点说了算,可能是内网),重发也不会变 → 永久。
+    if (res.status >= 300 && res.status < 500) return "permanent";
     return "transient";
-  } catch {
+  } catch (e) {
+    // 地址被拒(内网/本机/保留地址):重发不会变 → 永久。
+    if (e instanceof Error && e.name === "WebhookTargetRefused") return "permanent";
     // 网络错/超时:transient(下一轮投递循环即重试)。
     return "transient";
   }

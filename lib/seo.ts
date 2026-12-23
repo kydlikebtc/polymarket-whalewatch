@@ -8,6 +8,7 @@
 // 质量门(设计文档 §D):本地查无数据的钱包/市场 hasData=false,消费方
 // 据此 noindex;sitemap 只收有实质内容的页 —— 薄页交给索引只会拉低全站。
 import type { DB } from "./db";
+import { siteBaseFrom, siteHostFrom } from "./siteDefaults";
 import { getWalletTags, type WalletTag } from "./walletTags";
 
 const DAY_SEC = 86400;
@@ -19,12 +20,14 @@ export const SITEMAP_MARKET_CAP = 5_000;
 // 一个独立索引页(与 /follow 小样本警示同一哲学)。
 export const SITEMAP_MIN_SETTLED = 5;
 
-/** PUBLIC_URL(生产默认)去尾斜杠 —— 与 lib/config 的 publicUrl 同语义。 */
+/** PUBLIC_URL 去尾斜杠,没配时是本机地址(lib/siteDefaults.ts) —— 与 lib/config 的 publicUrl 同语义。 */
 export function siteBase(): string {
-  return (process.env.PUBLIC_URL ?? "https://whalewatch.wired.fund").replace(
-    /\/+$/,
-    "",
-  );
+  return siteBaseFrom(process.env);
+}
+
+/** 站点主机名(带端口),分享图和 CSV 署名里用。 */
+export function siteHost(): string {
+  return siteHostFrom(process.env);
 }
 
 export function isValidWalletAddress(s: string): boolean {

@@ -408,7 +408,7 @@ export type Fetcher = (url: string) => Promise<Response>;
 const defaultFetcher: Fetcher = (url) =>
   fetchWithRetry(url, {
     timeoutMs: 12_000,
-    headers: { "User-Agent": "polymarket-monitor" },
+    headers: { "User-Agent": "polymarket-whalewatch" },
     label: "comboFills",
   });
 

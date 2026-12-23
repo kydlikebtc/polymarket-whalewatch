@@ -1,53 +1,62 @@
 # syntax=docker/dockerfile:1
+#
+# WhaleWatch in one image: a single Node process serves the pages and the API
+# and runs the engine's polling loops (started from instrumentation.ts).
+# docker-compose.yml builds and runs it; the SQLite database sits on the
+# volume mounted at /app/data.
 
-# ---- Builder ----------------------------------------------------------------
-# Compiles the native better-sqlite3 addon for Linux and runs `next build`.
-# We install ALL deps here (build needs them) and rebuild node_modules from
-# scratch so the native binary matches the container's platform — never copy
-# the host's macOS-built node_modules in.
-FROM node:22-bookworm-slim AS builder
+# Both stages use the same base, so the native addon built in the first one
+# loads in the second. CI and CONTRIBUTING.md name the same Node version.
+ARG NODE_IMAGE=node:22-bookworm-slim
+
+# ---- build: dependencies and `next build` -----------------------------------
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 
-# Toolchain for compiling better-sqlite3 if no prebuilt binary is available.
+# better-sqlite3 is a native addon. npm ci downloads a prebuilt Linux binary
+# when one matches and otherwise compiles it, which needs these three tools.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 
+# The manifest and lockfile go in on their own first: a source change then
+# reuses the cached dependency layer. Dependencies are always installed here,
+# never copied from the host, whose node_modules may be built for another OS.
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# .dockerignore keeps node_modules, .next, .git, .env files and databases
+# out of this copy.
 COPY . .
-# Next reads PORT at runtime, not build time. Build is env-agnostic here.
 RUN npm run build
 
-# ---- Runner -----------------------------------------------------------------
-# Same base image as the builder so the compiled native addon stays compatible.
-FROM node:22-bookworm-slim AS runner
+# ---- runtime ------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    DASH_DB=/app/data/data.sqlite
 
-# Copy the built app plus node_modules (with the Linux-compiled better-sqlite3).
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/app ./app
-COPY --from=builder /app/lib ./lib
-COPY --from=builder /app/worker ./worker
-COPY --from=builder /app/scripts ./scripts
-# /api-docs 页面在运行时读 docs/api-access.md,镜像必须带上这一份。
-COPY --from=builder /app/docs ./docs
-COPY --from=builder /app/next.config.mjs ./next.config.mjs
-COPY --from=builder /app/instrumentation.ts ./instrumentation.ts
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/tsconfig.json ./tsconfig.json
+# Only what the server reads at runtime. Everything is owned by the unprivileged
+# `node` user as it is copied, so no separate chown layer duplicates it.
+COPY --from=build --chown=node:node \
+  /app/package.json /app/tsconfig.json /app/next.config.mjs /app/instrumentation.ts \
+  ./
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/.next ./.next
+COPY --from=build --chown=node:node /app/app ./app
+COPY --from=build --chown=node:node /app/lib ./lib
+COPY --from=build --chown=node:node /app/worker ./worker
+COPY --from=build --chown=node:node /app/scripts ./scripts
+# /api-docs renders docs/api-access.md when it is requested.
+COPY --from=build --chown=node:node /app/docs ./docs
 
-# SQLite lives on a mounted volume so alerts survive container restarts.
-# Engine + dashboard both honor DASH_DB (see worker/embeddedEngine.ts, app/api/*).
-RUN mkdir -p /app/data && chown -R node:node /app
-ENV DASH_DB=/app/data/data.sqlite
+# The volume mounts over /app/data; creating it here gives a fresh volume the
+# right owner. DASH_DB above points the site and the engine at the same file.
+RUN mkdir -p /app/data && chown node:node /app /app/data
 
 USER node
 EXPOSE 3000
 
-# `npm run start` -> scripts/dev-server.mjs start: loads .env if present, then spawns
-# `next start` inheriting PORT/DASH_DB from the container env.
+# scripts/dev-server.mjs start: loads .env when one is present, then runs
+# `next start` with PORT and DASH_DB from the environment.
 CMD ["npm", "run", "start"]

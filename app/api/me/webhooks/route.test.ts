@@ -122,3 +122,34 @@ describe("/api/me/webhooks POST · 降档后仍持有未吊销 key(Task 5 fix ro
     check.close();
   });
 });
+
+describe("/api/me/webhooks POST · private targets (2026-12-22 security pass)", () => {
+  it.each([
+    "https://127.0.0.1/hook",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://localhost:8443/hook",
+    "https://[::1]/hook",
+    "https://user:pw@hooks.example.com/hook",
+  ])("refuses %s with 400 and stores nothing", async (url) => {
+    const db = openDb(process.env.DASH_DB!);
+    const user = upsertUserByTgChat(db, { chatId: `tg-private-${url}` }, NOW);
+    grantPlan(db, { id: user.id, plan: "paid", days: 30 }, NOW);
+    const key = issueApiKey(
+      db,
+      { label: "private target", tier: "realtime", ownerUserId: user.id },
+      NOW,
+    );
+    const raw = issueSession(db, user.id, NOW);
+    db.close();
+
+    const res = await postWebhook(raw, { apiKeyId: key.id, url });
+    const body = (await res.json()) as { error?: string; detail?: string };
+    expect(res.status).toBe(400);
+    expect(body.error).toContain("内网");
+    expect(body.detail).toBeTruthy();
+
+    const check = openDb(process.env.DASH_DB!);
+    expect(listMyWebhooks(check, user.id)).toHaveLength(0);
+    check.close();
+  });
+});

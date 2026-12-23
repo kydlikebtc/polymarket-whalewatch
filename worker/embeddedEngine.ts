@@ -2,6 +2,7 @@
 // the "node:" scheme in the instrumentation bundle.
 import { spawn } from "child_process";
 import { parseConfig } from "../lib/config";
+import { publicUrlMissingInProduction } from "../lib/siteDefaults";
 import { openDb, type DB } from "../lib/db";
 import { getLargeTrades, getTradesWindowDeep, getWalletTrades } from "../lib/polymarket";
 import { maybePruneSeen, seenKeySet } from "../lib/seen";
@@ -404,6 +405,12 @@ export function startAlertEngine(): void {
   started = true;
 
   const cfg = parseConfig(process.env);
+  if (publicUrlMissingInProduction(process.env)) {
+    console.warn(
+      `[config] PUBLIC_URL is not set: links in pushes, share images and the sitemap point at ${cfg.publicUrl}. ` +
+        "Set PUBLIC_URL to this site's https origin in .env.",
+    );
+  }
   const dbPath = process.env.DASH_DB || "data.sqlite";
   const db: DB = openDb(dbPath);
   // 推荐参数（Y26）：启动先读一次，之后每轮开头按 60 秒节流重读，推送里的 Polymarket 链接跟着带上。

@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { siteHost } from "../../../../lib/seo";
 import { openDb } from "../../../../lib/db";
 import {
   buildWeeklyDigest,
@@ -240,7 +241,7 @@ export async function GET() {
           marginTop: "auto",
         }}
       >
-        <div style={{ display: "flex" }}>whalewatch.wired.fund — not counted in the track record</div>
+        <div style={{ display: "flex" }}>{siteHost()} — not counted in the track record</div>
         <div style={{ display: "flex" }}>Not financial advice</div>
       </div>
     </div>,

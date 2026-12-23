@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_PUBLIC_URL } from "./siteDefaults";
 // Telegram creds are OPTIONAL: the alert engine always records matches to SQLite
 // and only pushes to Telegram when both a bot token and a channel id are set.
 // Defaulting to "" lets the engine (and the Next app via instrumentation) start
@@ -13,9 +14,10 @@ const Env = z.object({
   LARGE_THRESHOLDS: z.string().default("10000,50000"),
   POLL_INTERVAL_MS: z.string().default("4000"),
   // Public base URL of the deployed dashboard — powers the 🎯 signal-card
-  // deep links in Telegram pushes and bot replies. Defaults to the production
-  // deployment; point elsewhere for a self-hosted instance.
-  PUBLIC_URL: z.string().default("https://whalewatch.wired.fund"),
+  // deep links in Telegram pushes and bot replies. Defaults to the local dev
+  // server (lib/siteDefaults.ts); every deployment, the official one included,
+  // sets its own origin in .env.
+  PUBLIC_URL: z.string().default(DEFAULT_PUBLIC_URL),
   // Dead-man's switch (optional): a healthchecks.io/uptime-kuma style ping
   // URL. The engine GETs it every minute WHILE ALL LOOPS ARE FRESH — so the
   // ping service's "no ping received" alarm covers process death AND silent

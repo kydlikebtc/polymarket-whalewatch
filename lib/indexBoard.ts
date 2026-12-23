@@ -1,5 +1,6 @@
 import type { DB } from "./db";
 import { csvField } from "./datasetExport";
+import { siteHostFrom } from "./siteDefaults";
 import {
   INDEX_BY_SLUG,
   INDEX_DEFS,
@@ -322,8 +323,10 @@ export function readIndexHistory(
 
 // ---------------------------------------------------------------- CSV
 
-export const INDEX_CSV_LICENSE_LINE =
-  "# license: CC BY 4.0 — attribution: WhaleWatch (whalewatch.wired.fund/indices)";
+/** 第一行注释:许可和署名,署名里是本站的主机名(PUBLIC_URL)。 */
+export function indexCsvLicenseLine(host: string = siteHostFrom(process.env)): string {
+  return `# license: CC BY 4.0 — attribution: WhaleWatch (${host}/indices)`;
+}
 
 /**
  * 一个指数的全部定稿行（全部范围）→ CSV。头几行是 `#` 注释（许可、口径、生成时刻），pandas 用
@@ -354,7 +357,7 @@ export function buildIndexCsv(db: DB, def: IndexDef, nowSec: number): string {
     "frozen_at_utc",
   ];
   const lines = [
-    INDEX_CSV_LICENSE_LINE,
+    indexCsvLicenseLine(),
     `# index: ${def.slug} (${def.id}), ${def.nameEn} / ${def.name}, unit ${def.unit}${def.lowerBound ? ", lower bound" : ""}`,
     `# method: ${def.methodEn}`,
     `# generated_at_utc: ${new Date(nowSec * 1000).toISOString()}`,

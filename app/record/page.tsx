@@ -537,7 +537,7 @@ export default function RecordPage() {
             {t("下载全量 CSV 数据集")}
           </a>
           <span className="ds-hint" style={{ marginLeft: "auto" }}>
-            {t("CC BY 4.0 · 署名 whalewatch.wired.fund")}
+            {t("CC BY 4.0 · 署名本站")}
           </span>
         </div>
         {/* 「CSV 不是存证载体」是防误用,不是防误读 —— 已进 📦 的 title。

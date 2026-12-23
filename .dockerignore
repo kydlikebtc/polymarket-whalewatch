@@ -1,11 +1,18 @@
-node_modules/
+# Kept out of the docker build context (see Dockerfile).
+
+# Built inside the image, never copied from the host.
 .next/
-.git/
-.claude/
-.codex/
-.agents/
+node_modules/
+
+# Local secrets and data: never baked into an image.
 .env*
 !.env.example
 *.sqlite*
 *.db
 reports/
+
+# Repository and tool metadata the build doesn't need.
+.git/
+.claude/
+.codex/
+.agents/

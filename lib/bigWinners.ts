@@ -146,7 +146,7 @@ export function keepInWindow(
   return { kept, dropped: rows.length - kept.length };
 }
 
-const UA = { "User-Agent": "polymarket-monitor" };
+const UA = { "User-Agent": "polymarket-whalewatch" };
 
 /** 一次请求:某时段、某分类的大赢家。非 2xx 抛错。 */
 export async function fetchBiggestWinners(

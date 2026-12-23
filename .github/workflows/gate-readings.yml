@@ -14,6 +14,11 @@ name: Gate readings
 # 调用、存储台账和闸门，带上金丝雀 issue 的现状，开一个「运行周报」issue（标签 weekly-ops），上一周
 # 开着的那个关掉。密钥没配也开：正文只有金丝雀一节和一句「没配」，提醒去加密钥。只在 main 上
 # （定时任务或者在 main 上手动跑）碰 issue。
+#
+# 公开仓库里默认整轮跳过（2026-12-22，开源前安全审查）：运行摘要、日志和 issue 在公开仓库里谁都看得到，
+# 闸门读数、健康度、上游调用和存储台账是生产站点的运营数据，不该贴出来。仓库是私有的才跑；
+# 公开仓库要跑，得在 Settings → Secrets and variables → Actions → Variables 里把
+# OPS_REPORTS_IN_PUBLIC 设成 true，明确接受这些读数公开。fork 也是公开仓库，同样跳过。
 
 on:
   schedule:
@@ -29,8 +34,34 @@ permissions:
   contents: read
 
 jobs:
+  # 定时任务的 github.event 里没有 repository，可见性只能现查。
+  visibility:
+    name: check repository visibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Private repository or explicit opt-in
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPT_IN: ${{ vars.OPS_REPORTS_IN_PUBLIC }}
+        run: |
+          set -euo pipefail
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          if [ "$private" = "true" ] || [ "${OPT_IN:-}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "## 闸门读数：公开仓库，跳过" >> "$GITHUB_STEP_SUMMARY"
+            echo "这是公开仓库，读数和周报会被所有人看到，这一轮什么都没读。要跑就把仓库变量 OPS_REPORTS_IN_PUBLIC 设成 true。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   readings:
     name: read gates and calibrate order hashes
+    needs: visibility
+    if: ${{ needs.visibility.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     # 读金丝雀 issue 要 issues: read(工作流默认只给 contents: read)。
     permissions:

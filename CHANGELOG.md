@@ -38,6 +38,83 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-22 — README rewritten for the open-source release
+
+Both READMEs are rewritten as the front page of an open-source project with an official site: links to the site, the
+user guide, the API and the Telegram channel up top; what the official site has that a fresh deployment doesn't; a
+short feature overview (each page is explained in the site's own `/docs` guide); the edge-audit findings in brief;
+self-hosting with a production checklist and a table of optional integrations; how it works; contributing; the
+license. The long per-page descriptions, the done-items roadmap and the July screenshot gallery are gone from the
+README (the guide and this changelog carry them). New `docs/logo.png` is the WW mark.
+
+### 2026-12-22 — Docker files and favicon rewritten
+
+The files that still came from an early outside contribution are written afresh, so the whole repository can be
+relicensed by its maintainer:
+
+- `Dockerfile`: same base image (`node:22-bookworm-slim`, now one `NODE_IMAGE` build argument for both stages), same
+  build steps and the same runtime file set. Files are owned by `node` as they are copied (`COPY --chown`) instead of a
+  recursive `chown` afterwards, which duplicated every file in a second layer. Stages are named `build` and `runtime`.
+- `docker-compose.yml`: new comments; the resolved configuration (`docker compose config`) is identical, including the
+  service, container, image and volume names and host port 61001.
+- `.dockerignore`: same entries, grouped and commented.
+- `app/favicon.ico`: the WW mark from the home-screen icon (`/api/pwa-icon`) at 16, 32, 48 and 64 px, replacing the
+  blue chart icon. The hand-written `<link rel="icon">` in `app/layout.tsx` is gone: Next adds it from
+  `app/favicon.ico`.
+
+### 2026-12-22 — Security pass before open-sourcing
+
+- Outbound webhooks no longer reach private networks (`lib/webhookTarget.ts`). Members have registered their own
+  endpoints since `/api/me/webhooks`, and deliveries leave from inside the server's network. Registration (member and
+  admin) refuses localhost names, private, link-local and reserved IP literals and URLs with a user name or password;
+  every delivery also resolves the host and refuses a private answer, and asks fetch not to follow redirects. A 3xx or
+  a refused address counts as a permanent failure; the admin test button says which. `WEBHOOK_ALLOW_PRIVATE=1` turns
+  the check off for self-hosted receivers on the same network.
+- Telegram sign-in compares the hash only when it is 64 hex characters, so a crafted non-hex value is refused instead
+  of throwing (500).
+- The weekly gate-readings workflow skips itself in a public repository (forks included) unless the repository
+  variable `OPS_REPORTS_IN_PUBLIC` is `true`: its summary and the weekly ops issue carry production readings.
+- `SECURITY.md` describes the member side (Telegram and Discord sign-in, Stripe, self-service webhooks, push), the
+  extra secrets and the personal data in the database, and says plainly that outside production mode every request is
+  admin.
+
+Behaviour change: a webhook URL that answers with a redirect, or that points at a private address, stops receiving
+deliveries. After deploying, check that the registered endpoints still succeed (the test button on `/manage` shows
+why one is refused).
+
+### 2026-12-22 — Site details come from configuration
+
+A copy of the code no longer names the official site unless it is told to.
+
+- `PUBLIC_URL` defaults to `http://localhost:3000` (it was `https://whalewatch.wired.fund`); the engine warns at start when
+  `NODE_ENV=production` and `PUBLIC_URL` is unset. Share images and the CSV attribution lines name the host taken from
+  `PUBLIC_URL` (`lib/siteDefaults.ts`), so the official site's output is unchanged when it is set; the record page's
+  licence chip reads "credit this site".
+- The ↗ trade link on market rows comes from the new optional `TRADE_LINK_BASE`; unset, it opens the market on
+  Polymarket. The official site keeps its old target with
+  `TRADE_LINK_BASE=https://onchain-dev.wired.fund/polymarket/trade-slug?slug=`.
+- The web-push contact falls back to the repository URL; the upstream `User-Agent` and the package name are now
+  `polymarket-whalewatch` (were `polymarket-monitor`).
+
+Deploy note: set `PUBLIC_URL` and `TRADE_LINK_BASE` in the production `.env` before this reaches production.
+
+### 2026-12-22 — Open source license
+
+The repository moves from the personal-and-research source-available license to open source licenses:
+AGPL-3.0-only for the site and the engine, MIT for `mcp/` (the `whalewatch-mcp` npm package) and `docs/examples/`.
+
+- `LICENSE` is the unmodified AGPL-3.0 text, so GitHub detects it; `mcp/LICENSE` and the new `docs/examples/LICENSE`
+  are MIT. `package.json`, the lockfile's root entry and `mcp/package.json` carry the SPDX names.
+- New `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `TRADEMARKS.md` (the name and logo are not covered by the
+  license) and `DISCLAIMER.md` (the old license's not-financial-advice section, kept as its own page).
+- Both READMEs: the badge, and a license section that says which folder carries which license, what AGPL asks of a
+  modified version that others use over a network, and what the license does not cover (Polymarket and Kalshi data,
+  the published figures under CC BY 4.0 for the site's own computed values, the name).
+- `CONTRIBUTING.md` gains "License of contributions"; the issue chooser's commercial-licensing link now points to the
+  README's license section.
+
+No code, route, API field or published number changes.
+
 ### 2026-12-18 — Accessibility and size check (Z12)
 
 `scripts/a11y/axe-pages.mjs` (`npm run a11y`) runs axe-core in Chromium on 15 main pages (`scripts/a11y/pages.mjs`), each in

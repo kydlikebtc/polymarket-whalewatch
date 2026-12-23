@@ -257,7 +257,7 @@ export function planRequests<M extends { mark: MarkKey; targetTs: number }>(
   return out;
 }
 
-const UA = { "User-Agent": "polymarket-monitor" };
+const UA = { "User-Agent": "polymarket-whalewatch" };
 const MAX_PAGES = 3;
 
 type Fetcher = (url: string) => Promise<Response>;
