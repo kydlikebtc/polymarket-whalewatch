@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PUBLIC_URL,
+  SOURCE_REPO_URL,
+  buildCommitFrom,
   publicUrlMissingInProduction,
   siteBaseFrom,
   siteHostFrom,
+  sourceUrlFrom,
 } from "./siteDefaults";
 
 describe("siteBaseFrom / siteHostFrom", () => {
@@ -46,5 +49,48 @@ describe("publicUrlMissingInProduction", () => {
       false,
     );
     expect(publicUrlMissingInProduction({})).toBe(false);
+  });
+});
+
+describe("buildCommitFrom / sourceUrlFrom", () => {
+  const commit = "c5e4528393ecc50bdc8ccd83c29f6d52e59eae99";
+
+  it("提交号只收 7–40 位十六进制", () => {
+    expect(buildCommitFrom({ GIT_COMMIT: ` ${commit}\n` })).toBe(commit);
+    expect(buildCommitFrom({ GIT_COMMIT: "C5E45283" })).toBe("c5e45283");
+    expect(buildCommitFrom({})).toBeNull();
+    expect(buildCommitFrom({ GIT_COMMIT: "" })).toBeNull();
+    expect(buildCommitFrom({ GIT_COMMIT: "main" })).toBeNull();
+    expect(buildCommitFrom({ GIT_COMMIT: "../../evil" })).toBeNull();
+  });
+
+  it("没配时指向本项目的仓库,有提交号就指到那个提交", () => {
+    expect(sourceUrlFrom({})).toBe(SOURCE_REPO_URL);
+    expect(sourceUrlFrom({ GIT_COMMIT: commit })).toBe(
+      `${SOURCE_REPO_URL}/tree/${commit}`,
+    );
+  });
+
+  it("改过代码的部署指向自己的仓库", () => {
+    const env = { SOURCE_CODE_URL: "https://github.com/me/my-whales/" };
+    expect(sourceUrlFrom(env)).toBe("https://github.com/me/my-whales");
+    expect(sourceUrlFrom({ ...env, GIT_COMMIT: "abcdef1" })).toBe(
+      "https://github.com/me/my-whales/tree/abcdef1",
+    );
+  });
+
+  it("不是 GitHub 仓库根地址时不拼提交号", () => {
+    expect(
+      sourceUrlFrom({
+        SOURCE_CODE_URL: "https://example.com/source.tar.gz",
+        GIT_COMMIT: "abcdef1",
+      }),
+    ).toBe("https://example.com/source.tar.gz");
+  });
+
+  it("不是 https 或写坏了的地址不用", () => {
+    for (const bad of ["javascript:alert(1)", "http://a.example", "abc", " "]) {
+      expect(sourceUrlFrom({ SOURCE_CODE_URL: bad })).toBe(SOURCE_REPO_URL);
+    }
   });
 });

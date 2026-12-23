@@ -252,6 +252,7 @@ docker compose logs -f      # 看引擎心跳
 | 自动发 X                     | `X_API_KEY`、`X_API_SECRET`、`X_MONTHLY_BUDGET_USD`                  | 发帖账号在 `/manage` 里授权                                |
 | AI 解读                      | `ANTHROPIC_API_KEY`                                                  | `AI_EXPLAIN=0` 关闭                                        |
 | 市场旁的交易链接             | `TRADE_LINK_BASE`                                                    | 不设就打开 Polymarket 的市场页                             |
+| 页脚的源代码链接             | `SOURCE_CODE_URL`                                                    | 改过代码就填你自己的仓库地址                               |
 | 「可能是同一人」里的老钱包   | `ENTITY_RPC_URLS`                                                    | 能查较早日志的 Polygon 节点                                |
 
 </details>

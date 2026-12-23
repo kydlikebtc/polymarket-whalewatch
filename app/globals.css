@@ -2210,6 +2210,20 @@ html[lang="en"] .topbar__sep {
   padding: var(--s-6) var(--gutter) var(--s-12);
 }
 
+/* 全站页脚：源代码、许可证、版本。和正文同宽，上面一条分格线，窄屏自动折行。 */
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  max-width: calc(var(--content-max) - 2 * var(--gutter));
+  width: calc(100% - 2 * var(--gutter));
+  margin: 0 auto;
+  padding: var(--s-4) 0 var(--s-6);
+  border-top: 1px solid var(--ww-border);
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+
 /* =====================================================================
    Tap popover —— 触屏可达的口径提示（桌面 hover 仍走原生 title）
    ===================================================================== */
@@ -2293,6 +2307,9 @@ tr:hover .copy-btn,
 @media (max-width: 640px) {
   .ds-main {
     padding: var(--s-4) var(--s-3) var(--s-10);
+  }
+  .site-footer {
+    width: calc(100% - 2 * var(--s-3));
   }
 
   /* 顶栏在 ≤940px 已是一行 + 抽屉（见「顶栏」一节），这里不再另做换行。 */

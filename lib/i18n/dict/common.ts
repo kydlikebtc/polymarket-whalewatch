@@ -23,6 +23,9 @@ export const DICT_COMMON: Record<string, string> = {
   "TG 频道": "TG Channel",
   只读监控: "Read-only",
   切换语言: "Switch language",
+  // 全站页脚(app/SiteFooter.tsx)
+  "源代码（AGPL-3.0）": "Source code (AGPL-3.0)",
+  "版本 {v}": "Version {v}",
   "我的账号：{name}": "My account: {name}",
   // 顶栏实时时钟(LiveClock)。2026-11-10 起圆点要有证据才绿,提示跟着状态换。
   实时: "Live",

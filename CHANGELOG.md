@@ -38,6 +38,14 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-23 — Source link and version in the page footer
+
+- Every page ends with a small footer: a link to the source code, the licence, and the version that is running. The main
+  program is AGPL-3.0, which asks a public site to offer its users the source of the version they are using.
+- `SOURCE_CODE_URL` points the link at another repository, for sites that run a modified version. When the image is
+  built with `GIT_COMMIT=$(git rev-parse HEAD) docker compose up -d --build`, the footer shows that commit and the
+  link opens it.
+
 ### 2026-12-23 — README with live screenshots and the site's own logo
 
 - Both READMEs lead with the site's top-bar wordmark (`docs/brand/`, light and dark) and a screenshot of the live
