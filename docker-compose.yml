@@ -12,6 +12,10 @@ services:
         build:
             context: .
             dockerfile: Dockerfile
+            # Shown in the page footer. Set it when building:
+            # GIT_COMMIT=$(git rev-parse HEAD) docker compose up -d --build
+            args:
+                GIT_COMMIT: ${GIT_COMMIT:-}
         restart: unless-stopped
         # Settings and secrets (tokens, thresholds, PUBLIC_URL …) come from .env;
         # see .env.example for the full list.

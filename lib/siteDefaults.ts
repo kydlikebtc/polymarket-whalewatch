@@ -9,7 +9,7 @@
 /** 没配 PUBLIC_URL 时用的地址：本机开发服务器的默认端口。 */
 export const DEFAULT_PUBLIC_URL = "http://localhost:3000";
 
-/** 项目源码仓库。推送服务要一个联系地址而站点地址不是 https 时，用它兜底。 */
+/** 项目源码仓库。页脚的「源代码」默认指向它；推送服务要一个联系地址而站点地址不是 https 时也用它兜底。 */
 export const SOURCE_REPO_URL =
   "https://github.com/kydlikebtc/polymarket-whalewatch";
 
@@ -36,4 +36,28 @@ export function siteHostFrom(env: SiteEnv): string {
  */
 export function publicUrlMissingInProduction(env: SiteEnv): boolean {
   return env.NODE_ENV === "production" && !env.PUBLIC_URL?.trim();
+}
+
+/** 构建镜像时传进来的提交号（GIT_COMMIT）。不是 7–40 位十六进制就当没有。 */
+export function buildCommitFrom(env: SiteEnv): string | null {
+  const s = env.GIT_COMMIT?.trim().toLowerCase() ?? "";
+  return /^[0-9a-f]{7,40}$/.test(s) ? s : null;
+}
+
+/**
+ * 页脚「源代码」的地址（AGPL-3.0 第 13 条：把改过的版本开给别人用，要给他们看这个版本的源码）。
+ * 改过代码的部署在 SOURCE_CODE_URL 里写自己的仓库，只收 https 地址；没配或写坏了就指向本项目的仓库。
+ * 知道提交号、仓库又在 GitHub 上时，直接指到正在运行的那个提交。
+ */
+export function sourceUrlFrom(env: SiteEnv): string {
+  let base = SOURCE_REPO_URL;
+  try {
+    const u = new URL(env.SOURCE_CODE_URL?.trim() ?? "");
+    if (u.protocol === "https:") base = u.href.replace(/\/+$/, "");
+  } catch {
+    // 没配或写坏了：用默认仓库。
+  }
+  const commit = buildCommitFrom(env);
+  const repoRoot = /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+$/.test(base);
+  return commit && repoRoot ? `${base}/tree/${commit}` : base;
 }

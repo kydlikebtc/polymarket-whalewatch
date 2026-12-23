@@ -19,6 +19,9 @@ import { NO_REFERRAL, type ReferralParams } from "../lib/polymarketLinks";
 import { ReferralInit } from "./ReferralInit";
 import { TradeLinkInit } from "./TradeLinkInit";
 import { cleanTradeLinkBase } from "../lib/tradeLink";
+import { SiteFooter } from "./SiteFooter";
+import { buildCommitFrom, sourceUrlFrom } from "../lib/siteDefaults";
+import { version } from "../package.json";
 
 const BASE = siteBase();
 
@@ -152,6 +155,11 @@ export default async function RootLayout({
             <ThemeProvider initial={theme}>
               <TopNav />
               {children}
+              <SiteFooter
+                sourceUrl={sourceUrlFrom(process.env)}
+                version={version}
+                commit={buildCommitFrom(process.env)}
+              />
             </ThemeProvider>
           </LangProvider>
         </SessionProvider>

@@ -275,6 +275,7 @@ Each is off until its keys are set. All of them are documented in [`.env.example
 | Auto-posting to X                     | `X_API_KEY`, `X_API_SECRET`, `X_MONTHLY_BUDGET_USD`                  | posting accounts are authorized in `/manage`               |
 | AI explanations                       | `ANTHROPIC_API_KEY`                                                  | off with `AI_EXPLAIN=0`                                    |
 | Trade link next to markets            | `TRADE_LINK_BASE`                                                    | unset opens the market on Polymarket                       |
+| Source link in the footer             | `SOURCE_CODE_URL`                                                    | set it to your own repository if you changed the code      |
 | Older wallets in linked-wallet groups | `ENTITY_RPC_URLS`                                                    | Polygon nodes that serve older logs                        |
 
 </details>

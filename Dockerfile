@@ -36,6 +36,11 @@ WORKDIR /app
 ENV NODE_ENV=production \
     DASH_DB=/app/data/data.sqlite
 
+# The commit this image is built from, shown in the page footer and used for its
+# "Source code" link. Optional; left empty, the footer shows the version only.
+ARG GIT_COMMIT=
+ENV GIT_COMMIT=${GIT_COMMIT}
+
 # Only what the server reads at runtime. Everything is owned by the unprivileged
 # `node` user as it is copied, so no separate chown layer duplicates it.
 COPY --from=build --chown=node:node \
