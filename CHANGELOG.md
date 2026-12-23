@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-23 — README with live screenshots and the site's own logo
+
+- Both READMEs lead with the site's top-bar wordmark (`docs/brand/`, light and dark) and a screenshot of the live
+  overview page, then say why to use it, show ten pages with links to each, and give three ways to start: the official
+  site, a server of your own, or the data API and MCP server.
+- New tables: where to go on the official site, website or self-hosted, and the API plans as the pricing page lists them.
+  The full feature list, the optional integrations and the document index are folded.
+- `scripts/readme-screenshots.mjs` takes the 24 screenshots (12 per language) from any deployment. The five PNGs from
+  June and July and `docs/logo.png` are gone.
+- `.dockerignore` leaves `docs/screenshots` and `docs/brand` out of the image; no page reads them.
+
 ### 2026-12-22 — README rewritten for the open-source release
 
 Both READMEs are rewritten as the front page of an open-source project with an official site: links to the site, the

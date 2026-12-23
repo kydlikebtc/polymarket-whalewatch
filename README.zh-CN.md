@@ -1,47 +1,119 @@
 <div align="center">
 
-<img src="docs/logo.png" alt="WhaleWatch" width="96" height="96">
+<a href="https://whalewatch.wired.fund">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.png">
+    <img src="docs/brand/wordmark-light.png" alt="WhaleWatch" width="344">
+  </picture>
+</a>
 
-# WhaleWatch
+<h3>跟着 Polymarket 上的大钱走。</h3>
 
-**开源的 [Polymarket](https://polymarket.com) 巨鲸监控与市场看板。**
+<p>巨鲸成交、聪明钱持仓、资金流向、永续合约，都在一个开源看板里，<br>还有一份给自己每条信号打分的公开战绩。</p>
 
-大单、拆单建仓、新钱包、聪明钱共识、未平仓量、资金流向、永续合约，外加一份给自己每条信号打分的公开战绩。
+<p>
+<a href="https://whalewatch.wired.fund"><b>官网</b></a> ·
+<a href="https://whalewatch.wired.fund/docs">使用指南</a> ·
+<a href="https://whalewatch.wired.fund/developers">API</a> ·
+<a href="https://t.me/Polymarket_WhaleWatch">Telegram</a> ·
+<a href="#-自己部署">自己部署</a> ·
+<a href="README.md">English</a>
+</p>
 
-[**官网**](https://whalewatch.wired.fund) · [使用指南](https://whalewatch.wired.fund/docs) · [API](https://whalewatch.wired.fund/developers) · [Telegram 频道](https://t.me/Polymarket_WhaleWatch) · [自己部署](#-自己部署) · [English](README.md)
+<p>
+<a href="https://whalewatch.wired.fund"><img src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-whalewatch.wired.fund-081d35" alt="whalewatch.wired.fund"></a>
+<a href="https://t.me/Polymarket_WhaleWatch"><img src="https://img.shields.io/badge/Telegram-%E5%AE%9E%E6%97%B6%E6%8F%90%E9%86%92-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
+<a href="https://www.npmjs.com/package/whalewatch-mcp"><img src="https://img.shields.io/npm/v/whalewatch-mcp?label=MCP%20server&color=00a186" alt="whalewatch-mcp"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
+</p>
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![CI](https://github.com/kydlikebtc/polymarket-whalewatch/actions/workflows/ci.yml/badge.svg)](https://github.com/kydlikebtc/polymarket-whalewatch/actions/workflows/ci.yml)
-[![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
-[![Next.js 16](https://img.shields.io/badge/Next.js%2016-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
-[![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Telegram](https://img.shields.io/badge/Telegram-%E9%A2%91%E9%81%93-26A5E4?logo=telegram&logoColor=white)](https://t.me/Polymarket_WhaleWatch)
+<a href="https://whalewatch.wired.fund">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh/dashboard-dark.png">
+    <img src="docs/screenshots/zh/dashboard.png" alt="WhaleWatch 总览页：未平仓量、成交量、大单资金流和市场热力图">
+  </picture>
+</a>
 
 </div>
 
-![WhaleWatch 大单流](docs/dashboard.png)
+巨鲸很少大张旗鼓。它把一个大仓位拆成几十笔小单，用上周才开的钱包，趁赔率还好的时候买进去。**WhaleWatch 全天候盯着 Polymarket 的公开成交，把这些动作送到你眼前**：网站、Telegram、Discord 和浏览器都能收到。
 
-<sub>大单流页面（现在在 <code>/trades</code>），2026 年 7 月截图。之后首页换成了总览看板，界面有了中英文切换和深色主题，
-最新样子请看 <a href="https://whalewatch.wired.fund">whalewatch.wired.fund</a>。</sub>
+它只读公开数据：不用 Polymarket 账户，不要私钥，不交易，不碰你的钱。
 
----
+<div align="center">
 
-Polymarket 上的巨鲸很少大张旗鼓：大仓位拆成很多小单，用新开的钱包，挑赔率合适的时候买。WhaleWatch 全天候盯着公开成交，把这些模式找出来，几秒内推到 Telegram、Discord 和浏览器，并记下每类信号事后到底准不准。围绕它的是一整套 Polymarket 市场看板：涨跌、成交量、未平仓量、巨鲸资金流、结算清零、日历、排行、永续合约，以及和 Kalshi 的比价。
+**[打开官网 →](https://whalewatch.wired.fund)** &nbsp;&nbsp;·&nbsp;&nbsp; **[在 Telegram 收提醒 →](https://t.me/Polymarket_WhaleWatch)** &nbsp;&nbsp;·&nbsp;&nbsp; **[自己部署一套 →](#-自己部署)**
 
-它**只读公开数据**：不需要 Polymarket 账户和密钥，不交易，不托管资金。
+</div>
 
-## 🌐 官网和这个仓库
+## 💡 为什么用 WhaleWatch
 
-|            | [whalewatch.wired.fund](https://whalewatch.wired.fund) | 这个仓库                                    |
-| ---------- | ------------------------------------------------------ | ------------------------------------------- |
-| 是什么     | 维护者自己运营的官方站点，2026 年 6 月上线             | 这个站点的完整源代码                        |
-| 数据       | 引擎上线以来记下的全部数据                             | 只有代码；新部署从上线那天开始记录          |
-| 费用       | 浏览免费；会员和 API 套餐提供提醒、历史数据和实时数据  | 按 [AGPL-3.0](LICENSE) 免费使用，服务器自备 |
-| 账户和付费 | Telegram 或 Discord 登录，Stripe 付款                  | 同一套代码，填上你自己的密钥就能开          |
+- **看得穿拆单。** 同一个钱包在一个市场同一边的连续成交会合成一张单，加仓、减仓、反手一路跟下去。分四十笔买进的 20 万美元，不会再当成四十笔小单漏过去。
+- **知道是谁在买。** 每笔大单旁边都有钱包年龄、已结算胜率、真实盈亏和做市商识别。陌生钱包的大单和老手的大单，看上去就不一样。
+- **公开给自己打分。** 每条公开发出的信号结算后都会评分，并写进每天追加、不可改写的哈希链。没中的也留在页面上。
+- **不只看巨鲸。** 每 5 分钟读一次最活跃的 1,000 个市场，外加未平仓量、资金流向、结算日历、流动性奖励、永续合约，以及同一个问题在 Kalshi 上的价格。
+- **程序也能用。** REST、SSE 实时流、带签名的 Webhook、CSV 导出、图表嵌入，还有给 AI 助手用的 [MCP 服务](mcp)。
+- **全部都在这里。** 页面、引擎、账户、付费、机器人和 API，官网跑的就是这份代码，没有另藏一个更好的私有版本。
 
-官网运行的东西没有另藏一个私有版本：页面、引擎、会员账户、付费、数据 API 和 MCP 服务都在这里。不在这里的是官网的数据库、密钥和名称（见 [TRADEMARKS.md](TRADEMARKS.md)）。
+## 🖼️ 先看看长什么样
 
-## ✨ 功能
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/trades"><img src="docs/screenshots/zh/trades.png" alt="大单流"></a>
+      <br><b>大单流</b><br>每一笔大单落地就能看到，旁边直接标出钱包年龄、已结算胜率、盈亏和标签。
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/whales"><img src="docs/screenshots/zh/wallet.png" alt="钱包档案"></a>
+      <br><b>钱包档案</b><br>持仓、已结算胜率、净盈亏和全口径盈亏、赔率分布，以及它触发过的全部提醒。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/whales"><img src="docs/screenshots/zh/whales.png" alt="鲸鱼排行"></a>
+      <br><b>鲸鱼排行</b><br>本站名单和官方盈利榜放在一起看：胜率、7 天和 30 天盈亏、在场资金。
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/holdings"><img src="docs/screenshots/zh/holdings.png" alt="聪明钱持仓"></a>
+      <br><b>聪明钱持仓</b><br>名单里的钱包此刻拿着什么、加了什么、撤了什么。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/markets"><img src="docs/screenshots/zh/market.png" alt="市场卡"></a>
+      <br><b>市场卡</b><br>一个市场的价格、未平仓量、巨鲸买卖点、持有人和成本分布，都在一页里。
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/flow"><img src="docs/screenshots/zh/flow.png" alt="资金流向"></a>
+      <br><b>资金流向</b><br>按小时、按市场看大单买卖，聪明钱和新钱包单独拆出来。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/heatmap"><img src="docs/screenshots/zh/heatmap.png" alt="热力图"></a>
+      <br><b>热力图</b><br>钱在哪里、价格往哪边走，按品类和时段一眼看完。
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/perps"><img src="docs/screenshots/zh/perps.png" alt="永续合约"></a>
+      <br><b>永续合约</b><br>Polymarket 永续的价格、资金费率、大户仓位、开平仓流和爆仓。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/record"><img src="docs/screenshots/zh/record.png" alt="公开战绩"></a>
+      <br><b>公开战绩</b><br>每条公开发出的信号都在结算后打分，命中、没中和背后的哈希链都能查。
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/developers"><img src="docs/screenshots/zh/developers.png" alt="数据 API"></a>
+      <br><b>数据 API</b><br>REST、SSE 实时流、带签名的 Webhook 和 MCP 服务，和网站用的是同一份数据。
+    </td>
+  </tr>
+</table>
+
+截图都来自线上站点，拍于 2026 年 12 月 23 日。支持中文和英文、浅色和深色，可以装到手机主屏幕。每个页面怎么看，[使用指南](https://whalewatch.wired.fund/docs)里都有。
+
+<details>
+<summary><b>完整功能列表</b></summary>
 
 **巨鲸与信号**
 
@@ -71,23 +143,84 @@ Polymarket 上的巨鲸很少大张旗鼓：大仓位拆成很多小单，用新
 | 🔀  | Polymarket 对 Kalshi | 同一个问题在两个平台上的价格                                   |
 | 📈  | 每日指数和事件复盘   | 方法固定、每天定格的读数；每个大事件结算后的复盘页             |
 
-**给会员和开发者**
+**提醒和机器人**
 
-- 个人提醒规则（价格线、涨跌、成交量、未平仓量、巨鲸、关注的钱包），推到 Telegram、Discord 或浏览器。
-- 分档的数据 API、巨鲸动向的 SSE 实时流、带 HMAC 签名的 Webhook、CSV 导出、图表嵌入，以及给 AI 助手用的[MCP 服务](mcp)。接口文档在 [`docs/api-access.md`](docs/api-access.md)，站内 [`/api-docs`](https://whalewatch.wired.fund/api-docs) 也有，附 OpenAPI 文档。
-- Discord 机器人（斜杠命令、会员身份组），Telegram 机器人（登录和个人推送）。
+- 个人提醒规则：价格线、涨跌、成交量、未平仓量、巨鲸、关注的钱包，推到 Telegram、Discord 或浏览器。
+- Discord 机器人带斜杠命令和会员身份组；Telegram 机器人收到市场链接或钱包地址，会回一张卡片。
 
-每个页面怎么看，站内的[使用指南](https://whalewatch.wired.fund/docs)都有说明。
+</details>
 
-## 🧪 数字说明了什么，没说明什么
+## 🏁 开始使用
 
-监控工具一般只给信号，默认它们有用。这个项目给自己的信号打分，并公开结果。[`scripts/edge-audit.ts`](scripts/edge-audit.ts) 按买入价、扣掉手续费、把同一市场的多条提醒算作一件事，重新给每条已结算的提醒打分。2026 年 8 月那一轮，**60 个分组里没有一个的优势经得起多重检验校正**；「单子越大越聪明」被直接否定，「新钱包就是内幕」因为样本太少还证明不了。模拟策略里留着反向对照（同一个探测器，押相反一边）也是这个原因。
+### 1. 直接用官网（推荐）
 
-请把 WhaleWatch 当成**帮你找值得看的东西**的工具，不要当成交易信号来源。让它保持诚实的战绩公开在[`/record`](https://whalewatch.wired.fund/record)，[`scripts/verify-digest.ts`](scripts/verify-digest.ts) 能对任何一个部署重算它的哈希链。
+[**whalewatch.wired.fund**](https://whalewatch.wired.fund) 是维护者自己运营的官方站点，2026 年 6 月上线。浏览不用注册；用 Telegram 或 Discord 登录会自动建一个免费账户，可以存自选、设第一批提醒规则。
+
+| 去哪里                                                 | 能看到什么                                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| [总览](https://whalewatch.wired.fund)                  | 一页看完整个市场                                                                  |
+| [大单流](https://whalewatch.wired.fund/trades)         | 刚刚成交的大单                                                                    |
+| [全市场总表](https://whalewatch.wired.fund/markets)    | 最活跃的 1,000 个市场，可排序、可筛选                                             |
+| [信号战绩](https://whalewatch.wired.fund/record)       | 每一类信号事后到底准不准                                                          |
+| [使用指南](https://whalewatch.wired.fund/docs)         | 每个页面展示什么、怎么读                                                          |
+| [API 与价格](https://whalewatch.wired.fund/developers) | 套餐、在线调试、更新记录和条款                                                    |
+| [API 文档](https://whalewatch.wired.fund/api-docs)     | 全部接口，另有 [OpenAPI 3.1](https://whalewatch.wired.fund/api-docs/openapi.json) |
+| [Telegram 频道](https://t.me/Polymarket_WhaleWatch)    | 实时提醒，每条附这类信号近 30 天的命中率                                          |
+
+### 2. 自己部署一套
+
+一台装了 Docker 的小服务器就够，启动不需要任何 API 密钥。见[自己部署](#-自己部署)。
+
+### 3. 用它的数据做东西
+
+当前的总表和近 7 天的日线，不用 key 就能取：
+
+```bash
+curl -s "https://whalewatch.wired.fund/api/data/markets?limit=10" | jq '.rows[] | {title, price, volume24h}'
+```
+
+也可以通过 MCP 把同一份数据交给 AI 助手：
+
+```bash
+claude mcp add whalewatch -- npx -y whalewatch-mcp
+```
+
+TypeScript 和 Python 示例在 [`docs/examples/`](docs/examples)，MIT 许可。npm 上的包目前还是 0.1.0，[`mcp/`](mcp) 里较新的工具随下一次发布上线。
+
+## ☁️ 用官网还是自己部署？
+
+|              | [whalewatch.wired.fund](https://whalewatch.wired.fund)                                  | 自己部署                                                                    |
+| ------------ | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **准备工作** | 不用，打开就能看                                                                        | 一台常开的服务器，跑 Docker Compose                                         |
+| **历史数据** | 上线以来记下的全部，其中行情序列从 2026 年 11 月开始                                    | 从部署那天开始记                                                            |
+| **功能**     | 所有页面免费浏览，会员权益更多                                                          | 全部功能，谁能用什么由你定                                                  |
+| **提醒**     | 免费：3 条规则，站内收，晚 30 分钟；会员：更多规则，即时推到 Telegram、Discord 或浏览器 | 用你自己的机器人和额度                                                      |
+| **更新**     | 不用管                                                                                  | `git pull && docker compose up -d --build`                                  |
+| **费用**     | 浏览免费；会员和 API 套餐收费                                                           | 按 [AGPL-3.0](LICENSE) 免费，服务器自付                                     |
+| **求助**     | [Telegram](https://t.me/Polymarket_WhaleWatch)                                          | [GitHub issues](https://github.com/kydlikebtc/polymarket-whalewatch/issues) |
+
+**官网的 API 套餐**
+
+|                           | Free       | Hobby       | Pro          | Business     | Enterprise   |
+| ------------------------- | ---------- | ----------- | ------------ | ------------ | ------------ |
+| 每月价格                  | $0         | $29         | $99          | $299 起      | 面议         |
+| 每分钟请求数              | 30         | 120         | 300          | 1,200        | 6,000        |
+| 历史数据                  | 7 天日线   | 90 天小时线 | 全部，5 分钟 | 全部，5 分钟 | 全部，5 分钟 |
+| 信号                      | 晚 30 分钟 | 实时        | 实时         | 实时         | 实时         |
+| 实时流、Webhook、钱包情报 | –          | –           | ✓            | ✓            | ✓            |
+| 商业使用                  | –          | –           | –            | ✓            | ✓            |
+
+Free、Hobby、Pro 暂未开放；Business 和 Enterprise 通过 [Telegram](https://t.me/Polymarket_WhaleWatch) 联系。以[价格页](https://whalewatch.wired.fund/developers/pricing)为准。
+
+## 🧪 说实话的数字
+
+多数工具只给你信号，让你默认它有用。这个项目会去查。2026 年 8 月的审计里，**60 个分组没有一个的优势经得起多重检验校正**，「单子越大越聪明」被直接否定，我们照样公布了。策略中心按真实盘口跑 26 档模拟策略，里面留着反向对照，也是这个原因。
+
+所以请用 WhaleWatch **找值得看的东西**，别当成告诉你买什么的机器。结果公开在 [`/record`](https://whalewatch.wired.fund/record)，审计脚本是 [`scripts/edge-audit.ts`](scripts/edge-audit.ts)，[`scripts/verify-digest.ts`](scripts/verify-digest.ts) 能对任何一个部署重算哈希链。
 
 ## 🚀 自己部署
 
-推荐的部署是一台常开的小服务器跑 Docker Compose：网站和引擎在同一个容器里，SQLite 放在命名卷上。引擎是 7×24 的记录器，停机多久，历史就缺多久。
+网站和引擎在同一个容器里，SQLite 放在命名卷上。引擎全天候记录，停机多久，历史就缺多久。
 
 ```bash
 git clone https://github.com/kydlikebtc/polymarket-whalewatch && cd polymarket-whalewatch
@@ -97,14 +230,18 @@ docker compose up -d --build
 docker compose logs -f      # 看引擎心跳
 ```
 
-启动不需要任何 API 密钥，读的都是 Polymarket 的公开接口。给别人用之前：
+给别人用之前：
 
 - `PUBLIC_URL` 设成站点的 https 地址，`ADMIN_TOKEN` 设成足够长的随机串；`/manage` 和所有写操作都要这个令牌，不设的话远程写入一律关闭。
 - 端口前面放一个负责 TLS 的反向代理。
 - 镜像以 `NODE_ENV=production` 运行。不要把 `npm run dev` 或任何非生产模式暴露出去：非生产模式下每个请求都被当成管理员。
 - 引擎每天把数据库快照到同一个卷上，请再拷一份到别的机器。
+- 公开运营的站点请另起名字，见 [TRADEMARKS.md](TRADEMARKS.md)。
 
-可选的对接，没填密钥就不开（全部写在 [`.env.example`](.env.example) 里）：
+<details>
+<summary><b>可选的对接</b>：Telegram、Discord、Stripe、浏览器推送、X、AI 解读</summary>
+
+没填密钥就不开，全部写在 [`.env.example`](.env.example) 里。
 
 | 对接                         | 设置项                                                               | 说明                                                       |
 | ---------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -116,6 +253,8 @@ docker compose logs -f      # 看引擎心跳
 | AI 解读                      | `ANTHROPIC_API_KEY`                                                  | `AI_EXPLAIN=0` 关闭                                        |
 | 市场旁的交易链接             | `TRADE_LINK_BASE`                                                    | 不设就打开 Polymarket 的市场页                             |
 | 「可能是同一人」里的老钱包   | `ENTITY_RPC_URLS`                                                    | 能查较早日志的 Polygon 节点                                |
+
+</details>
 
 ### 本地开发
 
@@ -159,6 +298,9 @@ TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest
 - 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 - 公告和实时提醒：[Telegram 频道](https://t.me/Polymarket_WhaleWatch)。
 
+<details>
+<summary><b>仓库里的文档</b></summary>
+
 | 文档                                                       | 内容                                        |
 | ---------------------------------------------------------- | ------------------------------------------- |
 | [ARCHITECTURE.md](ARCHITECTURE.md)                         | 数据流、子系统、引擎循环、请求路径          |
@@ -169,9 +311,9 @@ TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest
 | [docs/membership-services.md](docs/membership-services.md) | 会员、网站服务、付费和个人通知              |
 | [docs/discord-setup.md](docs/discord-setup.md)             | Discord 应用、机器人、身份组、频道和命令    |
 
-## 📄 许可证
+</details>
 
-WhaleWatch 是开源项目。
+## 📄 许可证
 
 | 部分                                                     | 许可证                                          |
 | -------------------------------------------------------- | ----------------------------------------------- |

@@ -1,57 +1,128 @@
 <div align="center">
 
-<img src="docs/logo.png" alt="WhaleWatch" width="96" height="96">
+<a href="https://whalewatch.wired.fund">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.png">
+    <img src="docs/brand/wordmark-light.png" alt="WhaleWatch" width="344">
+  </picture>
+</a>
 
-# WhaleWatch
+<h3>Follow the big money on Polymarket.</h3>
 
-**The open-source whale tracker and market dashboard for [Polymarket](https://polymarket.com).**
+<p>Whale trades, smart-money positions, money flow and perpetuals on one open-source dashboard,<br>with a public track record that grades every signal it sends.</p>
 
-Large trades, split-buy accumulation, fresh wallets, smart-money consensus, open interest, money flow and perpetuals,
-with a public record that grades every signal it sends.
+<p>
+<a href="https://whalewatch.wired.fund"><b>Website</b></a> ·
+<a href="https://whalewatch.wired.fund/docs">User guide</a> ·
+<a href="https://whalewatch.wired.fund/developers">API</a> ·
+<a href="https://t.me/Polymarket_WhaleWatch">Telegram</a> ·
+<a href="#-self-hosting">Self-hosting</a> ·
+<a href="README.zh-CN.md">中文</a>
+</p>
 
-[**Website**](https://whalewatch.wired.fund) · [User guide](https://whalewatch.wired.fund/docs) ·
-[API](https://whalewatch.wired.fund/developers) · [Telegram channel](https://t.me/Polymarket_WhaleWatch) ·
-[Self-hosting](#-self-hosting) · [中文](README.zh-CN.md)
+<p>
+<a href="https://whalewatch.wired.fund"><img src="https://img.shields.io/badge/website-whalewatch.wired.fund-081d35" alt="whalewatch.wired.fund"></a>
+<a href="https://t.me/Polymarket_WhaleWatch"><img src="https://img.shields.io/badge/Telegram-live%20alerts-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
+<a href="https://www.npmjs.com/package/whalewatch-mcp"><img src="https://img.shields.io/npm/v/whalewatch-mcp?label=MCP%20server&color=00a186" alt="whalewatch-mcp"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
+</p>
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![CI](https://github.com/kydlikebtc/polymarket-whalewatch/actions/workflows/ci.yml/badge.svg)](https://github.com/kydlikebtc/polymarket-whalewatch/actions/workflows/ci.yml)
-[![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
-[![Next.js 16](https://img.shields.io/badge/Next.js%2016-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
-[![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Telegram](https://img.shields.io/badge/Telegram-channel-26A5E4?logo=telegram&logoColor=white)](https://t.me/Polymarket_WhaleWatch)
+<a href="https://whalewatch.wired.fund">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/dashboard-dark.png">
+    <img src="docs/screenshots/en/dashboard.png" alt="The WhaleWatch overview: open interest, volume, whale flow and a market heat map">
+  </picture>
+</a>
 
 </div>
 
-![WhaleWatch large-trade scanner](docs/dashboard.png)
+A whale rarely announces itself. It splits one big position into dozens of small orders, trades from a wallet opened
+last week, and buys while the odds are still good. **WhaleWatch watches Polymarket's public trades around the clock and
+puts those moves in front of you**: on the site, in Telegram, in Discord and in your browser.
 
-<sub>The large-trade scanner (now at <code>/trades</code>), captured in July 2026. The live site has a dashboard home
-page, a bilingual interface and a dark theme since then: see it at
-<a href="https://whalewatch.wired.fund">whalewatch.wired.fund</a>.</sub>
+It reads public data only. No Polymarket account, no private keys, no trading, no custody.
 
----
+<div align="center">
 
-A whale on Polymarket rarely announces itself. It splits a large position into many small orders, trades from fresh
-wallets and buys at favorable odds. WhaleWatch watches the public trade feed around the clock, surfaces exactly those
-patterns, pushes them to Telegram, Discord and the browser within seconds, and keeps score of how each kind of signal
-actually did. Around that sits a market dashboard for the whole of Polymarket: price moves, volume, open interest,
-whale flow, settlement wipe-outs, a calendar, rankings, perpetuals and a comparison with Kalshi.
+**[Open the live site →](https://whalewatch.wired.fund)** &nbsp;&nbsp;·&nbsp;&nbsp; **[Get alerts on Telegram →](https://t.me/Polymarket_WhaleWatch)** &nbsp;&nbsp;·&nbsp;&nbsp; **[Run your own →](#-self-hosting)**
 
-It reads **public data only**: no Polymarket account, no keys, no trading, no custody of funds.
+</div>
 
-## 🌐 The website and this repository
+## 💡 Why WhaleWatch
 
-|                   | [whalewatch.wired.fund](https://whalewatch.wired.fund)                    | This repository                                        |
-| ----------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
-| What it is        | The official instance, run by the maintainer since June 2026              | The complete source of that site                       |
-| Data              | Everything its engine has recorded since it started                       | Code only; a new deployment records from its first day |
-| Cost              | Free to browse; membership and API plans for alerts, history and realtime | Free under [AGPL-3.0](LICENSE); you run the server     |
-| Accounts, billing | Telegram or Discord sign-in, Stripe checkout                              | The same code, switched on by your own keys            |
+- **It sees through split orders.** Fills from one wallet on one side of a market are merged into one order and followed
+  as it grows, trims or flips. A $200K position built in forty pieces doesn't slip by as forty small trades.
+- **It knows who is trading.** Address age, settled win rate, true PnL and market-maker checks sit next to every large
+  trade. A big number from an unknown wallet and one from a proven wallet do not look the same.
+- **It grades itself in public.** Every published signal is scored after settlement and hashed into a daily append-only
+  chain. The misses stay on the page.
+- **It covers the whole market.** The 1,000 busiest markets every 5 minutes, open interest, money flow, a calendar,
+  liquidity rewards, perpetuals, and the same questions priced on Kalshi.
+- **It is built for programs too.** REST, an SSE stream, signed webhooks, CSV export, chart embeds and an
+  [MCP server](mcp) for AI assistants.
+- **It is all here.** Pages, engine, accounts, billing, bots and API: the official site runs this code. There is no
+  private edition with the good parts in it.
 
-Nothing the site runs is kept in a private fork: the pages, the engine, member accounts, billing, the data API and
-the MCP server are all here. What is not here is the official site's database, its secrets and its name (see
-[TRADEMARKS.md](TRADEMARKS.md)).
+## 🖼️ Take a tour
 
-## ✨ Features
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/trades"><img src="docs/screenshots/en/trades.png" alt="Whale trades"></a>
+      <br><b>Whale trades</b><br>Every large fill as it lands, with the wallet's age, settled win rate, PnL and labels next to it.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/whales"><img src="docs/screenshots/en/wallet.png" alt="Wallet dossier"></a>
+      <br><b>Wallet dossier</b><br>Holdings, settled win rate, net and all-in PnL, odds profile, and every alert this wallet set off.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/whales"><img src="docs/screenshots/en/whales.png" alt="Whale leaderboard"></a>
+      <br><b>Whale leaderboard</b><br>The tracked pool and Polymarket's own profit boards, by win rate, 7 and 30-day PnL and money at stake.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/holdings"><img src="docs/screenshots/en/holdings.png" alt="Smart-money positions"></a>
+      <br><b>Smart-money positions</b><br>What the tracked pool holds right now, what it added to and what it left.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/markets"><img src="docs/screenshots/en/market.png" alt="Market card"></a>
+      <br><b>Market card</b><br>Price, open interest, whale marks, holders and cost distribution of one market on one page.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/flow"><img src="docs/screenshots/en/flow.png" alt="Money flow"></a>
+      <br><b>Money flow</b><br>Large buys against large sells by hour and by market, with smart money and fresh wallets split out.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/heatmap"><img src="docs/screenshots/en/heatmap.png" alt="Heat map"></a>
+      <br><b>Heat map</b><br>Where the money sits and which way prices moved, by category and by hour.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/perps"><img src="docs/screenshots/en/perps.png" alt="Perpetuals"></a>
+      <br><b>Perpetuals</b><br>Prices, funding, whale positions, flow and liquidations on Polymarket's perpetuals.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/record"><img src="docs/screenshots/en/record.png" alt="Public record"></a>
+      <br><b>Public record</b><br>Every published signal, graded after settlement. Hits, misses and the hash chain behind them.
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://whalewatch.wired.fund/developers"><img src="docs/screenshots/en/developers.png" alt="Data API"></a>
+      <br><b>Data API</b><br>REST, an SSE stream, signed webhooks and an MCP server on the same data the site shows.
+    </td>
+  </tr>
+</table>
+
+All screenshots are from the live site on December 23, 2026. It comes in English and Chinese, light and dark, and
+installs to a phone's home screen. Every page is explained in the [user guide](https://whalewatch.wired.fund/docs).
+
+<details>
+<summary><b>Everything it does</b></summary>
 
 **Whales and signals**
 
@@ -81,34 +152,96 @@ the MCP server are all here. What is not here is the official site's database, i
 | 🔀  | Polymarket vs Kalshi          | The same question priced on both venues                                                         |
 | 📈  | Daily indices and recaps      | Frozen daily readings with fixed methods, and a page for every big settled event                |
 
-**For members and developers**
+**Alerts and bots**
 
-- Personal alert rules (price lines, moves, volume, open interest, whales, wallets you follow) delivered to Telegram,
+- Personal rules on price lines, moves, volume, open interest, whales and wallets you follow, delivered to Telegram,
   Discord or browser push.
-- A data API with tiers, an SSE stream of whale moves, HMAC-signed webhooks, CSV export, chart embeds and an
-  [MCP server](mcp) for AI assistants. Reference: [`docs/api-access.md`](docs/api-access.md), also served at
-  [`/api-docs`](https://whalewatch.wired.fund/api-docs) with an OpenAPI document.
-- A Discord bot with slash commands and member roles, and a Telegram bot for sign-in and personal pushes.
+- A Discord bot with slash commands and member roles, and a Telegram bot that answers with a card when you send it a
+  market link or a wallet address.
 
-Every page is explained in the site's own [user guide](https://whalewatch.wired.fund/docs).
+</details>
 
-## 🧪 What the numbers say, and what they don't
+## 🏁 Get started
 
-Monitoring tools usually show signals and let you assume they work. This one grades its own and publishes the result.
-[`scripts/edge-audit.ts`](scripts/edge-audit.ts) re-scores every settled alert against the price paid, after fees and
-with alerts in one market counted as one event. On the August 2026 run, **none of 60 tested groupings showed an edge
-that survives multiple-testing correction**; "bigger fill means smarter money" was refuted outright, and "fresh wallet
-means insider" remains unproven for lack of sample. The paper strategies keep reverse controls (same detector, opposite
-side) for the same reason.
+### 1. Use the website (recommended)
 
-Treat WhaleWatch as an instrument for **finding things to look at**, not as a source of trade signals. The record that
-keeps this honest is public on [`/record`](https://whalewatch.wired.fund/record), and
-[`scripts/verify-digest.ts`](scripts/verify-digest.ts) recomputes its digest chain against any deployment.
+[**whalewatch.wired.fund**](https://whalewatch.wired.fund) is the official site, run by the maintainer since June 2026. Browsing needs no
+account. Signing in with Telegram or Discord creates a free one, with a watchlist and your first alert rules.
+
+| Where to go                                                 | What you'll find                                                                        |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [Overview](https://whalewatch.wired.fund)                   | The whole market on one page                                                            |
+| [Whale trades](https://whalewatch.wired.fund/trades)        | Large fills as they land                                                                |
+| [Markets](https://whalewatch.wired.fund/markets)            | The 1,000 busiest markets, sortable and filterable                                      |
+| [Public record](https://whalewatch.wired.fund/record)       | How every kind of signal has actually done                                              |
+| [User guide](https://whalewatch.wired.fund/docs)            | What each page shows and how to read it                                                 |
+| [API and pricing](https://whalewatch.wired.fund/developers) | Plans, a live playground, changelog and terms                                           |
+| [API reference](https://whalewatch.wired.fund/api-docs)     | Every endpoint, plus [OpenAPI 3.1](https://whalewatch.wired.fund/api-docs/openapi.json) |
+| [Telegram channel](https://t.me/Polymarket_WhaleWatch)      | Live alerts, each with that signal type's 30-day hit rate                               |
+
+### 2. Run your own
+
+One small server with Docker, no API keys needed to start. See [Self-hosting](#-self-hosting).
+
+### 3. Build on the data
+
+No key needed for current tables and the last 7 days of daily history:
+
+```bash
+curl -s "https://whalewatch.wired.fund/api/data/markets?limit=10" | jq '.rows[] | {title, price, volume24h}'
+```
+
+Give an AI assistant the same data over MCP:
+
+```bash
+claude mcp add whalewatch -- npx -y whalewatch-mcp
+```
+
+TypeScript and Python examples are in [`docs/examples/`](docs/examples), MIT licensed. The npm package is still at
+0.1.0; the newer tools in [`mcp/`](mcp) ship with its next release.
+
+## ☁️ Website or self-hosted?
+
+|              | [whalewatch.wired.fund](https://whalewatch.wired.fund)                                                 | Self-hosted                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| **Setup**    | None, open the page                                                                                    | One always-on server with Docker Compose                                    |
+| **History**  | Everything recorded since launch; market series since November 2026                                    | Starts the day you deploy                                                   |
+| **Features** | All pages are free to browse; members get more                                                         | All of them, and you decide who gets what                                   |
+| **Alerts**   | Free: 3 rules, on-site, 30 minutes late. Members: more rules, instant, to Telegram, Discord or browser | Your own bots and limits                                                    |
+| **Updates**  | Handled for you                                                                                        | `git pull && docker compose up -d --build`                                  |
+| **Cost**     | Free to browse; paid membership and API plans                                                          | Free under [AGPL-3.0](LICENSE); you pay for the server                      |
+| **Help**     | [Telegram](https://t.me/Polymarket_WhaleWatch)                                                         | [GitHub issues](https://github.com/kydlikebtc/polymarket-whalewatch/issues) |
+
+**API plans on the official site**
+
+|                                | Free         | Hobby          | Pro            | Business       | Enterprise     |
+| ------------------------------ | ------------ | -------------- | -------------- | -------------- | -------------- |
+| Price per month                | $0           | $29            | $99            | from $299      | custom         |
+| Requests per minute            | 30           | 120            | 300            | 1,200          | 6,000          |
+| History                        | 7 days daily | 90 days hourly | full, 5-minute | full, 5-minute | full, 5-minute |
+| Signals                        | 30 min late  | realtime       | realtime       | realtime       | realtime       |
+| Stream, webhooks, wallet intel | –            | –              | ✓              | ✓              | ✓              |
+| Commercial use                 | –            | –              | –              | ✓              | ✓              |
+
+Free, Hobby and Pro keys are not on sale yet. Business and Enterprise go through
+[Telegram](https://t.me/Polymarket_WhaleWatch). The [pricing page](https://whalewatch.wired.fund/developers/pricing) is always the
+current version.
+
+## 🧪 Honest numbers
+
+Most tools show you signals and let you assume they work. This one checks. In the August 2026 audit, **none of 60 tested
+groupings had an edge that survived multiple-testing correction**, and "bigger trade means smarter money" was refuted
+outright. We published that. The strategy centre runs 26 paper strategies against real order books, reverse controls
+included, for the same reason.
+
+So use WhaleWatch to **find things worth looking at**, not as a machine that tells you what to buy. The results are on
+[`/record`](https://whalewatch.wired.fund/record), the audit is [`scripts/edge-audit.ts`](scripts/edge-audit.ts), and
+[`scripts/verify-digest.ts`](scripts/verify-digest.ts) recomputes the hash chain of any deployment.
 
 ## 🚀 Self-hosting
 
-The canonical setup is one small always-on server running Docker Compose: the site and the engine in one container,
-SQLite on a named volume. The engine is a 7×24 recorder; gaps in uptime are gaps in its history.
+The site and the engine run in one container, with SQLite on a named volume. The engine records around the clock; time
+it is off is a gap in your history.
 
 ```bash
 git clone https://github.com/kydlikebtc/polymarket-whalewatch && cd polymarket-whalewatch
@@ -118,7 +251,7 @@ docker compose up -d --build
 docker compose logs -f      # engine heartbeat lines
 ```
 
-No API keys are needed to start: it reads Polymarket's public endpoints. Before opening it to others:
+Before opening it to others:
 
 - Set `PUBLIC_URL` to the site's https origin and `ADMIN_TOKEN` to a long random string; `/manage` and every write
   route need that token, and without it remote writes stay disabled.
@@ -126,8 +259,12 @@ No API keys are needed to start: it reads Polymarket's public endpoints. Before 
 - The image runs with `NODE_ENV=production`. Never expose `npm run dev` or any non-production mode: outside production
   every request is treated as the admin.
 - The engine snapshots the database daily onto the same volume. Copy those snapshots off the host.
+- Give a public deployment its own name: see [TRADEMARKS.md](TRADEMARKS.md).
 
-Optional integrations, each off until its keys are set (all documented in [`.env.example`](.env.example)):
+<details>
+<summary><b>Optional integrations</b>: Telegram, Discord, Stripe, browser push, X, AI explanations</summary>
+
+Each is off until its keys are set. All of them are documented in [`.env.example`](.env.example).
 
 | Integration                           | Settings                                                             | More                                                       |
 | ------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -139,6 +276,8 @@ Optional integrations, each off until its keys are set (all documented in [`.env
 | AI explanations                       | `ANTHROPIC_API_KEY`                                                  | off with `AI_EXPLAIN=0`                                    |
 | Trade link next to markets            | `TRADE_LINK_BASE`                                                    | unset opens the market on Polymarket                       |
 | Older wallets in linked-wallet groups | `ENTITY_RPC_URLS`                                                    | Polygon nodes that serve older logs                        |
+
+</details>
 
 ### Local development
 
@@ -188,6 +327,9 @@ TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest
 - Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - Announcements and live alerts: the [Telegram channel](https://t.me/Polymarket_WhaleWatch).
 
+<details>
+<summary><b>Documents in this repository</b></summary>
+
 | Document                                                   | What's in it                                                     |
 | ---------------------------------------------------------- | ---------------------------------------------------------------- |
 | [ARCHITECTURE.md](ARCHITECTURE.md)                         | Data flow, subsystems, engine loops, request paths               |
@@ -198,9 +340,9 @@ TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest
 | [docs/membership-services.md](docs/membership-services.md) | Membership, website services, billing and personal notifications |
 | [docs/discord-setup.md](docs/discord-setup.md)             | Discord application, bot, roles, channels and commands           |
 
-## 📄 License
+</details>
 
-WhaleWatch is open source.
+## 📄 License
 
 | Part                                                                | License                                        |
 | ------------------------------------------------------------------- | ---------------------------------------------- |
