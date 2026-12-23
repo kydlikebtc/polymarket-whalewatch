@@ -144,15 +144,23 @@
 
 ## 截图
 
-五张 PNG 都是 README 的配图，全部为**旧版界面**（顶栏还是平铺链接 + 右上「只读监控」徽标，当前 `app/ui.tsx` 已改为分组下拉且删除了该徽标）。日期为 git 中最后一次更新该文件的提交日期。
+两份 README 的配图，由 [`scripts/readme-screenshots.mjs`](../scripts/readme-screenshots.mjs) 从线上站点（<https://whalewatch.wired.fund>）截下，再压成 256 色 PNG。中文 README 用 `zh/`，英文 README 用 `en/`，文件名相同。最近一次：2026-12-23。版面改了就重跑脚本，不要手工截。
 
-| 文件                 | 拍的是哪个页面                                                                                                              | 最后更新   |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `dashboard.png`      | 大单流 `/trades`（拍的时候还是首页 `/`）—— 筛选区（金额 / 方向 / 时间窗 / 价格 / 类型 / 地址年龄）+ 四张汇总卡 + 成交流水表 | 2026-07-08 |
-| `discovery.png`      | `/discovery` —— 聪明钱发现，**候选漏斗**视图：四段漏斗（30 天证据 → 候选钱包 → 准入闸门 → 白名单池）+ 标签筛选 + 证据明细行 | 2026-07-08 |
-| `discovery-pool.png` | `/discovery` —— 同页的**白名单池**视图：在池钱包的评分 / 胜率 / 净盈亏 / 最近确认时间                                       | 2026-07-08 |
-| `accumulation.png`   | `/accumulation` —— 拆单 / 累计买入榜：时间窗 + 精度 floor + 净买入门槛，按 (钱包·市场·结果) 聚合                            | 2026-06-30 |
-| `alerts.png`         | `/alerts` —— 实时告警流。注意此图仍带**页内「告警条件」编辑面板**，该面板早已迁到 `/manage`，图已过期                       | 2026-06-30 |
+| 文件（`docs/screenshots/<语言>/`）    | 拍的是哪个页面                          |
+| ------------------------------------- | --------------------------------------- |
+| `dashboard.png`、`dashboard-dark.png` | 总览 `/`，浅色和深色                    |
+| `trades.png`                          | 大单流 `/trades`：大单气泡和流水表      |
+| `wallet.png`                          | 钱包档案 `/wallet/<地址>`               |
+| `whales.png`                          | 鲸鱼排行 `/whales`：钱包分布图          |
+| `holdings.png`                        | 聪明钱持仓 `/holdings`：持仓地图        |
+| `market.png`                          | 市场卡 `/market/<conditionId>`：01 复盘 |
+| `flow.png`                            | 资金流向 `/flow`                        |
+| `heatmap.png`                         | 热力图 `/heatmap`                       |
+| `perps.png`                           | 永续总表 `/perps`                       |
+| `record.png`                          | 信号战绩 `/record`：各档累计纸面盈亏    |
+| `developers.png`                      | API 介绍 `/developers`                  |
+
+`docs/brand/wordmark-light.png`、`wordmark-dark.png` 是顶栏的字标（🐋 WhaleWatch，22px / 700），从页面上按 6 倍像素截下，透明底；鲸鱼用的是 Noto Emoji 的字形。
 
 另有 `docs/design/` 两份高保真 HTML 原型（均为 2026-07-29，对应 mm-mobile 的信号 tab 视觉稿，不是本站页面）：
 

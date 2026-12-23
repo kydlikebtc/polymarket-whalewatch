@@ -16,3 +16,7 @@ reports/
 .claude/
 .codex/
 .agents/
+
+# README pictures: no page reads them.
+docs/brand/
+docs/screenshots/
