@@ -639,10 +639,10 @@ function route(url: URL, init?: RequestInit): unknown {
       if (p === "/v2/positions") {
         if (q.get("status") === "CLOSED") {
           return page([
-            { condition_id: RESOLVED, token_id: "333", realized_pnl: 100, total_size: 1_000, avg_price: 0.4 },
+            { condition_id: RESOLVED, token_id: "333", realized_pnl: 100, total_size: 1_000, avg_price: 0.4, first_entry_at: NOW - 86_400, last_event_at: NOW - 3_600 },
           ]);
         }
-        return page([POSITION]);
+        return page([{ ...POSITION, last_event_at: NOW - 3_600 }]);
       }
       if (p === "/v2/user-stats") return { data: { trades: 42 } };
       if (p === "/v2/user-pnl") {

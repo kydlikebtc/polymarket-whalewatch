@@ -47,7 +47,7 @@ jobs:
   probe:
     name: probe upstream contracts
     runs-on: ubuntu-latest
-    # 每天 41 个探针(Polymarket 36 个、Kalshi 5 个)、70 来次请求,正常一两分钟跑完;每个
+    # 每天 42 个探针(Polymarket 37 个、Kalshi 5 个)、75 来次请求,正常一两分钟跑完;每个
     # 探针自己有 90 秒上限。PR 上多两个 Kalshi 的(链回的地址、真跑一轮那条循环:翻完
     # 两万多个事件的目录,几分钟,它自己的上限是 10 分钟),一个一分钟价格的(17 次请求,
     # 上限 5 分钟),和一个按钱包补读的(二十来次请求,上限 5 分钟)。

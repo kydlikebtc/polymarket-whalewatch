@@ -43,6 +43,13 @@ import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
 import { runWalletSync } from "../lib/orders/walletSync";
+import {
+  alertSmartTags,
+  noteAbilityTrades,
+  runAbilityPass,
+  settleAbilityBets,
+} from "../lib/abilityList";
+import { fetchAbilityPositions } from "../lib/abilityPositions";
 import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { rereadVia } from "../lib/orders/reread";
@@ -578,7 +585,7 @@ export function startAlertEngine(): void {
   // 每轮最多开始 6 次，读在后台、之后一轮落库；开关是配置里的 rereadOnFire。
   const orderEngine = new OrderEngine({
     db,
-    getSmart: (wallets) => getSmartTags(db, wallets),
+    getSmart: (wallets) => alertSmartTags(db, wallets, getSmartTags),
     getAges,
     getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
     rereadTrades: rereadVia(getWalletTrades),
@@ -596,7 +603,7 @@ export function startAlertEngine(): void {
       withSendHealth(db, run, async (html) => {
         await makeKindSender(db, "large")?.(html);
       }),
-    getSmart: (wallets) => getSmartTags(db, wallets),
+    getSmart: (wallets) => alertSmartTags(db, wallets, getSmartTags),
     getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
     getAges,
     publicUrl: cfg.publicUrl,
@@ -754,7 +761,8 @@ export function startAlertEngine(): void {
             fetchTrades: fetchOnce,
             conditions,
             getAges,
-            getSmart: (wallets) => getSmartTags(db, wallets),
+            // 能力名单的开关(R6,默认关)打开后按那份名单认聪明钱,关着时就是现在的池子。
+            getSmart: (wallets) => alertSmartTags(db, wallets, getSmartTags),
             getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
             // 合单推送开着时逐笔规则只入库，Telegram 由下面的投递发（S11）。
             send: perFillPush ? sendLarge : undefined,
@@ -1072,6 +1080,20 @@ export function startAlertEngine(): void {
       } catch (e) {
         console.error("[engine] wallet sync error", e);
       }
+      // 能力名单(第十个深窗口消费者,2026-12-24,R6,lib/abilityList.ts):$2,000 以上的买入记进候选,
+      // 两份名单上的钱包再记并排。零新增上游,处理到哪里记在 config,写库时认领。自带 try/catch:失败
+      // 不得扰动共识节奏。
+      try {
+        noteAbilityTrades({
+          db,
+          trades: win.trades,
+          windowAtSec,
+          effectiveSinceSec: win.effectiveSinceSec,
+          sideFailed: win.sideFailed,
+        });
+      } catch (e) {
+        console.error("[engine] ability note error", e);
+      }
       // 市场深度卡的窗口存档清理。存档表**不受内存 LRU 约束** —— 内存工作集
       // 封顶 200 个市场,但库里每个被访问过的市场都会留一行,不清就随访问过的
       // 市场数无限涨。超过 24h 的行整个窗口都已滚出下界,读回来也是骗人。
@@ -1198,6 +1220,18 @@ export function startAlertEngine(): void {
         }
       } catch (e) {
         console.error("[order-outcomes] cycle error", e);
+      }
+      // 能力名单并排记录的结算(R6,lib/abilityList.ts):同一个载波、同一套办法,每轮最多查 200 个
+      // 市场,多半已经在市场信息的本地缓存里。失败只 warn。
+      try {
+        const ab = await settleAbilityBets(db, accumMetaReader(db));
+        if (ab.settled > 0) {
+          console.log(
+            `[ability] ${ab.markets} market(s) checked · ${ab.settled} bet(s) settled`,
+          );
+        }
+      } catch (e) {
+        console.error("[ability] settle error", e);
       }
       // Daily SQLite snapshot rides this 10-minute carrier (same piggyback
       // pattern as the self-check on the alert loop). Fire and forget: the
@@ -2160,6 +2194,30 @@ export function startAlertEngine(): void {
   }
   // 420s 首跑:排在大赢家出现记录(300s)、结算核对(320s 起)之后,本地表都已经开好。
   setTimeout(walletFollowLoop, 420_000);
+
+  // --- 能力名单(R6,2026-12-24,lib/abilityList.ts) ------------------------------------
+  // 每 10 分钟测最多 12 个钱包:各读一遍近一年的持仓(通常 2 次请求,最多 6 次),跑随机检验,再重排
+  // 名单;一个钱包 7 天测一次,715 个池子钱包大约 10 小时测完一遍。检验每算 12 毫秒让出一次事件
+  // 循环。默认只和现在的聪明钱池并排记录,不动提醒;**刻意不打心跳**(同上)。
+  async function abilityLoop() {
+    try {
+      const r = await runAbilityPass({
+        db,
+        fetchPositions: (wallet, nowSec) =>
+          fetchAbilityPositions(wallet, nowSec),
+      });
+      if (r) {
+        console.log(
+          `[ability] tested ${r.tested} wallet(s), ${r.failed} failed · ${r.listed} on the list · ${r.ms} ms`,
+        );
+      }
+    } catch (e) {
+      console.error("[engine] ability pass failed", e);
+    }
+    setTimeout(abilityLoop, 10 * 60_000);
+  }
+  // 460s 首跑:排在跟得上评分(420s)之后,开机那几分钟不和别的循环挤上游。
+  setTimeout(abilityLoop, 460_000);
 
   // --- 跟单结论(Y21,T9,lib/followVerdict.ts) ---------------------------------------
   // 每 15 秒一轮:给 10 分钟内入库、还没有结论的大额 / 聪明钱买入(和推送模式的合单首发)读一次卖一价,

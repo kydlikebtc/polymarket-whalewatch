@@ -92,6 +92,8 @@ import {
   fetchPriceSeries,
   seriesStep,
 } from "./priceHistory";
+import { ABILITY_FETCH_RULES, fetchAbilityPositions } from "./abilityPositions";
+import { runAbilityTest } from "./abilityTest";
 import { fetchFineSeries } from "./priceHistoryV2";
 import {
   blockAt,
@@ -886,6 +888,63 @@ const closedPositionsProbe: Probe = {
     });
     c.requireKeys(c.firstRow(), CLOSED_POSITION_KEYS, "已平仓的行");
     c.expectRows(positions.length, "已平仓");
+  },
+};
+
+/**
+ * 能力名单的读法(R6,2026-12-24,lib/abilityPositions.ts):两份持仓清单都按最后一次变动从新到旧取,
+ * 取不完时在同一个时刻截断。上游要是不认 sort_by=TIMESTAMP,截断就会偏向赢的或输的一头,检验结果
+ * 不能用 —— 所以排序不对记失败。顺带把取样钱包的检验结果写进报告。
+ */
+const abilityPositionsProbe: Probe = {
+  id: "positions-ability",
+  group: "data-api",
+  label: "GET /v2/positions sort_by=TIMESTAMP · 能力名单的检验",
+  needs: ["lbWallet"],
+  async run(c) {
+    for (const status of ["CLOSED", "OPEN"] as const) {
+      const res = await fetchWithRetry(
+        dataApiV2Url("/positions", {
+          user: c.fx.lbWallet!,
+          status,
+          sort_by: "TIMESTAMP",
+          sort_direction: "DESC",
+          start: c.nowSec - ABILITY_FETCH_RULES.windowDays * 86_400,
+          include_archived: status === "OPEN" ? true : null,
+          limit: 200,
+          _cb: newCacheBust(),
+        }),
+        {
+          timeoutMs: 15_000,
+          headers: { "User-Agent": "polymarket-whalewatch" },
+          label: "canary",
+        },
+      );
+      if (!res.ok) {
+        c.fail("ability-http", `status=${status} sort_by=TIMESTAMP:HTTP ${res.status}`);
+        continue;
+      }
+      const { rows } = readV2Page(await res.json());
+      const ts = rows.map((r) => Number((r as GammaRow)?.last_event_at));
+      const bad = ts.filter((t, i) => i > 0 && t > ts[i - 1]).length;
+      if (ts.some((t) => !Number.isFinite(t)))
+        c.fail("ability-time", `status=${status} 的行没有 last_event_at,能力检验没法按时间截断`);
+      else if (bad > 0)
+        c.fail(
+          "ability-order",
+          `status=${status} sort_by=TIMESTAMP 没有按时间从新到旧排(${bad}/${ts.length} 处倒着)`,
+        );
+      else c.info(`status=${status}:${ts.length} 行,按时间从新到旧`);
+    }
+    const f = await fetchAbilityPositions(c.fx.lbWallet!, c.nowSec);
+    const t0 = Date.now();
+    const r = await runAbilityTest(c.fx.lbWallet!, f.positions);
+    const held = f.positions.filter((p) => p.held).length;
+    c.info(
+      `盈利榜取样钱包近一年 ${f.positions.length} 个持仓(拿到结算 ${held} 个)、${r.events} 个事件` +
+        `${f.truncated ? `,没取完,从 ${isoMinute(f.from)} 起` : ""};盈亏 ${fmtUsd(r.pnl)},` +
+        `打乱方向 p=${r.pSign.toFixed(4)}、按价重抽 p=${r.pFair.toFixed(4)}(抽 ${r.draws} 次,${Date.now() - t0} ms)`,
+    );
   },
 };
 
@@ -5361,6 +5420,7 @@ export const PROBES: Probe[] = [
   positionsProbe,
   positionsMarketProbe,
   closedPositionsProbe,
+  abilityPositionsProbe,
   resolvedOpenProbe,
   cheapPositionsProbe,
   snapshotProbe,

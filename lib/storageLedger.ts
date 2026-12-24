@@ -13,6 +13,10 @@ import {
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
 import { API_USAGE_KEEP_DAYS } from "./apiUsage";
 import { SETTLE_RISK_DAY_KEEP_DAYS } from "./settleRiskSchema";
+import {
+  ABILITY_BET_KEEP_DAYS,
+  ABILITY_WALLET_KEEP_DAYS,
+} from "./abilitySchema";
 import { VERDICT_KEEP_DAYS } from "./followVerdictSchema";
 import fs from "fs";
 import path from "path";
@@ -459,6 +463,24 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "结算风险分每天一份快照：每个市场的档位、五个因素的分、领先一边和它的价",
     prunedBy: "结算风险分（引擎每天清一次）",
+  },
+  {
+    table: "ability_wallets",
+    column: "tested_at",
+    unit: "sec",
+    keepDays: ABILITY_WALLET_KEEP_DAYS,
+    archive: false,
+    what: "能力名单的候选钱包和检验结果；名单上的、现在池子里的不清",
+    prunedBy: "能力名单（引擎每 10 分钟一轮）",
+  },
+  {
+    table: "ability_bets",
+    column: "ts",
+    unit: "sec",
+    keepDays: ABILITY_BET_KEEP_DAYS,
+    archive: false,
+    what: "能力名单和现在的聪明钱池并排记的买入和结算",
+    prunedBy: "能力名单（引擎每 10 分钟一轮）",
   },
   {
     table: "follow_verdicts",
