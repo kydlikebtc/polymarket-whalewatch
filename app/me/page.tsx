@@ -4,7 +4,7 @@ import { openDb } from "../../lib/db";
 import { SESSION_COOKIE, verifySession } from "../../lib/sessions";
 import { effectiveTierFor, entitlementFor } from "../../lib/planEntitlements";
 import MeView from "./MeView";
-import { getDiscordIdentity } from "../../lib/userIdentities";
+import { getDiscordIdentity, getUserEmail } from "../../lib/userIdentities";
 import { reconcileBillingMembership } from "../../lib/billing";
 
 // Node runtime: better-sqlite3 is a native module (no Edge). force-dynamic
@@ -44,6 +44,7 @@ export default async function MePage() {
   reconcileBillingMembership(db, user.id, nowSec);
   const currentUser = verifySession(db, token, nowSec)!;
   const discord = getDiscordIdentity(db, user.id);
+  const email = getUserEmail(db, user.id);
 
   // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用 user.plan:
   // 到期扫描挂在引擎清理槽里、异常被吞掉,一旦它没跑起来,plan 列会继续
@@ -55,7 +56,7 @@ export default async function MePage() {
   // 只把渲染要用的字段交给客户端组件,不整行 UserRow 往下传。
   return (
     <MeView
-      identity={user.tgUsername ? `@${user.tgUsername}` : discord?.username || user.label || `#${user.id}`}
+      identity={user.tgUsername ? `@${user.tgUsername}` : discord?.username || email || user.label || `#${user.id}`}
       chatId={user.tgChatId}
       plan={tier === "anon" ? "free" : tier}
       planUntil={currentUser.planUntil}

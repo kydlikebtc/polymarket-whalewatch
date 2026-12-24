@@ -517,8 +517,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Look at each strategy's settled sample size and interval first, then at the shape of its equity curve.",
   "点「详情」看深度分析，了解这一档在哪些赛道、哪些赔率带赚钱或亏钱。":
     "Open “Details” for the deep analysis: which tracks and odds bands the strategy makes or loses money in.",
-  "策略详情需要登录（免费，用 Telegram 或 Discord，不用密码）。免费账户默认看最近 30 天的仓位，会员可以看全部历史并解锁优势矩阵。":
-    "Strategy details need a sign-in (free, with Telegram or Discord, no password). Free accounts see the last 30 days of positions by default; members see the full history and unlock the edge matrix.",
+  "策略详情需要登录（免费，不用密码）。免费账户默认看最近 30 天的仓位，会员可以看全部历史并解锁优势矩阵。":
+    "Strategy details need a sign-in (free, no password). Free accounts see the last 30 days of positions by default; members see the full history and unlock the edge matrix.",
   "想收到策略的进场和结算：登录后在「我的」的信号订阅或监控规则里勾选策略。":
     "To receive a strategy's entries and settlements, sign in and pick the strategy under “Signal subscriptions” or “Monitoring” in My account.",
   "全部是纸面模拟，不动真钱，也不是投资建议；真实下单的滑点可能比纸面算的更差。":
@@ -564,22 +564,26 @@ export const DICT_DOCS: Record<string, string> = {
 
   // -------- account
   "登录与「我的」": "Signing in & My account",
-  "浏览不需要登录；订阅通知、管理会员或签发 API key 时，用 Telegram 或 Discord 登录。":
-    "Browsing needs no sign-in; to subscribe to notifications, manage a membership or issue API keys, sign in with Telegram or Discord.",
-  "不用设密码：Discord 授权一下就回到网站；Telegram 是打开机器人点「开始」，再打开它发来的登录链接。第一次登录会自动创建免费账户。":
-    "No password needed: with Discord you approve access once and land straight back on the site; with Telegram you open the bot, tap Start, then open the sign-in link it sends. Your first sign-in creates a free account.",
+  "浏览不需要登录；订阅通知、管理会员或签发 API key 时，用 Telegram、Discord 或邮箱登录。":
+    "Browsing needs no sign-in; to subscribe to notifications, manage a membership or issue API keys, sign in with Telegram, Discord or email.",
+  "不用设密码：Discord 授权一下就回到网站；Telegram 是打开机器人点「开始」，再打开它发来的登录链接；邮箱是收一封带 6 位数字的邮件，填回登录页（站点开通后登录页上才有这一栏）。第一次登录会自动创建免费账户。":
+    "No password needed: with Discord you approve access once and land straight back on the site; with Telegram you open the bot, tap Start, then open the sign-in link it sends; with email you get a message with 6 digits and enter them on the sign-in page (the option appears once the site has switched it on). Your first sign-in creates a free account.",
   "登录后右上角显示你的身份，点它进入「我的」：会员与订单、账号连接、监控规则、通知中心、信号订阅，会员还有 API key 和 Webhook。":
     "Once you're signed in, your identity appears at the top right; click it to open My account: Membership, Connections, Monitoring, Inbox and Signal subscriptions, plus API key and Webhook for members.",
-  "「账号连接」可以把另一个平台绑到同一个账户，之后用哪种方式登录都是同一个账户、同一份会员。":
-    "“Connections” links the other platform to the same account, so either sign-in method reaches the same account and the same membership.",
+  "「账号连接」可以把别的登录方式绑到同一个账户，之后用哪种方式登录都是同一个账户、同一份会员。":
+    "“Connections” links more sign-in methods to the same account, so whichever you use reaches the same account and the same membership.",
   "「会员与订单」里可以下单开通会员、使用兑换码、查看订单和管理自动续费。":
     "“Membership” is where you buy a membership, redeem a code, view your orders and manage auto-renewal.",
-  "点右上角「登录」，选 Discord 或 Telegram。":
-    "Click “Sign in” at the top right and choose Discord or Telegram.",
+  "点右上角「登录」，选一种登录方式。":
+    "Click “Sign in” at the top right and choose a sign-in method.",
   "Telegram 没收到登录链接时，在机器人私聊里发 /login 再要一个；链接 10 分钟内有效、只能用一次，不要转发给别人。":
     "If Telegram didn't send you a sign-in link, send /login in a private chat with the bot to get another; links are valid for 10 minutes and work only once, so never forward them.",
-  "已经有会员、想加另一个平台：先用原来的方式登录，再到「账号连接」绑定。直接用新平台登录会变成另一个账户，两个账户不会自动合并。":
-    "Already a member and want to add the other platform? Sign in the original way first, then link it under “Connections”. Signing in directly with the new platform creates a separate account, and the two accounts are never merged automatically.",
+  "邮箱验证码 10 分钟内有效，要填在刚才要码的那个浏览器里，最多试 5 次。没收到先看垃圾邮件；一分钟后可以再要一个，同一个邮箱一小时最多 5 个。":
+    "An email code is valid for 10 minutes, goes into the same browser that asked for it, and allows 5 tries. If it doesn't arrive, check your spam folder first; you can ask for another after a minute, up to 5 an hour per address.",
+  "邮箱只用来登录，提醒不会发到邮箱。只有邮箱的账户收站内通知；会员想收推送，在「账号连接」绑定 Telegram 或 Discord，或者开浏览器推送。":
+    "Email is only for signing in; alerts are not sent to it. An account with just an email gets on-site notifications. Members who want push can link Telegram or Discord under “Connections”, or turn on browser push.",
+  "已经有会员、想加一种登录方式：先用原来的方式登录，再到「账号连接」绑定。直接用新的方式登录会变成另一个账户，两个账户不会自动合并。":
+    "Already a member and want to add a sign-in method? Sign in the original way first, then link it under “Connections”. Signing in directly with the new method creates a separate account, and the two accounts are never merged automatically.",
   "「我的」页顶部显示的身份如果不是你本人，立即退出登录：可能有人把自己的登录链接发给了你。":
     "If the identity at the top of My account isn't you, sign out at once: someone may have sent you their own sign-in link.",
 
@@ -674,8 +678,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Once linked, click “Open the official Discord” under “Connections” to join the server; channel access usually syncs within a minute.",
   "会员可以在监控规则里把通知渠道勾上 Discord 私信。":
     "Members can tick Discord direct messages as a notification channel in their monitoring rules.",
-  "登录页如果写着「Discord 登录暂未开放」，说明站点还没开通 Discord，先用 Telegram。":
-    "If the sign-in page says “Discord sign-in coming soon”, the site hasn't enabled Discord yet; use Telegram for now.",
+  "登录页如果写着「Discord 登录暂未开放」，说明站点还没开通 Discord，先用别的方式登录。":
+    "If the sign-in page says “Discord sign-in coming soon”, the site hasn't enabled Discord yet; use another method for now.",
   "研究与服务区的「每日简报」频道还可以收每 4 小时一条的全站总览，运营者打开后才推。":
     "The 每日简报 (daily briefing) channel in the research and services area can also carry the market overview every 4 hours, once the operator turns it on.",
 
@@ -763,8 +767,8 @@ export const DICT_DOCS: Record<string, string> = {
   "不是投资建议。WhaleWatch 是只读的研究工具，所有战绩都是纸面统计。本站公开做过的体检至今没有找到稳定可交易的优势，所以请把它当成找线索的仪器：看到值得注意的动向，再自己判断。":
     "It is not investment advice. WhaleWatch is a read-only research tool and every track record is a paper statistic. The audits this site has published have not found a stable, tradable edge so far, so use it as an instrument for finding leads: spot a move worth noticing, then make your own judgement.",
   "要连钱包或者注册才能用吗？": "Do I need to connect a wallet or sign up?",
-  "不用。所有页面都可以直接浏览，本站也不碰任何钱包或资金。只有订阅通知、管理会员、签发 API key 时才需要用 Telegram 或 Discord 登录，不用设密码。":
-    "No. Every page can be browsed directly, and the site never touches any wallet or funds. You only need to sign in, with Telegram or Discord and no password, to subscribe to notifications, manage a membership or issue API keys.",
+  "不用。所有页面都可以直接浏览，本站也不碰任何钱包或资金。只有订阅通知、管理会员、签发 API key 时才需要登录：用 Telegram、Discord 或邮箱验证码，不用设密码。":
+    "No. Every page can be browsed directly, and the site never touches any wallet or funds. You only need to sign in, with Telegram, Discord or an email code and no password, to subscribe to notifications, manage a membership or issue API keys.",
   "「聪明钱」是怎么选出来的？": "How is “smart money” chosen?",
   "两条来路：每天从 Polymarket 官方盈利榜自动补充，以及发现渠道找到的「小而准」钱包（要过 30 天出现记录和战绩两道关）。每个钱包有 0 到 100 的评分（盈利、资金效率、胜率三项）。交易过 1000 个以上市场的做市机器人标 🤖，不参与共识投票。细节见「聪明钱发现」。":
     "Two routes: an automatic daily top-up from Polymarket's official profit leaderboard, and “small but sharp” wallets found by the discovery channels (which must pass two gates: a 30-day appearance record and a track record). Every wallet has a score from 0 to 100 (profit, capital efficiency and win rate). Market-making bots that have traded more than 1,000 markets are marked 🤖 and don't vote in consensus. Details are under “Smart-money discovery”.",

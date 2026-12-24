@@ -4,7 +4,7 @@ function identityTable(name: "user_identities" | "user_identities_cascade"): str
   return `CREATE TABLE IF NOT EXISTS ${name} (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL CHECK (provider IN ('telegram', 'discord')),
+    provider TEXT NOT NULL CHECK (provider IN ('telegram', 'discord', 'email')),
     provider_user_id TEXT NOT NULL,
     username TEXT,
     created_at INTEGER NOT NULL,
@@ -20,15 +20,17 @@ export function initializeIdentitySchema(db: DB): void {
   const foreignKeys = db.pragma("foreign_key_list(user_identities)") as {
     from: string; table: string; on_delete: string;
   }[];
-  if (!foreignKeys.some((fk) => fk.from === "user_id" && fk.table === "users" && fk.on_delete === "CASCADE")) {
-    // SQLite cannot alter a foreign key in place. Rebuild atomically and retain row IDs.
+  const createdWith = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_identities'").get() as { sql: string };
+  if (!foreignKeys.some((fk) => fk.from === "user_id" && fk.table === "users" && fk.on_delete === "CASCADE") || !createdWith.sql.includes("'email'")) {
+    // SQLite cannot alter a foreign key or a CHECK in place (email sign-in needed the CHECK
+    // widened, 2026-12-24). Rebuild atomically and retain row IDs. Older code reads the new table fine.
     db.transaction(() => {
       db.exec(identityTable("user_identities_cascade"));
       db.exec(`INSERT INTO user_identities_cascade
         SELECT i.* FROM user_identities i JOIN users u ON u.id = i.user_id;
         DROP TABLE user_identities;
         ALTER TABLE user_identities_cascade RENAME TO user_identities;`);
-    })();
+    }).immediate();
   }
   db.exec(`
     CREATE TABLE IF NOT EXISTS discord_oauth_states (
@@ -57,6 +59,19 @@ export function initializeIdentitySchema(db: DB): void {
       window_start INTEGER NOT NULL,
       attempts INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS email_login_codes (
+      browser_hash TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL,
+      email TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK (mode IN ('login', 'link')),
+      user_id INTEGER,
+      session_hash TEXT,
+      attempts INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      consumed_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS email_login_codes_created ON email_login_codes(created_at);
   `);
   seedTelegramIdentities(db);
 }

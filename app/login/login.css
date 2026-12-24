@@ -25,6 +25,9 @@
 .login-provider__button:focus-visible, .login-back:focus-visible, .login-help summary:focus-visible { outline: 3px solid var(--ww-link); outline-offset: 4px; }
 .login-provider__button:disabled { color: var(--ww-text-muted); background: var(--ww-surface-muted); cursor: not-allowed; }
 .login-provider > p { margin: 9px 0 0; color: var(--ww-text-muted); font-size: 12px; line-height: 1.7; }
+.login-email { padding-top: 24px; border-top: 1px solid var(--ww-border); }
+.login-email h3 { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; margin: 0 0 14px; }
+.login-email h3 svg { color: var(--ww-text-muted); }
 .login-existing { margin-top: 30px; padding-top: 23px; border-top: 1px solid var(--ww-border); }
 .login-existing h3 { font-size: 13px; font-weight: 600; margin: 0 0 7px; }
 .login-existing p, .login-help p { color: var(--ww-text-muted); font-size: 12px; line-height: 1.8; margin: 0; }

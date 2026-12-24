@@ -262,6 +262,7 @@ docker compose logs -f      # 看引擎心跳
 | ---------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Telegram 频道、机器人、登录  | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHANNEL_ID`、`TELEGRAM_BOT_USERNAME` | `npx tsx scripts/test-telegram.ts` 发一条测试消息          |
 | Discord 机器人、身份组、登录 | `DISCORD_*`                                                          | [docs/discord-setup.md](docs/discord-setup.md)             |
+| 邮箱验证码登录               | `RESEND_API_KEY`、`EMAIL_FROM`                                       | [docs/membership-services.md](docs/membership-services.md) |
 | 会员付费                     | `STRIPE_*`、`BILLING_MANUAL_ENABLED`                                 | [docs/membership-services.md](docs/membership-services.md) |
 | 浏览器推送                   | `WEB_PUSH_PUBLIC_KEY`、`WEB_PUSH_PRIVATE_KEY`                        | `npm run web-push-keys` 生成一对密钥                       |
 | 自动发 X                     | `X_API_KEY`、`X_API_SECRET`、`X_MONTHLY_BUDGET_USD`                  | 发帖账号在 `/manage` 里授权                                |

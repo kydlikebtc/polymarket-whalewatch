@@ -18,6 +18,7 @@ import { THEME_COOKIE, pickTheme, themeAttr } from "../lib/theme";
 import { siteBase } from "../lib/seo";
 import { openDb } from "../lib/db";
 import { SESSION_COOKIE, verifySession } from "../lib/sessions";
+import { getUserEmail } from "../lib/userIdentities";
 import { isPublicDeployment } from "../lib/apiGuard";
 import { effectiveTierFor } from "../lib/planEntitlements";
 import { csvExportAllowed } from "../lib/tableCsv";
@@ -148,7 +149,7 @@ export default async function RootLayout({
     signedInAs = u
       ? u.tgUsername
         ? `@${u.tgUsername}`
-        : (u.label ?? "我的")
+        : (u.label ?? getUserEmail(db, u.id) ?? "我的")
       : null;
     csvExport = csvExportAllowed(
       u ? effectiveTierFor(u, nowSec) : "anon",

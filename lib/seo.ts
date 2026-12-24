@@ -468,7 +468,7 @@ export function llmsTxt(db: DB, base: string): string {
 
 ## Notes
 
-- Research tool only. Not financial advice. Browsing needs no account; optional sign-in (Telegram or Discord) is only for personal alerts, membership and API keys. Page opens are counted per page, never per visitor.
+- Research tool only. Not financial advice. Browsing needs no account; optional sign-in (Telegram, Discord or an email code, whichever the site has switched on) is only for personal alerts, membership and API keys. Page opens are counted per page, never per visitor.
 - Data updates continuously (worker polls every few seconds; leaderboard reseeded daily).
 `;
 }

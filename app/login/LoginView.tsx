@@ -7,11 +7,12 @@ import { useLang } from "../i18n";
 import PlatformIcon from "../PlatformIcon";
 import { accountErrorMessage } from "../../lib/accountMessages";
 import { telegramBotLink } from "../../lib/telegramBotLinks";
+import EmailCodeForm from "./EmailCodeForm";
 import "./login.css";
 
-type Props = { botUsername: string; discordConfigured?: boolean };
+type Props = { botUsername: string; discordConfigured?: boolean; emailConfigured?: boolean };
 
-function LoginBody({ botUsername, discordConfigured = false }: Props) {
+function LoginBody({ botUsername, discordConfigured = false, emailConfigured = false }: Props) {
   const { lang } = useLang();
   const text = (zh: string, en: string) => lang === "zh" ? zh : en;
   const error = useSearchParams().get("e");
@@ -26,7 +27,7 @@ function LoginBody({ botUsername, discordConfigured = false }: Props) {
         <p className="login-lead">{text("把你的研究、信号与社区，放在同一个账户里。", "Keep your research, signals and community in one account.")}</p>
         <dl className="login-benefits">
           <div><dt>{text("会员权益共用", "One membership")}</dt><dd>{text("套餐和到期时间跟随账户，网站、Telegram 与 Discord 共用。", "Your plan and expiry apply across the website, Telegram and Discord.")}</dd></div>
-          <div><dt>{text("登录方式可绑定", "Linked sign-in options")}</dt><dd>{text("登录后绑定另一平台，之后用任一方式进入同一账户。", "Link the other platform after signing in, then use either to access the same account.")}</dd></div>
+          <div><dt>{text("登录方式可绑定", "Linked sign-in options")}</dt><dd>{text("登录后绑定别的登录方式，之后用任一方式进入同一账户。", "Link another method after signing in, then use any of them to access the same account.")}</dd></div>
           <div><dt>{text("订阅与用量保留", "Keep your preferences")}</dt><dd>{text("监控规则、通知偏好和使用额度集中管理。", "Manage your monitors, notification preferences and usage in one place.")}</dd></div>
         </dl>
       </header>
@@ -47,9 +48,14 @@ function LoginBody({ botUsername, discordConfigured = false }: Props) {
             : <button className="login-provider__button" disabled><PlatformIcon provider="telegram" /><span>{text("Telegram 登录暂不可用", "Telegram sign-in unavailable")}</span></button>}
           <p>{telegramUrl ? text("打开 Bot，点击「开始」，再打开它发送的登录链接。", "Open the bot, tap Start, then open the sign-in link it sends.") : text("请使用另一种登录方式，或联系管理员。", "Use another sign-in method or contact an administrator.")}</p>
         </div>
+        {emailConfigured && <div className="login-provider login-email">
+          <h3><PlatformIcon provider="email" /><span>{text("或者用邮箱登录", "Or use your email")}</span></h3>
+          {/* 整页跳转:顶栏的登录状态要跟着刷新。 */}
+          <EmailCodeForm mode="login" onDone={() => window.location.assign("/me")} />
+        </div>}
         <aside className="login-existing">
           <h3>{text("已有会员或订阅？", "Already a member?")}</h3>
-          <p>{text("请先使用原来的方式登录，再到「账号连接」绑定另一平台，即可保留原有会员与订阅。", "Sign in with your original method, then link the other platform in Account connections to retain your membership and subscriptions.")}</p>
+          <p>{text("请先使用原来的方式登录，再到「账号连接」绑定新的方式，即可保留原有会员与订阅。", "Sign in with your original method, then link the new one in Account connections to retain your membership and subscriptions.")}</p>
         </aside>
         {telegramUrl && <details className="login-help"><summary>{text("Telegram 没有返回登录链接？", "No sign-in link from Telegram?")}</summary><p>{text("在 Bot 私聊中发送 /login 获取新链接。链接有效期为 10 分钟，仅使用一次，请勿转发。", "Send /login in a private chat with the bot. The link is valid for 10 minutes and one use. Do not forward it.")}</p></details>}
       </section>

@@ -268,7 +268,7 @@ function TopNavButtons({ onNavigate }: { onNavigate?: () => void }) {
         title={
           signedInAs
             ? t("我的账号：{name}", { name: signedInAs })
-            : t("用 Discord 或 Telegram 登录")
+            : t("登录：免费，不用设密码")
         }
         onClick={onNavigate}
       >

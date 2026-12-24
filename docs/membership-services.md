@@ -4,14 +4,14 @@
 
 ## 用户路径
 
-1. 打开 `/login`，选择 Telegram 或 Discord。Telegram 通过 Bot 的一次性登录链接进入，Discord 通过 OAuth 授权进入。未配置的平台入口会显示不可用；已登录用户会直接进入账户页。
+1. 打开 `/login`，选择 Telegram、Discord 或邮箱。Telegram 通过 Bot 的一次性登录链接进入，Discord 通过 OAuth 授权进入，邮箱通过 6 位验证码进入（配了发信才显示）。未配置的平台入口会显示不可用；已登录用户会直接进入账户页。
 2. 老用户先登录原账户，在 `/me?tab=connections` → 账号连接中添加另一个平台。Discord 注册的新用户可点击「获取 Telegram 连接码」并在 Bot 点击「开始」，或私聊发送 `/connect`，将 10 分钟有效的一次性连接码填回网站。Discord 授权完成后返回账号连接页。连接码与登录码分开，已有两个账户不会自动合并。
 3. 在会员与订单中购买已上架商品或兑换会员。重复点击复用未付款订单，可自行取消；订单付款窗口为 48 小时，Stripe 会先核实供应商状态再关闭。人工付款先生成订单、展示收款说明，由管理员核验到账；Stripe 付款以签名回调和供应商确认记录为准。
 4. 加入官方 Discord 邀请链接。启用 Bot 后按当前有效会员同步角色；到期、封禁或安全解绑都会撤回对应角色。
 5. 在钱包、市场、共识或发现页点击关注/订阅，或直接打开监控规则。可选择市场、钱包、分类、金额、钱包数、策略和通知渠道。条件同时成立才触发。
 6. 站内通知保留最近 100 条可见记录。会员可主动开启 Telegram 和 Discord 私信；需要相应绑定和 Bot 私信权限。原有 Telegram 策略订阅继续工作，并与新个人规则避免重复投递同一策略事件。
 
-绑定只给原有内部 user ID 添加登录身份，不创建第二份会员。两种登录方式共用套餐、到期时间、订单、订阅和使用额度；账号连接页可查看有效会员与 Discord 角色同步状态。仅有 Discord 登录方式时不可解绑，先绑定 Telegram 才能解除 Discord；解绑保留网站会员，但先撤回 Discord 会员角色。
+绑定只给原有内部 user ID 添加登录身份，不创建第二份会员。几种登录方式共用套餐、到期时间、订单、订阅和使用额度；账号连接页可查看有效会员与 Discord 角色同步状态。只剩一种登录方式时不可解绑，先绑定另一种；解绑保留网站会员，但先撤回 Discord 会员角色。
 
 ## 管理入口
 
@@ -37,6 +37,8 @@ npm run discord:check
 `npm run dev` / `npm start` 会启动内嵌引擎，通常不需要再并行运行 `npm run worker`。`WHALEWATCH_ENGINE_ENABLED=0` 用于隔离 UI 预览或维护：关闭采集和发送，不修改会员数据与队列。
 
 必要 Discord 环境项：`PUBLIC_URL`、`DISCORD_APPLICATION_ID`、`DISCORD_CLIENT_SECRET`、`DISCORD_PUBLIC_KEY`、`DISCORD_BOT_TOKEN`、`DISCORD_GUILD_ID`。`DISCORD_INVITE_URL` 为用户提供入群按钮。OAuth 回调为 `/api/auth/discord/callback`，交互回调为 `/api/discord/interactions`。配置 Discord HTTP Interactions 后不需要常驻 Gateway WebSocket，也不要求 Message Content Intent。
+
+邮箱登录（可选）：`RESEND_API_KEY` 和 `EMAIL_FROM` 都配好才开通，`EMAIL_FROM` 要用在 [Resend](https://resend.com) 里验证过的域名。验证码 10 分钟有效、只在要码的浏览器里有效、最多试 5 次；同一个邮箱 60 秒一封、一小时 5 封，全站 24 小时最多 `EMAIL_DAILY_LIMIT` 封（默认 90，Resend 免费档一天 100 封）。邮箱只用来登录，不投递提醒；它显示在 `/manage` 的订阅者表里，只有管理令牌看得到。规则在 `lib/emailLogin.ts`，发信在 `lib/email.ts`，日志不写收件人和验证码。
 
 `BILLING_MANUAL_ENABLED=1` 只启用商品明确允许的人工核验付款。USDC/USDT 收款说明须明确链、合约、地址和确认方式；本实现不持有钱包私钥，也不把用户提交的交易编号当成到账证明。管理员必须核验外部到账事实后确认订单。
 

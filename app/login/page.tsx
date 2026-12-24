@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import LoginView from "./LoginView";
 import { getDiscordOAuthStatus } from "../../lib/discordOAuth";
+import { emailStatus } from "../../lib/email";
 import { openDb } from "../../lib/db";
 import { SESSION_COOKIE, verifySession } from "../../lib/sessions";
 
@@ -20,5 +21,5 @@ export default async function LoginPage() {
     if (signedIn) redirect("/me");
   }
   // Runtime env is required: Docker injects these after the client bundle is built.
-  return <LoginView botUsername={process.env.TELEGRAM_BOT_USERNAME?.trim() ?? ""} discordConfigured={getDiscordOAuthStatus().configured} />;
+  return <LoginView botUsername={process.env.TELEGRAM_BOT_USERNAME?.trim() ?? ""} discordConfigured={getDiscordOAuthStatus().configured} emailConfigured={emailStatus().configured} />;
 }

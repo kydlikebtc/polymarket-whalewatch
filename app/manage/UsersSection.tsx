@@ -34,6 +34,8 @@ interface UserRow {
   tgChatId: string | null;
   tgUsername: string | null;
   label: string | null;
+  /** 绑了邮箱的账户才有(R18)。 */
+  email: string | null;
   plan: Plan;
   status: UserStatus;
   createdAt: number;
@@ -192,7 +194,7 @@ export default function UsersSection({ token }: { token: string }) {
     <section>
       <SectionHead
         title="👤 订阅者"
-        hint="用户可通过 Telegram 或 Discord 登录创建免费账户；会员权益由订单、兑换或管理员授予，并在绑定的平台间共用。"
+        hint="用户可通过 Telegram、Discord 或邮箱登录创建免费账户；会员权益由订单、兑换或管理员授予，并在绑定的平台间共用。"
       />
 
       {notice ? <div className="ds-callout">{notice}</div> : null}
@@ -301,6 +303,9 @@ export default function UsersSection({ token }: { token: string }) {
                         {u.tgUsername ? `@${u.tgUsername}` : (u.label ?? "—")}
                         {u.tgChatId ? (
                           <div className="ds-hint">chat {u.tgChatId}</div>
+                        ) : null}
+                        {u.email ? (
+                          <div className="ds-hint">{u.email}</div>
                         ) : null}
                         <div className="ds-hint">当前：{PLAN_TEXT[u.plan]}</div>
                       </td>
