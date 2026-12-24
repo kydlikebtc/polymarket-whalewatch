@@ -245,18 +245,23 @@ describe("createPriceReaders(后台补数共用一条节拍)", () => {
         return ok(page([row(T, 0.5)]));
       }),
     );
-    const readers = createPriceReaders(40);
-    // 读的是真时钟:目标放在一天前。
-    const t = Math.floor(Date.now() / 1000) - DAY;
-    await Promise.all([
-      readers.fetchPriceAt("a", t),
-      readers.fetchPriceAt("b", t),
-      readers.fetchPriceSeries("c", t - 3_600, t),
-    ]);
+    // 假时钟:用真时钟量,机器一忙、第二个定时器响晚几毫秒,和第三个的间隔就会不到 gapMs。
+    vi.useFakeTimers();
+    try {
+      const readers = createPriceReaders(40);
+      const t = Math.floor(Date.now() / 1000) - DAY;
+      const all = Promise.all([
+        readers.fetchPriceAt("a", t),
+        readers.fetchPriceAt("b", t),
+        readers.fetchPriceSeries("c", t - 3_600, t),
+      ]);
+      await vi.advanceTimersByTimeAsync(200);
+      await all;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(starts).toHaveLength(3);
-    const sorted = [...starts].sort((x, y) => x - y);
-    expect(sorted[1] - sorted[0]).toBeGreaterThanOrEqual(35);
-    expect(sorted[2] - sorted[1]).toBeGreaterThanOrEqual(35);
+    expect([starts[1] - starts[0], starts[2] - starts[1]]).toEqual([40, 40]);
   });
 });
 
