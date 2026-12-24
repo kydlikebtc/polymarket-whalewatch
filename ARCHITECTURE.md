@@ -2293,6 +2293,14 @@ rule: it reads the "Key facts" at the end of market, wallet and event pages (`ap
 last 30 days and the latest market snapshot, so the numbers are in the first response without scripts. Wallet lookups
 use `idx_alerts_wallet`, an index on the `ALERT_WALLET_EXPR` expression.
 
+**Demo mode (`lib/demo/`).** `WHALEWATCH_DEMO=1`, or `npm run demo`, serves an invented world instead of recording the
+real one. `scripts/dev-server.mjs` points `DASH_DB` at `whalewatch-demo.sqlite` before Next starts, and
+`instrumentation.ts` calls `startDemo()` in place of the engine. `world.ts` is a pure function of the start time (events,
+markets, wallets; every slug starts with `demo-`, every address with `0xde30`), `seed.ts` writes it into the tables the
+engine would have written, and a one-minute tick keeps heartbeats and snapshots fresh. `offlineFetch.ts` sits in front of
+the global `fetch`: requests to Polymarket are answered from the same world (`upstream.ts`), every other host is refused.
+A database without the demo marker in `config` is never replaced.
+
 ### L. Bilingual dictionary
 
 `lib/i18n/core.ts` · `lib/i18n/paths.ts` + `lib/i18n/dict/*` (one shard per page and the `index.ts` merge point)

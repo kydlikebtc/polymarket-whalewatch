@@ -6,6 +6,7 @@
 | --------------------------------- | --------------------------------------- | -------------------------- | -------------------------------- |
 | `api-access.md`、`signals-api.md` | 对外接口文档（2 份）                    | 订阅方 / 接口维护者        | 不允许过时，与实现同步校准       |
 | `membership-services.md`、`discord-setup.md` | 会员使用说明与 Discord 部署 | 运营者 / 维护者 | 与实现同步 |
+| `releasing.md` | 发布一个版本的步骤（英文） | 维护者 | 与发布流程同步 |
 | `docs/examples/` | API 示例代码（TypeScript、Python 各三段，/developers 页上直接读） | 订阅方 | 与接口同步 |
 | `README.md`（本文件）             | docs 目录索引                           | 找文档的人                 | 新增文档时需同步                 |
 | `docs/plans/`                     | 设计文档与实现计划（81 份，按日期命名） | 想理解「为什么这么做」的人 | **刻意不更新**，是提案当时的快照 |
@@ -138,7 +139,7 @@
 | 2026-06-23 | [项目奠基：大额成交 & 聪明钱监控](plans/2026-06-23-polymarket-monitor-design.md)         | design         | 两个核心目标（大额**成交**实时推送 + 聪明钱监控）；文中所有上游接口均经实测打通（HTTP 200 + 真实数据）后才写入。                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 2026-06-23 | [项目奠基：大额成交 & 聪明钱监控](plans/2026-06-23-polymarket-monitor-implementation.md) | implementation | 分阶段 TDD：单个 Next.js 工程，`lib/` 共享代码 + `worker/` 常驻轮询 + `app/` 只读看板，worker 与看板通过本地 SQLite 解耦；无需任何 Polymarket 鉴权。                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-> 计数说明：`docs/plans/` 下 81 份 markdown = 40 份 `-design.md` + 9 份 `-implementation.md` + 32 份无后缀（其中 `2026-07-10-polymarket-monitor-strategic-roadmap` 是战略总纲、`2026-08-27-iteration-brainstorm-round2`、`2026-08-28-iteration-brainstorm-round3` 与 `2026-09-07-iteration-brainstorm-round4` 是脑暴快照；`follow-strategy-tiers` / `follow-page-card-redesign` / `reverse-control` / `x-broadcast-bot` / `x-post-copy-density` / `market-card-api` / `walkforward-rederivation` 正文自述为 Implementation Plan，上表按实际类型标注）。连同两份 API 文档、会员使用说明、Discord 部署说明与本索引，`docs/` 全目录共 86 份 markdown。
+> 计数说明：`docs/plans/` 下 81 份 markdown = 40 份 `-design.md` + 9 份 `-implementation.md` + 32 份无后缀（其中 `2026-07-10-polymarket-monitor-strategic-roadmap` 是战略总纲、`2026-08-27-iteration-brainstorm-round2`、`2026-08-28-iteration-brainstorm-round3` 与 `2026-09-07-iteration-brainstorm-round4` 是脑暴快照；`follow-strategy-tiers` / `follow-page-card-redesign` / `reverse-control` / `x-broadcast-bot` / `x-post-copy-density` / `market-card-api` / `walkforward-rederivation` 正文自述为 Implementation Plan，上表按实际类型标注）。连同两份 API 文档、会员使用说明、Discord 部署说明与本索引，`docs/` 全目录共 87 份 markdown。
 
 ---
 

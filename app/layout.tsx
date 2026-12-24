@@ -28,7 +28,13 @@ import { TradeLinkInit } from "./TradeLinkInit";
 import { VisitCounter } from "./VisitCounter";
 import { cleanTradeLinkBase } from "../lib/tradeLink";
 import { SiteFooter } from "./SiteFooter";
-import { buildCommitFrom, sourceUrlFrom } from "../lib/siteDefaults";
+import { DemoNotice } from "./SiteNotice";
+import { demoEnabled } from "../lib/demo/mode";
+import {
+  buildCommitFrom,
+  SOURCE_REPO_URL,
+  sourceUrlFrom,
+} from "../lib/siteDefaults";
 import { version } from "../package.json";
 
 const BASE = siteBase();
@@ -125,6 +131,8 @@ export default async function RootLayout({
   // 主题同理:选过浅色或深色的访客,data-theme 直接渲染在 <html> 上,首帧就对。
   // 没选过(跟随系统)就不写这个属性,交给 globals.css 的媒体查询。
   const theme = pickTheme(jar.get(THEME_COOKIE)?.value);
+  // 演示模式(lib/demo/):每一页最上面写明数据是虚构的,也不让搜索引擎收录。
+  const demo = demoEnabled();
   // 登录态同样在服务端解出 —— 顶栏首帧即正确,不闪。verifySession 是只读的
   // (lib/sessions.ts 有测试锁死它不产生写事务),每次渲染多一次 SQLite 点查。
   let signedInAs: string | null = null;
@@ -190,6 +198,9 @@ export default async function RootLayout({
         <SessionProvider identity={signedInAs} csvExport={csvExport}>
           <LangProvider initial={lang} englishUrl={english}>
             <ThemeProvider initial={theme}>
+              {demo ? (
+                <DemoNotice docsUrl={`${SOURCE_REPO_URL}#-self-hosting`} />
+              ) : null}
               <TopNav />
               {children}
               <SiteFooter

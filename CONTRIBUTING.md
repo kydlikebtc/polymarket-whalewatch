@@ -31,6 +31,7 @@ npm install     # or: npm ci
 Every command below comes from `package.json` — there is nothing else to learn.
 
 ```bash
+npm run demo         # the site on invented data, offline → http://localhost:3000
 npm run dev          # Next dev server + embedded engine → http://localhost:3000
 npm run test         # vitest run — the full suite
 npm run typecheck    # tsc --noEmit
@@ -51,6 +52,15 @@ Two things worth knowing about `npm run dev`:
 - The alert engine starts **inside** the Next process via `instrumentation.ts`.
   You do not need `npm run worker` as well — running both points two engines at
   the same SQLite file.
+
+### Working on pages: `npm run demo`
+
+A fresh database is empty for hours, so for anything you look at in a browser use the demo. It serves an invented world
+from [`lib/demo/`](lib/demo): some 230 markets, 170 wallets, a week of whale fills and 90 days of graded alerts. The
+engine is off, no request leaves your machine, and the data is rebuilt on every start, always the same apart from its
+dates. Pages that are still empty in it (perpetuals, combos, new markets, rewards, cross-platform prices) are good first
+contributions: add the rows to `lib/demo/seed.ts` and, for data a page fetches on demand, the route to
+`lib/demo/upstream.ts`.
 
 ### Zero-credential smoke test
 

@@ -10,6 +10,11 @@
 //   node scripts/dev-server.mjs dev              → next dev          (Turbopack)
 //   node scripts/dev-server.mjs dev --webpack    → next dev --webpack
 //   node scripts/dev-server.mjs start            → next start
+//   node scripts/dev-server.mjs demo             → next dev on invented data
+//
+// WHALEWATCH_DEMO=1 turns the demo on in any mode (lib/demo/mode.ts). DASH_DB is
+// pointed at the demo's own file here, before next starts: next dev restores the
+// environment it was launched with, so it cannot be done from inside.
 //
 // Port precedence: an existing shell PORT wins (dotenv doesn't override), else
 // .env's PORT, else 3000. Pass your own -p to override entirely.
@@ -47,6 +52,11 @@ function nodeModulesEscapesProject() {
 }
 
 const mode = process.argv[2] === "start" ? "start" : "dev";
+if (process.argv[2] === "demo") process.env.WHALEWATCH_DEMO = "1";
+if (/^(1|true|yes|on)$/i.test((process.env.WHALEWATCH_DEMO ?? "").trim())) {
+  const dir = path.dirname(process.env.DASH_DB || "data.sqlite");
+  process.env.DASH_DB = path.join(dir, "whalewatch-demo.sqlite");
+}
 const extra = process.argv.slice(3); // forwarded to next, e.g. --webpack
 const port = resolvePort();
 

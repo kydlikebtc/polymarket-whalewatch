@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { demoEnabled } from "../lib/demo/mode";
 import { siteBase } from "../lib/seo";
 
 // 环境可变(PUBLIC_URL),不许构建期冻结。
@@ -20,6 +21,8 @@ const AI_CRAWLERS = [
 ];
 
 export default function robots(): MetadataRoute.Robots {
+  // 演示模式里全是虚构的市场和钱包,整站不收录。
+  if (demoEnabled()) return { rules: [{ userAgent: "*", disallow: "/" }] };
   return {
     rules: [
       { userAgent: "*", allow: ALLOW, disallow: DISALLOW },

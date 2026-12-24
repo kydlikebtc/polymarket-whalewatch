@@ -23,6 +23,14 @@ export const DICT_COMMON: Record<string, string> = {
   "TG 频道": "TG Channel",
   只读监控: "Read-only",
   切换语言: "Switch language",
+  // 页面最上面的说明(app/SiteNotice.tsx)
+  演示数据: "Demo data",
+  "这里的市场、钱包和成交全是虚构的，不联网，也不推送。":
+    "Every market, wallet and trade here is invented. Nothing is fetched and nothing is sent.",
+  怎么换成真实数据: "How to record real data",
+  这个站点开始记录还不到一天: "This site has been recording for less than a day",
+  "价格、成交额和大额成交几分钟内就有；24 小时涨跌要等满一天；信号战绩要等市场结算。想先看有数据的样子，在本机运行 npm run demo。":
+    "Prices, volume and large trades appear within minutes. 24-hour changes need a full day, and the signal record needs markets to settle. To see the site with data first, run npm run demo locally.",
   // 全站页脚(app/SiteFooter.tsx)
   "源代码（AGPL-3.0）": "Source code (AGPL-3.0)",
   "版本 {v}": "Version {v}",
