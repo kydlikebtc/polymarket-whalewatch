@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { changelogEntries } from "../app/developers/shared";
-import { issueApiKey } from "./apiKeys";
+import { issueApiKey, revokeApiKey } from "./apiKeys";
 import {
+  addApiGrant,
   getApiBusinessOpen,
+  getApiFreeKeysOpen,
   issueFreeApiKey,
   setApiBusinessOpen,
   setApiFreeKeysOpen,
@@ -49,9 +51,9 @@ const action = (env = MANUAL) =>
   );
 
 describe("价格页按钮", () => {
-  it("出厂:没有商品、两个开关关着 → Free 无按钮,Business 和 Enterprise 联系我们,其余暂未开放", () => {
+  it("出厂:没有商品、免费 key 开着 → Free 是领免费 key,Business 和 Enterprise 联系我们,其余即将开卖", () => {
     expect(action()).toEqual({
-      free: "none",
+      free: "free",
       hobby: "none",
       pro: "none",
       business: "contact",
@@ -83,14 +85,26 @@ describe("价格页按钮", () => {
     expect(action().business).toBe("buy");
   });
 
-  it("免费 key 开关开着 → Free 是领免费 key", () => {
-    setApiFreeKeysOpen(db, true);
-    expect(action().free).toBe("free");
+  it("免费 key 关掉 → Free 没有按钮", () => {
+    setApiFreeKeysOpen(db, false);
+    expect(action().free).toBe("none");
   });
 });
 
 describe("两个开关", () => {
-  it("默认关;改动记进开关记录,前后一样不记", () => {
+  it("免费 key 默认开(R19);关掉记一笔,从开到关", () => {
+    expect(getApiFreeKeysOpen(db)).toBe(true);
+    setApiFreeKeysOpen(db, true);
+    expect(readLastChanges(db).api_free_keys_open).toBeUndefined();
+    setApiFreeKeysOpen(db, false);
+    expect(getApiFreeKeysOpen(db)).toBe(false);
+    expect(readLastChanges(db).api_free_keys_open).toMatchObject({
+      from: "开",
+      to: "关",
+    });
+  });
+
+  it("Business 默认关;改动记进开关记录,前后一样不记", () => {
     expect(getApiBusinessOpen(db)).toBe(false);
     setApiBusinessOpen(db, false);
     expect(readLastChanges(db).api_business_open).toBeUndefined();
@@ -103,11 +117,13 @@ describe("两个开关", () => {
 });
 
 describe("领免费 key", () => {
-  const issue = (userId: number) =>
-    issueFreeApiKey(db, userId, ["large"], (o) => issueApiKey(db, o));
+  const NOW = 1_800_000_000;
+  const issue = (userId: number, now = NOW) =>
+    issueFreeApiKey(db, userId, ["large"], (o) => issueApiKey(db, o, now), now);
 
   it("开关关着 403;开了一人一把,第二次 409;key 是 Free 套餐、延迟档", () => {
     const u = upsertUserByTgChat(db, { chatId: "7" }, 1000);
+    setApiFreeKeysOpen(db, false);
     expect(issue(u.id)).toMatchObject({ ok: false, status: 403 });
     setApiFreeKeysOpen(db, true);
     const r = issue(u.id);
@@ -123,6 +139,33 @@ describe("领免费 key", () => {
       bus_types: '["large"]',
     });
     expect(issue(u.id)).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it("吊销了可以重领,一天最多 3 次;第二天又能领", () => {
+    const u = upsertUserByTgChat(db, { chatId: "7" }, 1000);
+    for (let i = 0; i < 3; i++) {
+      const r = issue(u.id, NOW + i);
+      expect(r.ok).toBe(true);
+      if (r.ok) revokeApiKey(db, r.id, NOW + i);
+    }
+    expect(issue(u.id, NOW + 10)).toMatchObject({ ok: false, status: 429 });
+    expect(issue(u.id, NOW + 86_410).ok).toBe(true);
+  });
+
+  it("停发以后,买了 API 套餐的人还能领(没有会员的人别处拿不到 key)", () => {
+    const u = upsertUserByTgChat(db, { chatId: "7" }, 1000);
+    setApiFreeKeysOpen(db, false);
+    addApiGrant(db, {
+      userId: u.id,
+      apiPlan: "hobby",
+      sourceType: "payment",
+      sourceKey: "p",
+      startsAt: null,
+      endsAt: null,
+      durationSec: 30 * 86_400,
+      at: NOW,
+    });
+    expect(issue(u.id, NOW + 1).ok).toBe(true);
   });
 });
 

@@ -68,7 +68,7 @@ export function checkFeedAccess(
         ok: false,
         status: 429,
         error: "rate limited",
-        response: planRateLimited(viaKey.apiPlan, charged.retryAfterSec),
+        response: planRateLimited(viaKey.apiPlan, charged),
       };
     }
     return {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireUserId } from "../../../../lib/actor";
 import { openDb } from "../../../../lib/db";
 import {
+  getApiKeyAccessById,
   issueApiKey,
   listApiKeys,
   revokeApiKey,
@@ -43,7 +44,13 @@ export async function GET(req: Request) {
     if (userId == null)
       return Response.json({ error: "未登录" }, { status: 401 });
     // 只列自己的 —— listApiKeys 的第二参就是那道闸。
-    return Response.json({ keys: listApiKeys(db, userId) });
+    // 自己领的 Free key 存的是延迟档,主人买了实时的套餐就跟着实时:列出来的是此刻实际的档。
+    const keys = listApiKeys(db, userId).map((k) =>
+      k.apiPlan === "free" && !k.revokedAt
+        ? { ...k, tier: getApiKeyAccessById(db, k.id)?.tier ?? k.tier }
+        : k,
+    );
+    return Response.json({ keys });
   } finally {
     db.close();
   }
@@ -78,7 +85,10 @@ export async function POST(req: Request) {
     const nowSec = Math.floor(Date.now() / 1000);
     const tier = effectiveTierFor(user, nowSec);
     const ent = entitlementFor(db, tier);
-    const existing = listApiKeys(db, userId).filter((k) => !k.revokedAt);
+    // 自己领的 Free key 不占会员的名额(R19),不然领过的人升了会员反而签不出实时 key。
+    const existing = listApiKeys(db, userId).filter(
+      (k) => !k.revokedAt && k.apiPlan !== "free",
+    );
     const verdict = quotaVerdict(ent.keyLimit, existing.length, {
       none: "本档位不提供 API key，升级后可领取",
       full: (n) => `最多同时持有 ${n} 把有效 key，请先吊销不用的`,

@@ -59,6 +59,21 @@ License: AGPL-3.0. The API examples and the MCP server are MIT.
 
 ## Batches
 
+### 2026-12-24 — Free API keys are open
+
+- Anyone who signs in can claim one Free-plan API key, on `/developers/pricing` or under My account → API key: signals 30
+  minutes late, 7 days of daily history, 30 requests a minute. The switch `api_free_keys_open` is now on by default; turning
+  it off stops new keys and leaves claimed ones working.
+- **Fixed before it could cost anyone money:** a claimed Free key stayed on Free after its owner bought a plan, because a
+  plan set on the key won over a purchase. The same key now moves up to what was bought, realtime signals included, and
+  goes back to Free when the plan ends. A Free key does not use up one of a member's key slots.
+- All Free keys together share 600 requests a minute, and one account can claim at most three times a day, so free use
+  cannot crowd out paying customers. When the shared limit is reached the 429 says so.
+- `/manage → 会员账单 → API 套餐` shows whether the $29 plan is ready to sell: free keys open for 14 days, a median alert
+  delay of 15 seconds or less over 7 days, and three free keys in steady use. The first day all three hold, the operator
+  gets one message with the two steps left. Selling stays a manual step.
+- The API customer table names owners by Discord name or email when there is no label or Telegram name.
+
 ### 2026-12-24 — Sign in with an email code
 
 - People without Telegram or Discord can sign in: enter an email address, get six digits, type them in. The first

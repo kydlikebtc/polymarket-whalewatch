@@ -2,9 +2,11 @@
 
 import { useRef, useState } from "react";
 import { useLang } from "../i18n";
+import Link from "../Link";
 
 // 价格页的两种按钮(Y30,T23):买 API 套餐(和 /me 会员订单同一条接口 /api/me/billing),领免费 key
-// (/api/me/keys/free)。没登录回 401 时提示去登录;免费 key 的明文只显示这一次。
+// (/api/me/keys/free)。没登录回 401 时提示去登录;免费 key 的明文只显示这一次。领 key 的按钮
+// 「我的 → API key」也用(R19)。
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, {
@@ -82,10 +84,11 @@ export function BuyButton({
   );
 }
 
-export function FreeKeyButton() {
+export function FreeKeyButton({ onClaimed }: { onClaimed?: () => void }) {
   const { t } = useLang();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [needLogin, setNeedLogin] = useState(false);
   const [key, setKey] = useState("");
   async function claim() {
     setBusy(true);
@@ -93,14 +96,24 @@ export function FreeKeyButton() {
     try {
       const r = await post<{ key: string }>("/api/me/keys/free", {});
       setKey(r.key);
+      onClaimed?.();
     } catch (e) {
       const status = (e as { status?: number }).status;
+      setNeedLogin(status === 401);
       setMsg(
         status === 401
-          ? t("先登录再领（右上角「登录」）。")
-          : e instanceof Error
-            ? e.message
-            : String(e),
+          ? t("登录后就能领，免费，不用设密码。")
+          : status === 409
+            ? t(
+                "你已经有一把免费 key 了（一人一把），在「我的 → API key」里。明文找不回来，可以吊销后重领。",
+              )
+            : status === 429
+              ? t("今天领的次数太多了，明天再来。")
+              : status === 403
+                ? t("免费 key 暂时停发。")
+                : e instanceof Error
+                  ? e.message
+                  : String(e),
       );
     } finally {
       setBusy(false);
@@ -108,7 +121,11 @@ export function FreeKeyButton() {
   }
   if (key) {
     return (
-      <div className="ds-callout ds-callout--warn dev-buy">
+      <div
+        className="ds-callout ds-callout--warn dev-buy"
+        // 价格页上在表格的一格里,要窄;「我的」里有一整栏的宽度。
+        style={onClaimed ? { maxWidth: 640 } : undefined}
+      >
         {t("请立即保存，这串明文只显示这一次：")}
         <code
           className="doc-code"
@@ -116,6 +133,16 @@ export function FreeKeyButton() {
         >
           {key}
         </code>
+        <p>{t("试一下（最近的信号，免费 key 晚 30 分钟）：")}</p>
+        <code
+          className="doc-code"
+          style={{ display: "block", overflowWrap: "anywhere" }}
+        >
+          {`curl -H "x-feed-token: ${key}" ${window.location.origin}/api/signals`}
+        </code>
+        <p>
+          <Link href="/developers/playground">{t("打开试用台")}</Link>
+        </p>
       </div>
     );
   }
@@ -128,7 +155,11 @@ export function FreeKeyButton() {
       >
         {t("领免费 key")}
       </button>
-      {msg ? <p className="ds-hint">{msg}</p> : null}
+      {msg ? (
+        <p className="ds-hint" role="status">
+          {msg} {needLogin ? <Link href="/login">{t("去登录")}</Link> : null}
+        </p>
+      ) : null}
     </div>
   );
 }

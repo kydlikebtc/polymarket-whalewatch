@@ -1,4 +1,6 @@
 import Link from "../Link";
+import { getApiFreeKeysOpen } from "../../lib/apiPlanStore";
+import { openDb } from "../../lib/db";
 import { siteBase } from "../../lib/seo";
 import { PageHead } from "../ui";
 import { DevNav, devLang, EXAMPLES, readRepoFile } from "./shared";
@@ -35,6 +37,13 @@ const OFFER: [string, string, string][] = [
 export default async function Page() {
   const { t } = await devLang();
   const base = siteBase();
+  const db = openDb(process.env.DASH_DB ?? "data.sqlite");
+  let freeKeys = false;
+  try {
+    freeKeys = getApiFreeKeysOpen(db);
+  } finally {
+    db.close();
+  }
   return (
     <main className="ds-main dev-page">
       <PageHead
@@ -67,8 +76,12 @@ export default async function Page() {
         <h2>{t("三步接上")}</h2>
         <ol className="dev-steps">
           <li>
-            {t("选一个套餐，拿到 API key：")}{" "}
-            <Link href="/developers/pricing">{t("看价格")}</Link>
+            {freeKeys
+              ? t("登录后领一把免费的 API key，一人一把：")
+              : t("选一个套餐，拿到 API key：")}{" "}
+            <Link href="/developers/pricing">
+              {freeKeys ? t("去领 key、看各档套餐") : t("看价格")}
+            </Link>
           </li>
           <li>
             {t(

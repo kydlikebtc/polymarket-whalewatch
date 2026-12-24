@@ -8,6 +8,7 @@ import {
   type ApiPlanId,
   type ApiPlans,
 } from "../../lib/apiPlans";
+import type { ApiSaleReadiness } from "../../lib/apiSale";
 import type { ApiCustomerRow, UsagePlanSource } from "../../lib/apiUsageView";
 import { authHeaders } from "./shared";
 
@@ -41,7 +42,7 @@ const SWITCHES: [SwitchKey, string, string][] = [
   [
     "api_free_keys_open",
     "免费 API key",
-    "介绍页出现「领免费 key」：登录用户一人一把 Free 套餐的 key（延迟档，每分钟 30 次）。",
+    "登录用户在价格页和「我的 → API key」一人能领一把（延迟档，每分钟 30 次；所有免费 key 合起来每分钟 600 次）。默认开着；关掉后不再发新的，已经领的照用。",
   ],
 ];
 
@@ -51,6 +52,7 @@ export default function ApiPlansSection({ token }: { token: string }) {
   const [switches, setSwitches] = useState<Record<SwitchKey, boolean> | null>(
     null,
   );
+  const [sale, setSale] = useState<ApiSaleReadiness | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,6 +70,7 @@ export default function ApiPlansSection({ token }: { token: string }) {
       setPlans(v.plans);
       setCustomers(v.customers ?? []);
       setSwitches(v.switches ?? null);
+      setSale(v.sale ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     }
@@ -106,7 +109,8 @@ export default function ApiPlansSection({ token }: { token: string }) {
       <h3>API 套餐</h3>
       <p className="ds-hint">
         key 没有指定套餐、主人也没买 API
-        套餐时，按老规则走（跟着主人的会员），一个字节都不变。
+        套餐时，按老规则走（跟着主人的会员），一个字节都不变。指定成 Free 的
+        key（自己领的也是）在主人买了更高的套餐以后按买的算。
       </p>
       {switches && (
         <div style={{ margin: "var(--s-3) 0" }}>
@@ -130,6 +134,27 @@ export default function ApiPlansSection({ token }: { token: string }) {
               <span className="ds-hint"> · {hint}</span>
             </label>
           ))}
+        </div>
+      )}
+      {sale && (
+        <div className="ds-callout" style={{ marginBottom: "var(--s-3)" }}>
+          <strong>
+            {sale.onSale
+              ? "$29 档已经在卖"
+              : sale.ready
+                ? "$29 档可以开卖了：在上面的商品配置里上架「API 套餐 · Hobby」，再开一种付款方式"
+                : "$29 档什么时候开卖：下面三条都打勾的那天，运维消息会提醒你一次"}
+          </strong>
+          <ul
+            style={{ margin: "var(--s-2) 0 0", padding: 0, listStyle: "none" }}
+          >
+            {sale.checks.map((c) => (
+              <li key={c.id}>
+                {c.ok ? "✓" : "○"} {c.label}
+                <span className="ds-hint"> · {c.text}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {error && (

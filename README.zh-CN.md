@@ -210,7 +210,7 @@ TypeScript 和 Python 示例在 [`docs/examples/`](docs/examples)，MIT 许可�
 | 实时流、Webhook、钱包情报 | –          | –           | ✓            | ✓            | ✓            |
 | 商业使用                  | –          | –           | –            | ✓            | ✓            |
 
-Free、Hobby、Pro 暂未开放；Business 和 Enterprise 通过 [Telegram](https://t.me/Polymarket_WhaleWatch) 联系。以[价格页](https://whalewatch.wired.fund/developers/pricing)为准。
+免费 key 登录后就能领，不用付款信息；Hobby 和 Pro 即将开卖，以后买了，同一把 key 直接升级。Business 和 Enterprise 通过 [Telegram](https://t.me/Polymarket_WhaleWatch) 联系。以[价格页](https://whalewatch.wired.fund/developers/pricing)为准。
 
 ## 🧪 说实话的数字
 

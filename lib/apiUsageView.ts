@@ -1,5 +1,6 @@
 import { getApiKeyAccessById } from "./apiKeys";
 import { getApiPlans, resolveKeyPlan } from "./apiPlanStore";
+import { getDiscordIdentity, getUserEmail } from "./userIdentities";
 import { legacyPlanFor, type ApiPlanId } from "./apiPlans";
 import { readUsageDays, readUsageTotals, type UsageDay } from "./apiUsage";
 import type { DB } from "./db";
@@ -114,7 +115,7 @@ export function readMyUsage(db: DB, userId: number, nowSec: number): MyUsage {
 
 export interface ApiCustomerRow extends UsageKeyRow {
   ownerUserId: number | null;
-  /** 主人的显示名:label,没有就 Telegram 用户名,再没有是 null。 */
+  /** 主人的显示名:label、Telegram 用户名、Discord 用户名、邮箱里第一个有的;都没有是 null。 */
   ownerName: string | null;
   /** 登记了几个启用的 Webhook 端点。 */
   webhooks: number;
@@ -156,7 +157,12 @@ export function readApiCustomers(db: DB, nowSec: number): ApiCustomerRow[] {
       lastUsedAt: r.last_used_at,
       calls30d: totals.get(r.id) ?? 0,
       ownerUserId: r.owner_user_id,
-      ownerName: owner?.label || owner?.tgUsername || null,
+      ownerName: owner
+        ? owner.label ||
+          owner.tgUsername ||
+          getDiscordIdentity(db, owner.id)?.username ||
+          getUserEmail(db, owner.id)
+        : null,
       webhooks,
       webhookBlockedByPlan: blocked,
     };

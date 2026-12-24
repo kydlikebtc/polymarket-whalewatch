@@ -10,6 +10,7 @@ import {
   setApiPlans,
   setKeyApiPlan,
 } from "../../../../lib/apiPlanStore";
+import { readApiSaleReadiness } from "../../../../lib/apiSale";
 import { readApiCustomers } from "../../../../lib/apiUsageView";
 import { openDb } from "../../../../lib/db";
 
@@ -17,12 +18,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // /manage「会员账单」里的「API 套餐」(Y30,T21;ADMIN_TOKEN 后,非公开 API)。
-//   GET:五个套餐此刻的值和出厂默认值,加 API 客户表(T22:每把没吊销的 key 一行)。
+//   GET:五个套餐此刻的值和出厂默认值,加 API 客户表(T22:每把没吊销的 key 一行)和 $29 档的开卖条件
+//   (R19,lib/apiSale.ts)。
 //   POST {action:"savePlans", plans}:改套餐字段(只交改的那几个也行;坏值回落,记 config_history)。
 //   POST {action:"setKeyPlan", keyId, apiPlan|null}:给一把 key 直接指定套餐,null = 清掉
 //   (回到「看主人买的套餐,没有就是老 key」)。
-//   POST {action:"setSwitch", key:"api_business_open"|"api_free_keys_open", open}:两个开关(T23,默认关,
-//   改动记进开关记录)。
+//   POST {action:"setSwitch", key:"api_business_open"|"api_free_keys_open", open}:两个开关(T23;Business
+//   默认关,免费 key 默认开;改动记进开关记录)。
 
 const LIMITS = { perIp: 30, global: 60 };
 
@@ -34,10 +36,12 @@ export async function GET(req: Request) {
   if (limited) return limited;
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
+    const nowSec = Math.floor(Date.now() / 1000);
     return Response.json({
       plans: getApiPlans(db),
       defaults: DEFAULT_API_PLANS,
-      customers: readApiCustomers(db, Math.floor(Date.now() / 1000)),
+      customers: readApiCustomers(db, nowSec),
+      sale: readApiSaleReadiness(db, nowSec),
       switches: switchesOf(db),
     });
   } finally {

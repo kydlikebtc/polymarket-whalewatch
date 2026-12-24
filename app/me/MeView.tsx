@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLang } from "../i18n";
+import Link from "../Link";
+import { FreeKeyButton } from "../developers/BuyButton";
 import { PageHead, Segmented } from "../ui";
 import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
@@ -59,6 +61,7 @@ interface KeyRow {
   tier: string;
   revokedAt: number | null;
   busTypes: string[] | null;
+  apiPlan?: string | null;
 }
 
 /**
@@ -94,6 +97,7 @@ export default function MeView({
   plan,
   planUntil,
   keyLimit,
+  freeKeyClaim,
   webhookLimit,
   channelUrl,
 }: {
@@ -102,6 +106,8 @@ export default function MeView({
   plan: Plan;
   planUntil: number | null;
   keyLimit: number;
+  /** 能不能领一把 Free 套餐的 key(R19)。 */
+  freeKeyClaim: boolean;
   webhookLimit: number;
   channelUrl: string;
 }) {
@@ -114,6 +120,7 @@ export default function MeView({
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [claimedHere, setClaimedHere] = useState(false);
   const [keyLabel, setKeyLabel] = useState("");
   const [keyScopes, setKeyScopes] = useState<string[]>([]);
   const [hooks, setHooks] = useState<WebhookRow[] | null>(null);
@@ -300,7 +307,7 @@ export default function MeView({
     [
       { value: "signals" as const, label: "信号订阅" },
       // 只买了 API 套餐、没有会员的客户也有 key(Y30):有 key 就有这一栏,签发表单仍看会员配额。
-      ...(keyLimit > 0 || activeKeys.length > 0 ? [{ value: "keys" as const, label: "API key" }] : []),
+      ...(keyLimit > 0 || activeKeys.length > 0 || freeKeyClaim ? [{ value: "keys" as const, label: "API key" }] : []),
       ...(webhookLimit > 0
         ? [{ value: "webhooks" as const, label: "Webhook" }]
         : []),
@@ -479,6 +486,17 @@ export default function MeView({
               <p className="ds-empty">{t("还没有 API key。")}</p>
             )}
 
+            {/* 领过一次的这一栏还留着:明文只在这个组件里,列表刷新不能把它冲掉。 */}
+            {freeKeyClaim && (claimedHere || !activeKeys.some((k) => k.apiPlan === "free")) ? (
+              <div style={{ marginTop: "var(--s-3)" }}>
+                <p className="ds-hint">
+                  {t("免费 key：信号晚 30 分钟，数据接口近 7 天日线，每分钟 30 次。以后买了 API 套餐，同一把 key 直接升级。")}{" "}
+                  <Link href="/developers/pricing">{t("看各档套餐")}</Link>
+                </p>
+                <FreeKeyButton onClaimed={() => { setClaimedHere(true); void load(); }} />
+              </div>
+            ) : null}
+
             {keyLimit > 0 ? (
             <div style={{ marginTop: "var(--s-3)" }}>
               <input
@@ -526,7 +544,8 @@ export default function MeView({
             </div>
             ) : null}
           </div>
-          <ApiUsagePanel />
+          {/* 多了或少了一把 key 就重新读:刚领到的 key 马上有一行。 */}
+          <ApiUsagePanel key={activeKeys.length} />
         </>
       ) : null}
 

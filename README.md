@@ -223,8 +223,8 @@ TypeScript and Python examples are in [`docs/examples/`](docs/examples), MIT lic
 | Stream, webhooks, wallet intel | –            | –              | ✓              | ✓              | ✓              |
 | Commercial use                 | –            | –              | –              | ✓              | ✓              |
 
-Free, Hobby and Pro keys are not on sale yet. Business and Enterprise go through
-[Telegram](https://t.me/Polymarket_WhaleWatch). The [pricing page](https://whalewatch.wired.fund/developers/pricing) is always the
+Sign in to get a free key; no payment details needed. Hobby and Pro go on sale soon, and the same key is upgraded when you
+buy one. Business and Enterprise go through [Telegram](https://t.me/Polymarket_WhaleWatch). The [pricing page](https://whalewatch.wired.fund/developers/pricing) is always the
 current version.
 
 ## 🧪 Honest numbers

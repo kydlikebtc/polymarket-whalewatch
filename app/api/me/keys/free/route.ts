@@ -7,8 +7,8 @@ import { clampSelfServeScopes } from "../../../../../lib/selfServeKeys";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// 「领免费 key」(Y30,T23):/developers 上的按钮。开关 api_free_keys_open(默认关)开了才发;
-// 一人一把,Free 套餐,延迟档,自助可选的全部范围。主人只来自 session。
+// 「领免费 key」(Y30,T23):/developers/pricing 和「我的 → API key」上的按钮。开关
+// api_free_keys_open(默认开,R19)关着时只发给买了 API 套餐的人;一人一把,一天最多领 3 次,Free 套餐,延迟档,自助可选的全部范围。主人只来自 session。
 
 export async function POST(req: Request) {
   const db = openDb(process.env.DASH_DB || "data.sqlite");

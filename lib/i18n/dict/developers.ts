@@ -48,7 +48,26 @@ export const DICT_DEVELOPERS: Record<string, string> = {
   "{v} / 月": "{v} / month",
   "{price}，{days} 天": "{price} for {days} days",
   联系我们: "Contact us",
-  暂未开放: "Not available yet",
+  即将开卖: "On sale soon",
+  "登录后就能领，免费，不用设密码。":
+    "Sign in to get one. It is free, and there is no password to set.",
+  "你已经有一把免费 key 了（一人一把），在「我的 → API key」里。明文找不回来，可以吊销后重领。":
+    "You already have a free key (one per account), under My account → API key. The key itself cannot be shown again, but you can revoke it and get a new one.",
+  "今天领的次数太多了，明天再来。":
+    "Too many free keys today. Please try again tomorrow.",
+  "免费 key 暂时停发。": "Free keys are paused for now.",
+  "试一下（最近的信号，免费 key 晚 30 分钟）：":
+    "Try it (recent signals; a free key gets them 30 minutes late):",
+  "登录后领一把免费的 API key，一人一把：":
+    "Sign in and get a free API key, one per account:",
+  "去领 key、看各档套餐": "Get a key and see the plans",
+  看各档套餐: "See the plans",
+  "免费 key：登录后点「领免费 key」，一人一把，不用付款信息。所有免费 key 合起来每分钟 600 次，用满了会回 429，等一下再试。":
+    "Free key: sign in and click Get a free key. One per account, no payment details. All free keys together share 600 requests a minute; when that is used up you get a 429, so wait a moment and retry.",
+  "Hobby 和 Pro 即将开卖。可以先领免费 key 把程序接好，以后买了套餐，同一把 key 直接升级，代码不用改。":
+    "Hobby and Pro go on sale soon. Get a free key and connect your program now. When you buy a plan later, the same key is upgraded and your code stays as it is.",
+  "免费 key：信号晚 30 分钟，数据接口近 7 天日线，每分钟 30 次。以后买了 API 套餐，同一把 key 直接升级。":
+    "Free key: signals 30 minutes late, 7 days of daily history on the data API, 30 requests a minute. When you buy an API plan later, the same key is upgraded.",
   有: "Yes",
   "每分钟次数（所有接口合计）": "Requests per minute (all endpoints)",
   数据接口历史深度: "Data API history",
@@ -127,10 +146,12 @@ export const DICT_DEVELOPERS: Record<string, string> = {
     "Six pages: overview (what you get, three steps to connect, TypeScript and Python examples), playground (a form for every endpoint that sends the request and gives the same call in curl, TypeScript and Python), pricing (limits, history depth and capabilities of the five plans), changelog (read straight from the API reference's change record), terms (draft) and migrating from Nansen (its 12 retired prediction-market endpoints, each next to the closest endpoint here).",
   "价格页的数字是管理页「会员账单 → API 套餐」此刻的值；购买按钮只在对应的 API 商品上架时出现。":
     "The pricing numbers are the current values under admin Billing → API plans; a buy button shows only when the matching API product is on sale.",
-  "没有 key 先看价格页，或者在试用台用不要 key 的数据接口和公开端点试；有 key 的在试用台填上 key 试一遍，再复制代码。":
-    "Without a key, start at pricing, or try the data API and the public endpoints in the playground, which need none; with one, try it in the playground and then copy the code.",
-  "Business 套餐要等条款定稿，购买按钮跟着开关 api_business_open（默认关，关着写「联系我们」）；「领免费 key」跟着 api_free_keys_open（默认关）。":
-    "Business waits for the terms to be final: its buy button follows the switch api_business_open (off by default, showing Contact us). Get a free key follows api_free_keys_open (off by default).",
+  "没有 key 的，登录后在价格页点「领免费 key」；不想登录就在试用台用不要 key 的数据接口和公开端点试。有 key 的在试用台填上 key 试一遍，再复制代码。":
+    "Without a key, sign in and click Get a free key on the pricing page, or stay signed out and try the data API and the public endpoints in the playground, which need none. With a key, try it in the playground and then copy the code.",
+  "Business 套餐要等条款定稿，购买按钮跟着开关 api_business_open（默认关，关着写「联系我们」）；「领免费 key」跟着 api_free_keys_open（默认开）。":
+    "Business waits for the terms to be final: its buy button follows the switch api_business_open (off by default, showing Contact us). Get a free key follows api_free_keys_open (on by default).",
+  "所有免费 key 合起来每分钟最多 600 次，碰到了回 429，付费套餐不受影响。「$29 档可以开卖了没有」在管理页「会员账单 → API 套餐」最上面：免费 key 开满 14 天、提醒延迟中位数不超过 15 秒、至少 3 把免费 key 一直在用，三条都满足那天发一条运维消息；上架商品由人来点。":
+    "All free keys together get at most 600 requests a minute; past that they answer 429 and paid plans are not affected. Whether the $29 plan is ready to sell is at the top of admin Billing → API plans: free keys open for 14 days, a median alert delay of 15 seconds or less, and at least 3 free keys in steady use. The day all three hold, one ops message goes out; putting the product on sale is done by a person.",
   "没有套餐的老 key 不受影响：照旧跟着会员走，没有总限速。":
     "Older keys without a plan are not affected: they follow the membership as before, with no overall rate limit.",
   "价格页的每分钟次数是一把 key 所有接口合计的口径，不是每个接口各算各的。":
@@ -143,16 +164,20 @@ export const DICT_DEVELOPERS: Record<string, string> = {
     "Pricing shows, for the five plans (Free, Hobby, Pro, Business, Enterprise), requests per minute, history depth, realtime or not, live stream, webhooks, wallet intel and commercial use.",
   "更新日志是接口文档里的变更记录，新的在前；条款页现在是草稿。":
     "The changelog is the API reference's change record, newest first; the terms page is a draft for now.",
-  "在价格页挑套餐：有购买按钮的点进去下单，付款到账后套餐挂到你账号下所有的 key 上；Business 和 Enterprise 请联系我们。":
-    "Pick a plan on the pricing page: where there is a buy button, place the order; once payment arrives the plan applies to every key on your account. For Business and Enterprise, contact us.",
+  "先在价格页领一把免费 key 把程序接好。要更多就挑套餐：有购买按钮的点进去下单，付款到账后套餐挂到你账号下所有的 key 上；Business 和 Enterprise 请联系我们。":
+    "Start with a free key from the pricing page and connect your program. For more, pick a plan: where there is a buy button, place the order; once payment arrives the plan applies to every key on your account. For Business and Enterprise, contact us.",
   "在「我的 → API key」看每把 key 的套餐、限速和最近 30 天的调用数。":
     "Under My account → API key, see each key's plan, rate limit and calls over the last 30 days.",
   "照概览页的示例代码调用，被限速时按 Retry-After 等一下再试。":
     "Call the API as in the overview's examples; when rate limited, wait as Retry-After says and try again.",
   "已有的会员 key 不受影响，没有总限速。":
     "Existing membership keys are not affected and have no overall rate limit.",
-  "「领免费 key」开放以后，一个账号能领一把 Free 套餐的 key：信号晚 30 分钟，每分钟 30 次。":
-    "Once Get a free key is open, each account can claim one Free-plan key: signals 30 minutes delayed, 30 requests a minute.",
+  "领过免费 key 的人买了 API 套餐，同一把 key 直接升级，程序不用改；套餐到期后回到 Free。":
+    "If you have a free key and buy an API plan, the same key is upgraded and your program needs no change. When the plan ends, the key goes back to Free.",
+  "所有免费 key 合起来每分钟最多 600 次，用满了会回 429，等一下再试；付费套餐不受影响。":
+    "All free keys together get at most 600 requests a minute. When that is used up you get a 429, so wait a moment and retry. Paid plans are not affected.",
+  "登录后点「领免费 key」，一个账号能领一把 Free 套餐的 key：信号晚 30 分钟，每分钟 30 次，不用付款信息。明文只显示一次；丢了就在「我的 → API key」吊销，再领一把（一天最多领 3 次）。":
+    "Sign in and click Get a free key. Each account can claim one Free-plan key: signals 30 minutes late, 30 requests a minute, no payment details. The key is shown only once. If you lose it, revoke it under My account → API key and get another (at most 3 a day).",
   价格与套餐: "Pricing",
   "「从 Nansen 迁移」把 Nansen 下线的 12 个预测市场接口逐个列出来，旁边是本站最接近的接口和它给的是什么；没有等价的写「没有」。":
     "Migrating from Nansen lists Nansen's 12 retired prediction-market endpoints one by one, each next to the closest endpoint here and what it gives; where there is no equivalent it says none.",

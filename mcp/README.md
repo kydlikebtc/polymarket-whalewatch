@@ -14,7 +14,8 @@ combo (parlay) fills, the biggest winners, and on-demand market and wallet cards
 claude mcp add whalewatch -- npx -y whalewatch-mcp
 ```
 
-With an API key (unlocks the signal tools):
+With an API key (unlocks the signal tools). Sign in on the
+[pricing page](https://whalewatch.wired.fund/developers/pricing) to get a free one; its signals are 30 minutes late:
 
 ```bash
 claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-mcp

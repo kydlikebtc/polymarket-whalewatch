@@ -263,6 +263,57 @@ describe("apiPlanStore", () => {
     expect(getApiKeyAccessById(db, k.id, NOW + 31 * DAY)).toBeNull();
   });
 
+  it("a self-claimed Free key follows what its owner bought, and goes back to Free after", () => {
+    const u = upsertUserByTgChat(db, { chatId: "upgrader" }, NOW).id;
+    const k = issueApiKey(
+      db,
+      { label: "free", tier: "delayed", ownerUserId: u, apiPlan: "free" },
+      NOW,
+    );
+    expect(getApiKeyAccessById(db, k.id, NOW)).toMatchObject({
+      tier: "delayed",
+      apiPlan: { id: "free", source: "key", until: null },
+    });
+    addApiGrant(db, {
+      userId: u,
+      apiPlan: "hobby",
+      sourceType: "payment",
+      sourceKey: "p1",
+      startsAt: null,
+      endsAt: null,
+      durationSec: 30 * DAY,
+      at: NOW,
+    });
+    expect(getApiKeyAccessById(db, k.id, NOW + DAY)).toMatchObject({
+      tier: "realtime",
+      apiPlan: { id: "hobby", source: "grant", until: NOW + 30 * DAY },
+    });
+    expect(getApiKeyAccessById(db, k.id, NOW + 31 * DAY)).toMatchObject({
+      tier: "delayed",
+      apiPlan: { id: "free", source: "key" },
+    });
+  });
+
+  it("a delayed key without a plan stays delayed when its owner buys one", () => {
+    const u = upsertUserByTgChat(db, { chatId: "chose-delayed" }, NOW).id;
+    const k = issueApiKey(
+      db,
+      { label: "mine", tier: "delayed", ownerUserId: u },
+      NOW,
+    );
+    addApiGrant(db, {
+      userId: u,
+      apiPlan: "hobby",
+      sourceType: "payment",
+      sourceKey: "p1",
+      startsAt: null,
+      endsAt: null,
+      durationSec: 30 * DAY,
+      at: NOW,
+    });
+    expect(getApiKeyAccessById(db, k.id, NOW)?.tier).toBe("delayed");
+  });
+
   it("billing: an API product payment writes an API grant, not a membership grant; full refund revokes it", () => {
     vi.stubEnv("BILLING_MANUAL_ENABLED", "1");
     const u = upsertUserByTgChat(db, { chatId: "payer" }, NOW).id;
