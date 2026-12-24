@@ -420,8 +420,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The honest ledger of 25 paper strategies — execution costs included, reverse controls included, self-doubt included.",
   "25 档策略并行前向记账（含 6 个反向对照档；部分档未在公开页展示），每档净值阶梯、回撤、Wilson 区间、按赛道拆分。":
     "25 strategy tiers keep forward books in parallel (including 6 reverse controls; some tiers are not shown on the public page), each with an equity staircase, drawdown, Wilson interval, and per-category splits.",
-  "订单簿执行建模：进场按当时盘口吃单计价，含协议费；形成价/延迟成本/进场价三段分解。":
-    "Order-book execution modelling: entries priced by eating the book at the time, protocol fees included; the formation price / latency cost / entry price three-way decomposition.",
+  "成本逐段记：每仓开仓那一刻存一份盘口快照和协议费；从聪明钱均价到形成价、进场价、可成交价，每一段贵了多少都能看。":
+    "Costs are recorded leg by leg: every position stores an order-book snapshot and the protocol fee at entry, so you can see what each step added, from smart money's average to the formation price, our entry and the executable price.",
   "深度分析面板六维度与退出反事实（「如果按规则 X 离场会怎样」）；逐信号盘口容量（+1¢/+3¢ 带内深度中位数）。":
     'The six-dimension deep-analysis panel and exit counterfactuals ("what if we had exited under rule X"); per-signal book capacity (median in-band depth at +1¢/+3¢).',
   "CUSUM 衰变哨兵 7×24 盯每档实盘偏离，显著衰变自动亮牌。":
@@ -430,8 +430,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Read a strategy card's settled sample size and interval before its equity shape; expand deep analysis for the tier's category/odds-band structure.",
   "容量列回答「这个信号能容纳多少跟随资金」——超过容量的跟随会自己吃穿簿子。":
     'The capacity column answers "how much follow money this signal can hold" — following beyond capacity eats through the book yourself.',
-  "全部是纸面模拟，非投资建议；净值已含执行成本与协议费，但真实滑点仍可能更差。":
-    "Everything is paper simulation, not investment advice; equity includes execution costs and protocol fees, yet real slippage can still be worse.",
+  "全部是纸面模拟，非投资建议；「结算净值」按报价算、不含成本，「净盈亏(扣成本)」再扣执行滑点和协议费，真实成交仍可能更差。":
+    "Everything is paper simulation, not investment advice; settled equity is computed at quotes with no costs, 'Net PnL (after costs)' further subtracts execution slippage and the protocol fee, and real fills can still be worse.",
   "|超额| < 2σ 的档位必须读成「仍在运气范围内」——运气范围措辞是本站红线不是谦辞。":
     'A tier with |excess| < 2σ must be read as "still within luck\'s range" — that phrasing is a site red line, not modesty.',
   "反向对照档存在的意义是打自己的脸：正向档显著而对照档不显著，结论才立得住。":
