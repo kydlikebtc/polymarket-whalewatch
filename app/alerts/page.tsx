@@ -15,7 +15,8 @@ import {
   StatusDot,
   WalletLink,
 } from "../ui";
-import { iconTip, termDetail, firstSentence } from "../glossary";
+import { termDetail, firstSentence } from "../glossary";
+import { iconTip } from "../iconTips";
 import { useLang } from "../i18n";
 import { GamePhaseTag } from "../GamePhaseTag";
 import { HedgeTag } from "../HedgeTag";

@@ -39,6 +39,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — Pages that load less than half as much script
+
+- Every page downloaded the whole site's text in both languages, about 750 kB of compressed script before anything
+  could be clicked. A page now carries only its own text: 180 to 300 kB on most pages, 350 kB on the two heaviest
+  (`/whales`, `/guide`).
+- `/discovery` recomputed its scorecard, hall of fame and trading styles from every alert on each visit, which took
+  three to four seconds, and sent 1.7 MB. Those three parts are now computed every half hour, the lists every minute,
+  and visitors get the last result at once while a new one is being made. The evidence behind a wallet is fetched
+  when a row is opened or a search is typed. The list itself is 63 kB compressed instead of 393 kB.
+- The hourly heat map on `/perps/funding` drew one element per hour and market, 15,900 on the page. Each row is now one
+  element; the colours and the hover text are the same readings, in eight steps per direction.
+- `/record`, `/accumulation` and `/discovery` hold the space of their tables while loading, so the footer no longer
+  jumps.
+
 ### 2026-12-24 — A first screen that says what this is
 
 - The home page opened with a sign-up guide and a strip of figures, and nowhere said what the site does. Visitors who are

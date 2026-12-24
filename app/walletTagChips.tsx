@@ -27,6 +27,13 @@ export function tagVariant(
 // chips 同一口径,可枚举全集(6 类别 × 4 渠道 + 固定串)已在 discovery /
 // glossary 分片登记;未登记的新类别或新渠道按字典机制回退中文,不会空串。
 // t 由调用方从 useLang 传入,本函数保持纯函数(与 ui.tsx catLabelFineT 同风格)。
+// 拼出来的 label 不是源码里的字面量,译文按开头登记(scripts/i18n/client-dict-loader.cjs):
+// @i18n-prefix 🏅 分类榜·
+// @i18n-prefix 🔭 发现入池·
+// @i18n-prefix 🔁 共识同行
+// @i18n-prefix 🧩 拆单建仓
+// @i18n-prefix 🕵️ 内幕签名
+// @i18n-prefix 🥇 早期赢家
 export function tagLabel(t: (zh: string) => string, label: string): string {
   const m = label.match(/^(.*) ×(\d+)$/);
   return m ? `${t(m[1])} ×${m[2]}` : t(label);

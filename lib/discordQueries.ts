@@ -14,7 +14,7 @@ import { buildStrategyFeed } from "./strategyFeed";
 import { buildRecordFeed } from "./recordFeed";
 import { formatRecordLine } from "./signalRecord";
 import { buildPulse } from "./marketPulse";
-import { buildDiscoveryView } from "./discoveryView";
+import { buildDiscoveryView, NO_SLOW_PARTS } from "./discoveryView";
 import { buildChannelScorecard } from "./channelScorecard";
 import { loadPersistedWindow } from "./marketWindowStore";
 import { aggregate } from "./accumulate";
@@ -91,7 +91,7 @@ export async function runDiscordQuery(db: DB, discordId: string, command: string
         return [`**${command === "scan" ? "大额成交" : "聪明钱共识"} · 告警台账摘要**${tier === "free" ? `（${delayLabel}）` : ""}`, ...parsed.map(h => `${clean(h!.title)} · ${clean(h!.outcome)} · ${money(h!.usd)} · ${new Date(h!.createdAt * 1000).toISOString()}`), parsed.length ? "仅展示最近 5 条已落库告警，不代表全市场实时扫描。" : "窗口内暂无已落库告警。", `完整页面：${url}${command === "scan" ? "/trades" : "/consensus"}`].join("\n") + footer;
     }
     if (command === "smart") {
-        const view = buildDiscoveryView(db, nowSec);
+        const view = buildDiscoveryView(db, nowSec, NO_SLOW_PARTS);
         return ["**聪明钱发现 · 本地摘要**", `池内 ${view.counts.poolTotal} 个钱包 · 候选 ${view.counts.candidateWallets} · 证据 ${view.counts.evidenceRows} 条`, ...view.members.slice(0, 4).map(w => `${w.address} · 来源 ${clean(w.source ?? "未知")} · 更新 ${w.updatedAt ? new Date(w.updatedAt * 1000).toISOString() : "未知"}`), `${url}/discovery`].join("\n") + footer;
     }
     if (command === "selftest") {

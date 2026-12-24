@@ -196,12 +196,15 @@ export default function PerpsFundingPage() {
             peak: fundingRateText(r.peak),
           },
         ),
-        cells: r.cells.map((v, i) => ({
-          ...fundingCell(v, scale),
-          title: `${r.display} · ${when(grid.hours[i])} · ${
-            v == null ? t("本站没读到") : fundingRateText(v)
-          }`,
-        })),
+        strip: {
+          cells: r.cells.map((v) => fundingCell(v, scale)),
+          titleOf: (i: number) => {
+            const v = r.cells[i];
+            return `${r.display} · ${when(grid.hours[i])} · ${
+              v == null ? t("本站没读到") : fundingRateText(v)
+            }`;
+          },
+        },
         total: fundingRateText(r.peak),
       };
     });

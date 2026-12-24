@@ -445,7 +445,7 @@ export default function AccumulationPage() {
   const [floor, setFloor] = useState<Floor>(DEFAULTS.floor);
   const [minNetUsd, setMinNetUsd] = useState<number>(DEFAULTS.minNetUsd);
   const [data, setData] = useState<AccumResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [autoRefresh, setAutoRefresh] = useState<boolean>(false);
   // Local text state for the custom net input so typing intermediate values
@@ -867,11 +867,13 @@ export default function AccumulationPage() {
       {autoRetrying ? (
         // The pull failed on a cold upstream cache and a one-shot retry is
         // scheduled — show progress instead of an error + empty table.
-        <div className="ds-empty">{t("上游缓存预热中，自动重试…")}</div>
+        <div className="ds-empty load-hold">
+          {t("上游缓存预热中，自动重试…")}
+        </div>
       ) : view === "loading" ? (
         // First fetch, nothing to show yet — the deep double-sided window pull
         // can take 5-15s and a blank area reads as "the tool is broken".
-        <div className="ds-empty">
+        <div className="ds-empty load-hold">
           {t("正在聚合 {hours}h 内的拆单买入 —— 首次深拉约 5-15 秒…", {
             hours,
           })}

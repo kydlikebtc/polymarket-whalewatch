@@ -4,12 +4,25 @@ import {
   WALLET_TAGS,
   termDetail,
   firstSentence,
-  iconTip,
+  ICONS,
   walletTagEntry,
 } from "./glossary";
+import { iconTip } from "./iconTips";
 import { DICT_GLOSSARY } from "../lib/i18n/dict/glossary";
 import { DICT } from "../lib/i18n/dict";
 import { INCENTIVE_TAG } from "../lib/walletTags";
+
+describe("ICONS", () => {
+  it("每个图标都有名字、一句话和完整解释(一句话在 iconTips.ts,完整的在 glossary.ts)", () => {
+    expect(ICONS.length).toBeGreaterThan(10);
+    for (const e of ICONS) {
+      expect(e.name, e.symbol).not.toBe("");
+      expect(e.tip, e.symbol).not.toBe("");
+      expect(e.detail, e.symbol).not.toBe("");
+      expect(iconTip(e.symbol)).toBe(e.tip);
+    }
+  });
+});
 
 describe("termDetail / firstSentence", () => {
   it("termDetail 返回与 /glossary 页面同一份原文(不另写一份 tooltip)", () => {

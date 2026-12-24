@@ -75,7 +75,7 @@ noted):
 | `npx tsx scripts/test-telegram.ts`        | Sends one test message (needs `TELEGRAM_BOT_TOKEN` + `..._CHANNEL_ID`)                    |
 | `npx tsx scripts/edge-audit.ts`           | Offline edge audit over settled alerts (price-calibrated, fee-adjusted, market-clustered) |
 | `node scripts/preview-seed-positions.mjs` | Seeds mock `follow_positions` rows so strategy cards render locally                       |
-| `npx tsx scripts/settle-audit.ts`         | Read-only settlement audit: every open position's verdict (hold / stuck / settle) and why  |
+| `npx tsx scripts/settle-audit.ts`         | Read-only settlement audit: every open position's verdict (hold / stuck / settle) and why |
 
 ## Tests
 
@@ -130,7 +130,7 @@ commented) and `lib/follow.ts` (the large one) are representative.
 | Directory   | Contents                                                                                                                                                                                                |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lib/`      | 90 non-test modules: pure logic, upstream clients, DB access. Anything imported by both server and client lives here and must stay client-safe (no `better-sqlite3` import in a module a page pulls in) |
-| `lib/i18n/` | zh/en dictionaries, sharded per page; Chinese source text is the key                                                                                                                                    |
+| `lib/i18n/` | zh/en dictionaries, sharded per page; Chinese source text is the key. Text that is not a literal in the page needs an `@i18n-from` or `@i18n-prefix` line (ARCHITECTURE.md, section L)                  |
 | `app/`      | Next App Router — 14 pages, 27 API route handlers, plus UI hooks that have their own `*.test.ts`                                                                                                        |
 | `worker/`   | The engine: 8 self-scheduling loops in `embeddedEngine.ts`, plus the minimal `runOnce.ts` used by scripts                                                                                               |
 | `scripts/`  | One-off CLIs (smoke tests, key issuance, audits). Not part of the running service                                                                                                                       |

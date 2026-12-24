@@ -13,7 +13,8 @@ import { buildWalletLeague, type WalletLeague } from "./walletLeague";
 // whose source is a discovery channel or a category board). Pure SQLite
 // reads — one pass over each table, aggregation in JS. Every row carries its
 // derived tags (lib/walletTags) and its full in-window evidence detail, so
-// the page can filter by tag and expand a wallet without a second request.
+// the page can filter by tag; the evidence detail ships separately
+// (splitEvidence) and is fetched when a row is opened or a search needs it.
 
 export interface DiscoveryEvidenceDetail {
   channel: string;
@@ -92,9 +93,99 @@ const CANDIDATE_ROW_CAP = 200;
 const EVIDENCE_DETAIL_CAP = 30;
 const MARKET_MAKER_MIN_MARKETS = 1000; // mirrors lib/walletStats
 
+/**
+ * 三样要把全部告警扫一遍的读数:渠道记分卡、名人堂、交易风格。线上十几万行告警时一共要三四秒,而且
+ * 是同步的,这几秒里别的请求都在等;它们几个小时才变一点,所以接口单独缓存(app/api/discovery)。
+ */
+export interface DiscoverySlowParts {
+  scorecard: ChannelScorecard;
+  league: WalletLeague;
+  poolStyles: ReturnType<typeof buildPoolStyles>;
+}
+
+/** 三样都空着:只要名单和计数的(Discord 的 /smart)不必扫全部告警;接口报错时也回这个。 */
+export const NO_SLOW_PARTS: DiscoverySlowParts = {
+  scorecard: {
+    groups: [],
+    mmSplit: [],
+    disclosures: {
+      gradedAlerts: 0,
+      rows: 0,
+      feeUnknownDropped: 0,
+      malformedDropped: 0,
+      orphanRows: 0,
+    },
+    groupCount: 0,
+  },
+  league: {
+    hall: [],
+    fade: [],
+    testedWallets: 0,
+    disclosures: {
+      gradedAlerts: 0,
+      rows: 0,
+      feeUnknownDropped: 0,
+      malformedDropped: 0,
+    },
+  },
+  poolStyles: new Map(),
+};
+
+export function readDiscoverySlowParts(
+  db: DB,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): DiscoverySlowParts {
+  // 风格表一趟算好(失败降级空表 —— 风格是装饰,不许拖垮发现页)。
+  let poolStyles: DiscoverySlowParts["poolStyles"] = new Map();
+  try {
+    poolStyles = buildPoolStyles(db, { nowSec });
+  } catch (e) {
+    console.warn("[discoveryView] poolStyles 现算失败,降级空表:", e);
+  }
+  return {
+    scorecard: buildChannelScorecard(db),
+    league: buildWalletLeague(db),
+    poolStyles,
+  };
+}
+
+/** 每个钱包的证据明细(地址 → 新的在前)。只有展开一行或者搜索时才用得到,单独一个接口给。 */
+export type DiscoveryEvidence = Record<string, DiscoveryEvidenceDetail[]>;
+
+export type DiscoveryRows = Omit<DiscoveryView, "candidates" | "members"> & {
+  candidates: Omit<DiscoveryCandidateRow, "evidence">[];
+  members: Omit<DiscoveryMemberRow, "evidence">[];
+};
+
+/** 把证据明细从行里拆出来:行先发,明细(占了大半)按需再取。 */
+export function splitEvidence(view: DiscoveryView): {
+  rows: DiscoveryRows;
+  evidence: DiscoveryEvidence;
+} {
+  const evidence: DiscoveryEvidence = {};
+  const strip = <
+    T extends { address: string; evidence: DiscoveryEvidenceDetail[] },
+  >(
+    row: T,
+  ): Omit<T, "evidence"> => {
+    const { evidence: details, ...rest } = row;
+    if (details.length > 0) evidence[row.address] = details;
+    return rest;
+  };
+  return {
+    rows: {
+      ...view,
+      candidates: view.candidates.map(strip),
+      members: view.members.map(strip),
+    },
+    evidence,
+  };
+}
+
 export function buildDiscoveryView(
   db: DB,
   nowSec: number = Math.floor(Date.now() / 1000),
+  slow: DiscoverySlowParts = readDiscoverySlowParts(db, nowSec),
 ): DiscoveryView {
   // Window keyed on evidence_ts (behavior freshness, refreshed on
   // re-observation) — the same basis the admission gate uses.
@@ -222,13 +313,6 @@ export function buildDiscoveryView(
   // within equal scores? No — one honest ordering: score desc, ties by
   // freshest confirmation. Upstream channel evidence (ch:* tags + detail
   // rows) rides along on each member row.
-  // 风格表一趟算好(失败降级空表 —— 风格是装饰,不许拖垮发现页)。
-  let poolStyles: ReturnType<typeof buildPoolStyles> = new Map();
-  try {
-    poolStyles = buildPoolStyles(db, { nowSec });
-  } catch (e) {
-    console.warn("[discoveryView] poolStyles 现算失败,降级空表:", e);
-  }
   const isDiscovery = (source: string | null) =>
     source != null &&
     (source.startsWith("discovered:") || source.startsWith("category:"));
@@ -245,7 +329,7 @@ export function buildDiscoveryView(
         economicPnl: r.economic_pnl,
         updatedAt: r.updated_at,
         tags: [] as WalletTag[],
-        styleTags: poolStyles.get(address)?.tags ?? [],
+        styleTags: slow.poolStyles.get(address)?.tags ?? [],
         evidence: detailsOf(address),
       };
     })
@@ -268,8 +352,8 @@ export function buildDiscoveryView(
   return {
     candidates,
     members,
-    scorecard: buildChannelScorecard(db),
-    league: buildWalletLeague(db),
+    scorecard: slow.scorecard,
+    league: slow.league,
     counts: {
       evidenceRows: evidence.length,
       // Funnel semantics: wallets under observation OUTSIDE the pool. Pool

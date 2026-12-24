@@ -1,8 +1,14 @@
 import { fileURLToPath } from "node:url";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { builtinModules } from "node:module";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
+
+// 浏览器代码只带自己用到的译文(scripts/i18n/client-dict-loader.cjs 写了怎么做)。
+const clientDictLoader = join(
+  projectRoot,
+  "scripts/i18n/client-dict-loader.cjs",
+);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -23,6 +29,15 @@ const nextConfig = {
   // Next infer the wrong root (it warns about multiple lockfiles).
   turbopack: {
     root: projectRoot,
+    rules: Object.fromEntries(
+      ["*.ts", "*.tsx"].map((glob) => [
+        glob,
+        {
+          condition: { all: ["browser", { not: "foreign" }] },
+          loaders: [clientDictLoader],
+        },
+      ]),
+    ),
   },
   // Webpack fallback (`next dev --webpack`, used when running from a git
   // worktree without local node_modules). serverExternalPackages externalizes
@@ -51,6 +66,14 @@ const nextConfig = {
         ...builtinModules,
         ...builtinModules.map((m) => `node:${m}`),
       ];
+    }
+    if (!isServer) {
+      config.module.rules.push({
+        test: /\.tsx?$/,
+        include: [join(projectRoot, "app"), join(projectRoot, "lib")],
+        enforce: "pre",
+        use: [clientDictLoader],
+      });
     }
     return config;
   },

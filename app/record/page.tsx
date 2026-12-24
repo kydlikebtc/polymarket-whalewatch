@@ -298,7 +298,9 @@ export default function RecordPage() {
           <LoadError error={error} />
         </div>
       )}
-      {!feed && !error && <div className="ds-empty">{t("加载中…")}</div>}
+      {!feed && !error && (
+        <div className="ds-empty load-hold">{t("加载中…")}</div>
+      )}
       {feed && feed.strategies.length === 0 && (
         <div className="ds-empty">
           <div>
