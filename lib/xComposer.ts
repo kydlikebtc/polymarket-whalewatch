@@ -1258,6 +1258,7 @@ export const STRATEGY_EN: Record<string, string> = {
   技能共识: "Skill Consensus",
   // 拆单聚合 P23:影子档不进任何推送和周报,这一行只为和 STRATEGY_CODE 覆盖同一批档。
   "巨鲸（合单影子）": "Whale Follow (Order Shadow)",
+  分段优选: "Segment Pick",
 };
 
 export function strategyEn(name: string): string {

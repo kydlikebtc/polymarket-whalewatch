@@ -39,6 +39,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — A strategy whose rules are re-derived every week
+
+- A new paper strategy, 分段优选 (Segment Pick), follows smart-money buys only in the slices where they have actually won
+  more often than their entry prices said: a slice is a category, a price band, pre-game or in-play, and a minimum size.
+- The slices are found again every week from the last 50 days. Hundreds are tried on the first 35 days, with the expected
+  share of lucky finds held at 10%, and a slice is used only if the last 15 days agree and it wins at least 1¢ more per
+  bet in both. Bets in one event are counted as one when judging luck. A slice in use is dropped after 100 settled bets
+  that did not beat their entry prices. With no slice in use the strategy opens nothing.
+- The card under Manage → 阈值重推 → 信号健康度 lists every slice near the top, passed or not, and always shows 70–80¢, the
+  band the calibration page pointed at.
+- The strategy is paper only and its alerts are off, like every new one. API: new strategy code `segment_pick` and source
+  `segment`.
+
 ### 2026-12-24 — Strategies that do not beat their entry prices stop sending alerts
 
 - Once a day every strategy that sends alerts is checked: with 200 or more settled paper trades (last 30 days, or the

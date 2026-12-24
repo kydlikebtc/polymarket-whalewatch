@@ -31,6 +31,10 @@ import {
   type SettlementStall,
 } from "./settlementExit";
 import { readSkillPool, skillSmartFrom } from "./skillPool";
+import { categoriesFor } from "./eventCategory";
+import { gamePhaseFromMeta } from "./gamePhaseRead";
+import { matchesRule, type SegmentRule } from "./segmentEdge";
+import { liveSegmentRules } from "./segmentPass";
 import type { SmartTag } from "./smartWallets";
 import {
   backfillSignalSettlement,
@@ -781,6 +785,8 @@ export async function runFollowCycle(
   // 非 consensus 策略误送进 consensus 的检测逻辑,即便其 params_json 残留了
   // minWallets/minPerWalletUsd 字段 —— 见 followCycle.test.ts 的多 source 集成用例)。
   const candidatesByStrategy = new Map<number, FollowCandidate[]>();
+  // 分段优选(R8)在用的规则,开仓循环还要按品类和赛前赛中再判一次。
+  let segmentRules: SegmentRule[] = [];
   // 本轮 contested 市场,轮末喂给 writeMarketTiltSnapshots(见函数尾部)——
   // 声明在 if 块外面,好让"轮末才写"这句话字面成立:写用的是本轮真实检测到的
   // contested(哪怕它在下面的 if 里才被赋值),不是另开一次独立的 detectDisagreement
@@ -857,6 +863,14 @@ export async function runFollowCycle(
     } catch (e) {
       console.warn("[follow] 合单引擎配置读取失败,heavy_order 本轮用默认归并规则:", e);
     }
+    // 分段优选(R8)在用的规则:有这一档才读。读失败或一条都没有,这一档本轮无候选。
+    if (strategies.some((s) => s.source === "segment")) {
+      try {
+        segmentRules = liveSegmentRules(db);
+      } catch (e) {
+        console.warn("[follow] 分段规则读取失败,分段优选本轮无候选:", e);
+      }
+    }
     const ctx: DetectorCtx = {
       smart,
       nowSec,
@@ -866,6 +880,7 @@ export async function runFollowCycle(
       skillSmart,
       walletAges,
       orderRule,
+      segmentRules,
     };
     for (const s of strategies) {
       // pool=skill:只把聪明钱标签表换成技能池子表,detector 零改动(设计 §4.3)。
@@ -992,6 +1007,22 @@ export async function runFollowCycle(
             tally.phase[verdict]++;
             continue;
           }
+        }
+        // 分段优选(R8):价格段和金额 detector 判过了,品类和赛前赛中要等市场资料,在这里
+        // 按整条规则再判一次。品类还没查到的市场只对得上「不限品类」的规则。
+        if (s.source === "segment") {
+          const cat = c.eventSlug
+            ? categoriesFor(db, [c.eventSlug])[c.eventSlug]
+            : undefined;
+          const point = {
+            category: cat?.category ?? null,
+            price: c.referencePrice,
+            phase:
+              gamePhaseFromMeta(meta[c.conditionId], cat, c.formationTs)
+                ?.phase ?? null,
+            usd: c.totalNetUsd,
+          };
+          if (!segmentRules.some((r) => matchesRule(r, point))) continue;
         }
         if (s.minImpact24h != null) {
           // 与告警卡 impact24h 同口径(lib/gamma.ts tradeMarketContext):触发额 ÷

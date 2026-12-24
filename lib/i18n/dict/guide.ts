@@ -416,10 +416,10 @@ export const DICT_GUIDE: Record<string, string> = {
     '"Insufficient sample" is also judged by market count — don\'t treat 200 alerts as 200 independent pieces of evidence.',
 
   // -------- 策略中心
-  "25 档纸面策略的诚实账本——含执行成本、含反向对照、含自我怀疑。":
-    "The honest ledger of 25 paper strategies — execution costs included, reverse controls included, self-doubt included.",
-  "25 档策略并行前向记账（含 6 个反向对照档；部分档未在公开页展示），每档净值阶梯、回撤、Wilson 区间、按赛道拆分。":
-    "25 strategy tiers keep forward books in parallel (including 6 reverse controls; some tiers are not shown on the public page), each with an equity staircase, drawdown, Wilson interval, and per-category splits.",
+  "26 档纸面策略的诚实账本——含执行成本、含反向对照、含自我怀疑。":
+    "The honest ledger of 26 paper strategies — execution costs included, reverse controls included, self-doubt included.",
+  "26 档策略并行前向记账（含 6 个反向对照档；部分档未在公开页展示），每档净值阶梯、回撤、Wilson 区间、按赛道拆分。":
+    "26 strategy tiers keep forward books in parallel (including 6 reverse controls; some tiers are not shown on the public page), each with an equity staircase, drawdown, Wilson interval, and per-category splits.",
   "成本逐段记：每仓开仓那一刻存一份盘口快照和协议费；从聪明钱均价到形成价、进场价、可成交价，每一段贵了多少都能看。":
     "Costs are recorded leg by leg: every position stores an order-book snapshot and the protocol fee at entry, so you can see what each step added, from smart money's average to the formation price, our entry and the executable price.",
   "深度分析面板六维度与退出反事实（「如果按规则 X 离场会怎样」）；逐信号盘口容量（+1¢/+3¢ 带内深度中位数）。":

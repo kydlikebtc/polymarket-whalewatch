@@ -29,6 +29,7 @@ import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializePerpsLiqSchema } from "./perps/liqSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeAbilitySchema } from "./abilitySchema";
+import { initializeSegmentSchema } from "./segmentSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
 import { initializeOnboardingSchema } from "./onboarding";
 import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
@@ -730,7 +731,7 @@ export function openDb(path = "data.sqlite") {
   const followVer = db
     .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
     .get() as { value: string | null } | undefined;
-  if (followVer?.value !== "6") {
+  if (followVer?.value !== "7") {
     const ins = db.prepare(
       "INSERT OR IGNORE INTO follow_strategies (name, enabled, params_json, created_at) VALUES (?,1,?,?)",
     );
@@ -1027,12 +1028,19 @@ export function openDb(path = "data.sqlite") {
           shadow: true,
         },
       ],
+      // v7(R8,2026-12-24):「分段优选」。规则不写在这里 —— 每周用最近 50 天重推一次
+      // (lib/segmentPass.ts),前 35 天和后 15 天都成立的才进来;一条都没有时这一档不开仓。
+      // source 用新值,老代码不认识就整条跳过,回滚时不会变成别的档。
+      [
+        "分段优选",
+        { source: "segment", minPrice: 0.05, sizeUsd: 500 },
+      ],
     ];
     for (const [name, params] of seeds) {
       ins.run(name, JSON.stringify(params), now);
     }
     db.prepare(
-      "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '6')",
+      "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '7')",
     ).run();
   }
   // 聪明钱持仓榜(2026-11-03,lib/smartPositions.ts)。smart_positions 是最新一次
@@ -1325,6 +1333,8 @@ export function openDb(path = "data.sqlite") {
   initializeFollowVerdictSchema(db);
   // 能力名单和它跟现在聪明钱池的并排记录(2026-12-24,R6,lib/abilityList.ts)。
   initializeAbilitySchema(db);
+  // 分段重推里在用和停用的规则(2026-12-24,R8,lib/segmentPass.ts)。
+  initializeSegmentSchema(db);
   // 持仓行 metadata 和本站组合单推断的比对(2026-12-17,Y3,lib/positionMeta.ts)。一天一行,只给 /manage
   // 健康度看,不动任何公开数字。留 90 天。
   initializePositionMetaSchema(db);

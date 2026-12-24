@@ -51,6 +51,7 @@ import {
 } from "../lib/abilityList";
 import { fetchAbilityPositions } from "../lib/abilityPositions";
 import { maybeRetireStrategies } from "../lib/strategyRetire";
+import { renderSegmentMessage, runSegmentPass } from "../lib/segmentPass";
 import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { rereadVia } from "../lib/orders/reread";
@@ -2223,6 +2224,27 @@ export function startAlertEngine(): void {
   }
   // 460s 首跑:排在跟得上评分(420s)之后,开机那几分钟不和别的循环挤上游。
   setTimeout(abilityLoop, 460_000);
+
+  // --- 分段重推(R8,2026-12-24,lib/segmentPass.ts) --------------------------------------
+  // 每 7 天用最近 50 天的聪明钱买入重推一次「分段优选」档的规则,每小时看一眼到没到时候。只读本地
+  // 告警和结算,零上游;规则有进有出时给运维群一条。刻意不打心跳(同上)。
+  async function segmentLoop() {
+    try {
+      const run = runSegmentPass(db);
+      if (run) {
+        console.log(
+          `[segment] ${run.samples} sample(s) · tried ${run.tried} · train ${run.trainPassed} · passed ${run.passed} · +${run.added.length} -${run.removed.length}`,
+        );
+        const html = renderSegmentMessage(run);
+        if (html) await sendOps?.(html);
+      }
+    } catch (e) {
+      console.error("[engine] segment pass failed", e);
+    }
+    setTimeout(segmentLoop, 60 * 60_000);
+  }
+  // 520s 首跑:排在能力名单(460s)之后。
+  setTimeout(segmentLoop, 520_000);
 
   // --- 跟单结论(Y21,T9,lib/followVerdict.ts) ---------------------------------------
   // 每 15 秒一轮:给 10 分钟内入库、还没有结论的大额 / 聪明钱买入(和推送模式的合单首发)读一次卖一价,

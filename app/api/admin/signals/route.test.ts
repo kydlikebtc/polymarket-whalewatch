@@ -112,7 +112,7 @@ describe("/api/admin/signals 推送开关 × 影子档", () => {
     const body = (await res.json()) as {
       strategies: { id: number; name: string; shadow?: boolean }[];
     };
-    expect(body.strategies).toHaveLength(26);
+    expect(body.strategies).toHaveLength(27);
     expect(
       body.strategies
         .filter((s) => "shadow" in s)

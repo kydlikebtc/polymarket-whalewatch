@@ -134,7 +134,7 @@ installs to a phone's home screen. Every page is explained in the [user guide](h
 | 🏆  | Smart-money pool           | Seeded daily from Polymarket's profit boards plus wallets that are skilled but small, scored on settled results |
 | 🔥  | Consensus and disagreement | Several pool wallets buying the same outcome, or splitting across opposite ones                                 |
 | 📐  | Validation loop            | 1h/24h follow-through and the settlement result recorded for every alert                                        |
-| 🧾  | Strategy centre            | 26 paper strategies, reverse controls included, filled against real order books                                 |
+| 🧾  | Strategy centre            | 27 paper strategies, reverse controls included, filled against real order books                                 |
 | 📜  | Public record              | Every published signal graded and hashed into a daily append-only digest chain                                  |
 | 🔍  | Wallet dossier             | Holdings, settled win rate, net and all-in PnL, odds profile, idle cash and every alert it set off              |
 
@@ -231,7 +231,7 @@ current version.
 
 Most tools show you signals and let you assume they work. This one checks. In the August 2026 audit, **none of 60 tested
 groupings had an edge that survived multiple-testing correction**, and "bigger trade means smarter money" was refuted
-outright. We published that. The strategy centre runs 26 paper strategies against real order books, reverse controls
+outright. We published that. The strategy centre runs 27 paper strategies against real order books, reverse controls
 included, for the same reason.
 
 So use WhaleWatch to **find things worth looking at**, not as a machine that tells you what to buy. The results are on

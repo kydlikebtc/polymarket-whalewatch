@@ -470,7 +470,8 @@ const FAMILY_META: Record<FamilyKey, { title: string; blurb: string }> = {
       "需求方而非信息方,该反着用;两边都亏,则是执行成本在吃双边。" +
       "「赛前巨鲸」「滚球巨鲸」把「巨鲸」按开赛时间一分为二,看它的钱来自" +
       "开赛前还是开赛后;「相对冲击」不看绝对金额,看这一笔占该市场 24 小时" +
-      "成交量的比例。",
+      "成交量的比例;「分段优选」只跟落在特定品类和价格段的单,规则每周用最近 " +
+      "50 天重推一次,前 35 天和后 15 天都成立的才用,没有合格的就不开仓。",
   },
   disagreement: {
     title: "分歧",
@@ -542,6 +543,7 @@ function familyOf(source: string): FamilyKey {
     case "heavy":
     // 拆单聚合 P23:巨鲸档按合单的影子档,和巨鲸族画在一起。
     case "heavy_order":
+    case "segment":
       return "heavy";
     case "lopsided":
     case "resolved":
@@ -629,6 +631,8 @@ const STRATEGY_EMOJI: Record<string, string> = {
   // 拆单聚合 P23:🪢 绳结 = 把同一钱包拆开的几笔系成一张合单(全站未用过;🧩 已是
   // 「全小单合单」的标记,不复用)。
   "巨鲸（合单影子）": "🪢",
+  // R8:🧭 指南针 = 每周重新定一次方向。
+  分段优选: "🧭",
 };
 // 兜底:未来加新档、来不及补映射时不能让页面报 undefined 或崩掉——退回
 // 空字符串(不显示图标,而不是显示一个可能撞语义的占位符号)。

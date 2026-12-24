@@ -152,6 +152,9 @@ function sourceCoreHintBase(p: ParamsView, source: string, t: TFn): string {
         parts.push(t("钱包评分≥{n}", { n: p.minWalletScore }));
       return parts.join(" · ");
     }
+    case "segment":
+      // R8:规则每周重推,具体是哪几段写在管理页,这里只说办法。
+      return t("一笔买入落在每周重推通过的品类和价格段");
     case "lopsided": {
       // minTiltPct 是 C1(detectLopsidedCandidates)真会读的开关——
       // `params.minTiltPct ?? DEFAULT_DISAGREEMENT.lopsidedTiltPct`,不是像

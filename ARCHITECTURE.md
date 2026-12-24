@@ -1575,16 +1575,21 @@ off" from "our thresholds drifted".
 `sourceResolved.ts` · `sourceWallet.ts` · `reverse.ts` · `followAnalysis.ts` · `followInsights.ts` ·
 `followCardView.ts` · `exitCounterfactual.ts` · `fees.ts`
 
-The largest subsystem, and the one the README under-describes. 26 seeded strategies (25 tiers and, since P23 of the
+The largest subsystem, and the one the README under-describes. 27 seeded strategies (26 tiers and, since P23 of the
 split-order plan, one shadow tier) open paper positions when their detector fires and hold to settlement.
-`followCandidate.DETECTORS` is a registry mapping a strategy's `source` field to one of nine pure detector functions
-(`consensus`, `heavy`, `lopsided`, `resolved`, `lone_wolf`, `early_winner`, `confluence`, `cohort_follow` and, for
+`followCandidate.DETECTORS` is a registry mapping a strategy's `source` field to one of ten pure detector functions
+(`consensus`, `heavy`, `lopsided`, `resolved`, `lone_wolf`, `early_winner`, `confluence`, `cohort_follow`, `segment` and, for
 the shadow tier only, `heavy_order`); adding a signal source is one
-function plus one registry line, with zero changes to the entry/guard/fee/execution code. Six of the 25
+function plus one registry line, with zero changes to the entry/guard/fee/execution code. Six of the 26
 are **reverse controls**: `reverse.ts` flips a candidate to the opposite binary outcome (using
 `MarketMeta.clobTokenIds`) so a negative-EV tier gets a same-signal, buy-the-other-side mirror. That
 exists because several tiers measured negative, and "would fading this have worked?" is otherwise
 unanswerable.
+
+`segment` (2026-12-24) is the one tier whose rules are not in its row. Once a week `segmentPass.ts` re-derives them from
+50 days of smart-money buys (category × price band × pre-game or in-play × size): found on the first 35 days with a 10%
+false-discovery rate, kept only if the last 15 days agree, stored in `segment_rules`, dropped after 100 settled bets that
+did not beat their entry prices. With no live rule the tier opens nothing.
 
 Batch 5 (2026-09-23) added four generic strategy params, all no-ops when absent so the original 19
 rows are unchanged: `phase` (`pregame`/`inplay` by gamma `gameStartTime`) and `minImpact24h` (trigger
@@ -2310,7 +2315,7 @@ herd against the shared upstream budget.
 | Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
 | :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
 | `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` (with the order engine on, at most `floorUsd`, $2,000) — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist; hand the same fills to the order engine (heartbeat `orders`), then send and edit order pushes when they are on (`lib/orders/delivery.ts`; the per-fill rule then pushes nothing). Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades`, `order_fills` and `order_messages` prune, and 🩺 self-check.                                                                                                       | `alert`            |
-| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection (and, since P23, the order comparison in `discovery_order_compare`), `runFollowCycle` (all 26 strategies open/settle, the shadow tier included), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
+| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection (and, since P23, the order comparison in `discovery_order_compare`), `runFollowCycle` (all 27 strategies open/settle, the shadow tier included), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
 | `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 10-minute, 1h and 24h follow-through and settlement, and for buy alerts of the large and smart kinds since 2026-12-03 the 1, 5 and 15-minute prices (one request for the three). Same carrier also settles split-buy tier crossings in `accum_alerts` (at most 200 markets a cycle from cached gamma metadata), runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
@@ -2381,7 +2386,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   subscriber assets. Losing them means re-issuing to every subscriber and re-authorizing every X account.
 - `config` — user-edited settings plus day-gate markers plus migration version markers; `config_history`
   is the change audit trail that makes "the thresholds were not quietly moved mid-record" checkable.
-- `follow_strategies` — the 26 strategy definitions (since P23, one of them the shadow tier). Seeds are version-gated and only ever `INSERT`, never
+- `follow_strategies` — the 27 strategy definitions (since P23, one of them the shadow tier). Seeds are version-gated and only ever `INSERT`, never
   `UPDATE`, because each tier's historical record is bound to the exact parameters that produced it.
 - `skill_pool_daily` — one row per (UTC day, wallet) of the skill-pool snapshot; append-only.
 - `smart_positions_daily` — one row per (UTC day, market, side) of the pool's holdings, kept 180 days. Past
