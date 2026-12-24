@@ -7560,6 +7560,101 @@ button.heat__group-head:focus-visible {
   }
 }
 
+/* /record 策略卡上的三段战绩（近 30 天 / 近 90 天 / 全部）。手机上也保持成表，所以不用 .ds-table。 */
+.rec-win-card {
+  overflow-x: auto;
+}
+.rec-win {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-md);
+  font-variant-numeric: tabular-nums;
+}
+.rec-win th,
+.rec-win td {
+  padding: var(--s-3) var(--s-4);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.rec-win thead th {
+  padding-block: var(--s-2);
+  background: var(--ww-surface-muted);
+  color: var(--ww-text-muted);
+  font-size: var(--t-base);
+  font-weight: 500;
+}
+.rec-win th:first-child {
+  text-align: left;
+}
+.rec-win tbody th {
+  font-weight: 500;
+}
+.rec-win tbody tr {
+  border-top: 1px solid var(--ww-border);
+}
+.rec-win__rate {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.rec-win__sub {
+  color: var(--ww-text-muted);
+  font-size: var(--t-base);
+}
+.rec-settled > summary {
+  cursor: pointer;
+}
+.rec-settled > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  margin-right: var(--s-1);
+  border-right: 1.5px solid var(--ww-text-muted);
+  border-bottom: 1.5px solid var(--ww-text-muted);
+  transform: rotate(45deg);
+}
+.rec-settled[open] > summary::after {
+  transform: rotate(-135deg);
+}
+.rec-settled:not([open]) > summary {
+  border-bottom: 0;
+}
+@media (max-width: 640px) {
+  .rec-win th,
+  .rec-win td {
+    padding-inline: var(--s-2);
+  }
+  .rec-win th:first-child {
+    padding-left: var(--s-3);
+  }
+  .rec-win th:last-child,
+  .rec-win td:last-child {
+    padding-right: var(--s-3);
+  }
+  .rec-win thead th {
+    white-space: normal;
+  }
+  /* 基准和「样本少」另起一行、σ 收起(判词在上面那条),四列在 360px 宽里才放得下。 */
+  .rec-win__sigma {
+    display: none;
+  }
+  .rec-win__base {
+    display: block;
+    font-size: var(--t-base);
+  }
+  .rec-settled > summary {
+    border: 1px solid var(--ww-border);
+    border-radius: var(--r-md);
+    background: var(--ww-surface);
+  }
+  .rec-settled:not([open]) > summary {
+    border-bottom: 1px solid var(--ww-border);
+  }
+}
+
 /* 战绩页顶上的战绩曲线(图表化 V28,app/record/RecordCurve.tsx):左边图例兼挑选、右边线图
    (借事件页结果走势的 .ev-trend),下面挑中那一档的每月命中率。 */
 .rec-curve {

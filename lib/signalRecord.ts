@@ -50,6 +50,11 @@ export interface SignalRecord {
 const WINDOW_DAYS = 30;
 // Below this, any inference is numerology — show the raw tally, labeled.
 export const MIN_RECORD_SAMPLE = 5;
+/**
+ * 命中率写成百分数至少要多少条。「13 中 13」照实写没问题，写成 100% 就会被当成结论。只管页面上的
+ * 百分数；推送里的战绩行一直是几中几，不受影响。
+ */
+export const MIN_RATE_SAMPLE = 30;
 // |excess| beyond this many SDs is reported as clearing the noise floor.
 const SIGNIFICANCE_SD = 2;
 

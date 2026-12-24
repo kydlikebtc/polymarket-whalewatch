@@ -1,7 +1,7 @@
 "use client";
 
-// /record 的「提醒延迟」（Y25，T8）：最近 7 天从成交到提醒发出的中位数和 90 分位，按大额、聪明钱、合单
-// 三类分开；有意延后的 Discord 频道单独一行，不混进实时出口。自己单独取数（/api/record/latency），失败
+// /record 的「提醒延迟」（Y25，T8）：最近 7 天从成交到提醒发出的中位数和 90 分位，按名单外大额、聪明钱、
+// 合单三类分开；有意延后的 Discord 频道单独一行，不混进实时出口。自己单独取数（/api/record/latency），失败
 // 只影响这一块。数从 lib/alertLatency.ts 来。
 
 import { useEffect, useState } from "react";
@@ -12,7 +12,7 @@ import { CaveatChip } from "../ui";
 type Data = Omit<LatencyReport, "byOutlet">;
 
 const LABEL: Record<LatencyLine["key"], string> = {
-  large: "大额",
+  large: "名单外大额",
   smart: "聪明钱",
   order: "合单",
   delayed: "延迟档（Discord 有意延后的频道）",

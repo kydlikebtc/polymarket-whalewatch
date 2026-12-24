@@ -146,7 +146,8 @@ export function renderRecordEmbed(
     const trs = shown
       .map((s) => {
         const cell = fmtRecordCell(s);
-        return `<tr><td>${escapeHtml(s.name)}</td><td class="num muted">${s.pushedCount}</td><td class="num ${cell.tone}">${escapeHtml(cell.text)}</td></tr>`;
+        const pushed = s.windows.find((w) => w.key === "30d")?.pushed ?? 0;
+        return `<tr><td>${escapeHtml(s.name)}</td><td class="num muted">${pushed}</td><td class="num ${cell.tone}">${escapeHtml(cell.text)}</td></tr>`;
       })
       .join("");
     const more =

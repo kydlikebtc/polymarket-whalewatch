@@ -115,7 +115,7 @@ export interface LatencyReport {
 }
 
 export const LATENCY_LABEL: Record<LatencyKind | "delayed", string> = {
-  large: "大额",
+  large: "名单外大额",
   smart: "聪明钱",
   order: "合单",
   delayed: "延迟档（Discord 有意延后的频道）",
@@ -223,15 +223,17 @@ export function fmtLatency(sec: number | null): string {
 }
 
 /**
- * Discord 事件归哪一类：合单事件是 order；逐笔大额事件是 large（Discord 的事件不分聪明钱，聪明钱的
- * 逐笔提醒在 Discord 上记进大额）；别的（共识、日报、策略……）不量。
+ * Discord 事件归哪一类：合单事件是 order；逐笔大额事件看钱包在不在聪明钱名单里，在的是 smart，不在的
+ * 是 large，和 Telegram 同一个分法（2026-12-24 之前 Discord 上全记成 large，两个出口的「大额」不是一
+ * 回事）；别的（共识、日报、策略……）不量。
  */
 export function latencyKindOf(event: {
   kind: string;
   order?: unknown;
+  smart?: boolean;
 }): LatencyKind | null {
   if (event.order) return "order";
-  if (event.kind === "large") return "large";
+  if (event.kind === "large") return event.smart ? "smart" : "large";
   return null;
 }
 

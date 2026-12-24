@@ -2,7 +2,6 @@
 // 已有面板（合单三层、看到消息时跟单、提醒时延、战绩曲线）的字在别的分片；这里是页头、各档卡、结算雷达和
 // 存证复算。数字相关的口径句逐句对应，不意译。别的分片里已有的键不重复放。
 export const DICT_RECORD_PAGE: Record<string, string> = {
-  "1σ 算不出": "1σ not computable",
   "60 秒缓存 · 无脚本 · 自带署名回链 · 加 ?theme=dark 得深色版":
     "60-second cache · no script · carries its own credit link · add ?theme=dark for the dark version",
   "CC BY 4.0 · 署名本站": "CC BY 4.0 · credit this site",
@@ -42,13 +41,9 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
     "Each strategy stands alone: the same market is often entered by several strategies, so records cannot be added across strategies.",
   "命中 / 未中按结算价与开仓侧判定;盈亏 $0 的平局不入分母":
     "Hit or miss is judged from the settlement price and the side taken; $0 pushes are left out of the denominator",
-  "命中 {wins} · 市场同价位预期 {implied}":
-    "{wins} hits · market expected {implied} at the same prices",
-  "命中率 · 命中 {wins} vs 市场预期 {implied}":
-    "Hit rate · {wins} hits vs {implied} expected by the market",
   "在你的浏览器里跑:拉公开 CSV,按 id 升序逐日复算 sha256 链,和本页公布的摘要比对。服务端不参与计算 —— 由被验证方跑的验证器证明不了任何事。":
     "Runs in your browser: it fetches the public CSV, recomputes the sha256 chain day by day in id order and compares it with the digests on this page. The server takes no part; a checker run by the party being checked proves nothing.",
-  "基准 {pct}%": "baseline {pct}%",
+  "基准 {pct}": "baseline {pct}",
   "复算中…": "Recomputing…",
   "复算最近 {n} 天": "Recompute the last {n} days",
   "复算最近 1 天": "Recompute the last day",
@@ -60,7 +55,6 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
     "No settled sample yet; this table starts once settlements are filled in. The full paper history is in the",
   "尚无结算样本 —— 胜率与超额要等第一条结算判定落地。":
     "No settled sample yet; hit rate and excess wait for the first settled call.",
-  尚无结算样本: "No settled sample yet",
   嵌入此战绩卡: "Embed this record card",
   已发布: "Published",
   "已发布、未结算的信号所在的 {n} 个市场 · {at} 查询":
@@ -106,8 +100,6 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
     "Paper · settled only · not additive across strategies",
   "纸面:入场与盈亏是模拟跟单数字,不含真实执行成本;":
     "Paper: entries and P&L are simulated follows without real execution costs;",
-  "经信号通道公开发出的信号条数,含尚未结算的":
-    "Signals sent publicly through the signal channels, unsettled ones included",
   结算时间: "Settled at",
   "结算进度这次没查到 —— 上面的战绩不受影响。":
     "Resolution progress could not be read this time; the record above is not affected.",
@@ -119,11 +111,16 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
     "Disputed: the first proposal was challenged and awaits a new one; UMA vote: the new proposal was challenged too and goes to a UMA vote",
   被质疑或交投票的那份提议: "The proposal that was disputed or sent to a vote",
   该日进入摘要的已发布信号条数: "Published signals in that day's digest",
-  "超额 = 命中 − 市场同价位预期;1σ 是效率市场零假设下的运气尺度,±2σ 判词见本档上方的声明行":
-    "Excess = hits − what the market expected at the same prices; 1σ is the luck scale under an efficient-market null; the ±2σ verdict is in the line above this strategy",
   "超额 {x}": "Excess {x}",
-  "近 30 天内有胜负判定的已发布信号;盈亏 $0 的平局不进分母":
-    "Published signals with a result in the last 30 days; $0 pushes are left out of the denominator",
+  "命中率 · 基准": "Hit rate · baseline",
+  "已结算 / 已发布": "Settled / published",
+  "已结算 = 有胜负判定的已发布信号,盈亏 $0 的平局不进分母;已发布 = 经信号通道公开发出的条数,含尚未结算的":
+    "Settled = published signals with a win/loss result, $0 pushes left out of the denominator; published = signals sent publicly through the channels, unsettled ones included",
+  "{hits} 中": "{hits} hit",
+  样本少: "small sample",
+  "不到 {n} 条,只写几中几,不给百分数":
+    "Fewer than {n} settled: shown as a count, not a percentage",
+  按信号发出的时刻框: "Windows count signals by the time they were sent",
   还没人提议结果: "No one has proposed a result yet",
   "这个阶段开始的时间(上游最近一次结算事件)":
     "When this stage began (the latest resolution event upstream)",
@@ -142,7 +139,6 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
   "雷达只读 UMA 结算进度,不改战绩:提议在挑战期内可被质疑,战绩只在结算回填后记账;预计结算时间是上游估计,不是保证。":
     "The radar only reads UMA resolution progress and does not change the record: a proposal can be disputed during its challenge period, the record counts only once settlement is filled in, and the expected time is an upstream estimate, not a promise.",
   "首个提议被质疑,等重新提议": "First proposal disputed, awaiting a new one",
-  "黑线 = 市场预期基准": "Black line = market-expected baseline",
   独狼: "Lone wolf",
   与信号同向: "Same side as the signal",
   与信号反向: "Against the signal",

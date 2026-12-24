@@ -1,7 +1,8 @@
 "use client";
 
-// /record 的「大额提醒战绩 · 三层并排」（拆单聚合 S23，P21）：本站近 30 天的大额和聪明钱提醒，按
-// 逐笔、合单、市场三种样本单位各打一次分，两组各一张小表。这是提醒的战绩，不是策略信号的战绩；逐笔
+// /record 的「大额提醒战绩 · 三层并排」（拆单聚合 S23，P21）：本站近 30 天的大额提醒，按逐笔、合单、
+// 市场三种样本单位各打一次分，名单内（聪明钱）和名单外的钱包各一张小表。这段时间没推过名单外的钱包时
+// （提醒条件开了「仅聪明钱」）那一组不放，写一句原因。这是提醒的战绩，不是策略信号的战绩；逐笔
 // 那一行就是推送里用的数，合单、市场两层只在这里并排看，不进推送。自己单独取数（/api/record/alerts），
 // 失败只影响这一块；窗口里一条提醒都没有时不放这个面板。读法在 lib/orders/recordLayers.ts。
 
@@ -47,8 +48,20 @@ export default function AlertLayersPanel() {
 
   const groups = data
     ? ([
-        { key: "large", name: t("大额提醒"), set: data.large },
-        { key: "smart", name: t("聪明钱提醒"), set: data.smart },
+        {
+          key: "smart",
+          name: t("聪明钱提醒（名单内的钱包）"),
+          set: data.smart,
+        },
+        ...(data.largeAlerts > 0
+          ? [
+              {
+                key: "large",
+                name: t("名单外大额提醒"),
+                set: data.large,
+              } as const,
+            ]
+          : []),
       ] as const)
     : [];
 
@@ -123,6 +136,13 @@ export default function AlertLayersPanel() {
             )}
           </div>
           <div>{orderRuleLabel(data.rules.gapSec, t)}</div>
+          {data.largeAlerts === 0 ? (
+            <div>
+              {t(
+                "这段时间只推了聪明钱名单里的钱包，名单外的大额一条都没有推过，所以没有那一组。",
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

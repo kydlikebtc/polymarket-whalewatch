@@ -2,21 +2,15 @@
 
 import { useEffect, useState } from "react";
 import type { RecordFeed, RecordFeedStrategy } from "../../lib/recordFeed";
-import { formatRecordLine, recordLineGraded } from "../../lib/signalRecord";
+import { formatRecordLine } from "../../lib/signalRecord";
 import { strategyEn } from "../../lib/xComposer";
 import { useLang } from "../i18n";
-import {
-  CaveatChip,
-  CopyButton,
-  LoadError,
-  PageHead,
-  StatCard,
-  Tag,
-} from "../ui";
+import { CaveatChip, CopyButton, LoadError, PageHead, Tag } from "../ui";
 import AlertLayersPanel from "./AlertLayersPanel";
 import FollowLivePanel from "./FollowLivePanel";
 import LatencyPanel from "./LatencyPanel";
 import { RecordCurve } from "./RecordCurve";
+import { RecordWindowsTable } from "./RecordWindowsTable";
 import SettlementRadarCard from "./SettlementRadar";
 import VerifyBlock from "./VerifyBlock";
 
@@ -41,9 +35,6 @@ const usdSigned = (n: number | null): string => {
   const s = `$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
   return n > 0 ? `+${s}` : n < 0 ? `−${s}` : s;
 };
-
-const signed1 = (n: number): string =>
-  `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)}`;
 
 const timeText = (sec: number, lang: string): string =>
   new Date(sec * 1000).toLocaleString(lang === "en" ? "en-US" : "zh-CN", {
@@ -70,23 +61,6 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
   const { t, lang } = useLang();
   const name = lang === "en" ? strategyEn(s.name) : s.name;
   const line = formatRecordLine(name, s.record, lang === "en" ? "en" : "zh");
-  // implied vs wins 对比条:市场预期是基准刻度,超出/不足一眼可见。
-  const denom = Math.max(s.record.settled, 1);
-  const winsPct = Math.min(100, (s.record.wins / denom) * 100);
-  const impliedPct = Math.min(100, (s.record.implied / denom) * 100);
-  const settled = s.record.settled > 0;
-  // 样本闸不在呈现层复算。formatRecordLine(lib/signalRecord,全站唯一实现)
-  // 在 settled < MIN_RECORD_SAMPLE 时刻意只返回「N/M 中（样本不足）」——
-  // 既不给 excess 也不给 ±2σ 判词,免得没有噪声底的数字被当成结论引用
-  // (见该函数 wording rules 第 2、3 条)。这里只读它的结论、不自己定阈值:
-  // 它没发判词,这一屏就不许把 excess 裸印成 18px 读数。
-  // 「样本不足」只出现在短式那一支,长式必带判词。用 includes 而不是 endsWith:
-  // 万一字面量将来变形,includes 的失手方向是「多藏一格」而不是「多给一个数」,
-  // 而这一格宁可少说也不能虚报(代价:档位名里若含这四个字会误判成不足)。
-  const graded = recordLineGraded(s.name, s.record);
-  // 纸面盈亏与超额守同一道闸:样本不足就不给数(裁决 #4 ③)。数据层还会在
-  // 「有行缺结算回填盈亏」时自己给 null —— 两道门都过了才印钱。
-  const pnl = graded ? s.realizedPnl : null;
   return (
     <section style={{ marginBottom: "var(--s-10)" }}>
       {/* 档位标识行 —— 占设计稿的「筛选条」槽位:20px 区块标题 + 灰底来源
@@ -111,170 +85,32 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
 
       {/* 显著性判词 —— 统计声明放在数据前面,不放脚注(readme §1 口径先行)。
           「样本不足」/「仍在运气范围内」/「已超运气范围」这三句判词全站只有
-          formatRecordLine 产出,是对下面整排 KPI 的定性;它排在读数之后就成了
-          脚注,读者会先记住 18px 的百分数再决定要不要读它。 */}
+          formatRecordLine 产出,是对下面三行读数的定性;它排在读数之后就成了
+          脚注,读者会先记住百分数再决定要不要读它。 */}
       <div className="ds-callout" style={{ marginBottom: "var(--s-4)" }}>
         {line ?? t("尚无结算样本 —— 胜率与超额要等第一条结算判定落地。")}
       </div>
 
-      {/* KPI 分格卡 —— 已发布 / 已结算 / 命中率(含市场预期基准线)/ 纸面盈亏。
-          前两格只给数不给副行(设计稿 06 就是这样):原来的两条副行,「含未结算」
-          进了值的 title,「平局不进分母」已由页首口径条 ② 统一说一次。 */}
-      <section className="kpi">
-        <StatCard label={t("已发布")}>
-          <div
-            className="kpi-value"
-            title={t("经信号通道公开发出的信号条数,含尚未结算的")}
-          >
-            {s.pushedCount.toLocaleString("en-US")}
-          </div>
-        </StatCard>
-        <StatCard label={t("已结算")}>
-          <div
-            className="kpi-value"
-            title={t("近 30 天内有胜负判定的已发布信号;盈亏 $0 的平局不进分母")}
-          >
-            {s.record.settled.toLocaleString("en-US")}
-          </div>
-        </StatCard>
-        <StatCard
-          label={
-            settled
-              ? t("命中率 · 命中 {wins} vs 市场预期 {implied}", {
-                  wins: s.record.wins,
-                  implied: s.record.implied.toFixed(1),
-                })
-              : t("命中率")
-          }
-        >
-          {/* 蓝色强调只给「读得动的读数」—— 样本不足时同一个百分数不过是
-              原始计数的另一种写法(formatRecordLine 允许照实报计数,但不许
-              把它打扮成结论),所以退回中性色 + 琥珀「样本不足」徽章。 */}
-          <div
-            className="kpi-value"
-            title={t(
-              "入场价本身就是市场给的概率,跑赢它才是本事 —— 所以命中数旁必印市场同价位预期;基准% = 市场预期命中数 ÷ 已结算数",
-            )}
-            style={graded ? { color: "var(--ww-link)" } : undefined}
-          >
-            {settled ? (
-              <>
-                {winsPct.toFixed(1)}%{" "}
-                <span
-                  style={{
-                    fontSize: "var(--t-base)",
-                    color: "var(--ww-text-muted)",
-                  }}
-                >
-                  {t("基准 {pct}%", { pct: impliedPct.toFixed(1) })}
-                </span>
-              </>
-            ) : (
-              <span className="faint">—</span>
-            )}
-          </div>
-          {settled && !graded ? (
-            <div style={{ marginTop: "var(--s-2)" }}>
-              <Tag variant="warn">
-                {t("样本不足 · {n} 仓", { n: s.record.settled })}
-              </Tag>
-            </div>
-          ) : null}
-          {settled ? (
-            <>
-              <div
-                title={t("命中 {wins} · 市场同价位预期 {implied}", {
-                  wins: s.record.wins,
-                  implied: s.record.implied.toFixed(1),
-                })}
-                style={{
-                  position: "relative",
-                  marginTop: "var(--s-2)",
-                  height: 6,
-                  borderRadius: "var(--r-pill)",
-                  background: "var(--ww-border)",
-                }}
-              >
-                <span
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: `${winsPct}%`,
-                    minWidth: 2,
-                    borderRadius: "var(--r-pill)",
-                    background: "var(--ww-link)",
-                  }}
-                />
-                <span
-                  style={{
-                    position: "absolute",
-                    left: `${impliedPct}%`,
-                    top: -3,
-                    bottom: -3,
-                    width: 2,
-                    background: "var(--ww-text)",
-                  }}
-                />
-              </div>
-              <div className="kpi-sub">{t("黑线 = 市场预期基准")}</div>
-            </>
-          ) : (
-            <div className="kpi-sub">{t("尚无结算样本")}</div>
-          )}
-        </StatCard>
-        {/* 裁决 #4:第 4 格按设计稿 06 改成「纸面盈亏」,原来的超额读数降为
-            副行。两个数守同一道样本闸 —— 一个没过闸的 +$18,420 正是社会
-            证明造假的标准形状,而这页存在的理由恰恰是不做那件事。
-            没过闸时值走「—」(判不了,不是零),成因由副行给。 */}
-        <StatCard label={t("纸面盈亏")}>
-          <div
-            className="kpi-value"
-            title={t(
-              "已结算信号的模拟跟单盈亏合计,不含真实执行成本;任一行缺结算回填盈亏则整格不给数",
-            )}
-            style={
-              pnl == null
-                ? undefined
-                : pnl > 0
-                  ? { color: "var(--ww-up)" }
-                  : pnl < 0
-                    ? { color: "var(--ww-down)" }
-                    : undefined
-            }
-          >
-            {pnl == null ? <span className="faint">—</span> : usdSigned(pnl)}
-          </div>
-          <div
-            className="kpi-sub"
-            title={t(
-              "超额 = 命中 − 市场同价位预期;1σ 是效率市场零假设下的运气尺度,±2σ 判词见本档上方的声明行",
-            )}
-          >
-            {graded
-              ? `${t("超额 {x}", { x: signed1(s.record.excess) })} · ${
-                  s.record.sd > 0
-                    ? `1σ ${s.record.sd.toFixed(1)}`
-                    : t("1σ 算不出")
-                }`
-              : settled
-                ? t("样本不足 · {n} 仓", { n: s.record.settled })
-                : t("尚无结算样本")}
-          </div>
-        </StatCard>
-      </section>
+      {/* 三段时间并排。以前这里是四格大字:已发布是全部时间、已结算和命中率是近 30 天,
+          「保守」档读出来就是发了 170 条、命中率 100%(13 中 13)。现在一行一段,行内同一批信号。 */}
+      <div className="ds-card rec-win-card">
+        <RecordWindowsTable windows={s.windows} money={usdSigned} />
+      </div>
 
-      {/* 主表卡 —— 卡内标题条 → 判定徽章表 → 灰色说明条 */}
-      <div className="ds-table-wrap" style={{ marginTop: "var(--s-4)" }}>
-        <div className="card-bar">
+      {/* 主表卡 —— 卡内标题条 → 判定徽章表 → 灰色说明条。默认收起:十几档全展开有
+          三万多像素长,先看上面三行,要逐条核对再点开。 */}
+      <details
+        className="ds-table-wrap rec-settled"
+        style={{ marginTop: "var(--s-4)" }}
+      >
+        <summary className="card-bar">
           <span className="ds-label">{t("已结算明细")}</span>
           {/* 「平局不入分母」原来挂在这条的右端,与页首口径条 ②、以及行内的
               「平局 · 不入分母」徽章是同一句话的第三次印刷,已删。 */}
           <span className="ds-hint">
             {t("最近 {n} 条", { n: s.settledRecent.length })}
           </span>
-        </div>
+        </summary>
         {s.settledRecent.length > 0 ? (
           <table className="ds-table">
             <thead>
@@ -377,7 +213,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
             )}
           </div>
         )}
-      </div>
+      </details>
     </section>
   );
 }

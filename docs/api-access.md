@@ -916,13 +916,21 @@ interface RecordFeed {
     code: string | null; // 跨部署稳定的档位码 ← 认档用它
     name: string;
     source: string;
-    pushedCount: number; // 已发布总数（含未结算）
+    pushedCount: number; // 已发布总数（含未结算，全部时间；别和近 30 天的 record 放在一起读）
     record: SignalRecord; // 量纲见 §9.3
     realizedPnl: number | null; // 与 record 同一批行的纸面盈亏合计，美元
     //   ↑ 咬 record 的同一个行集合（30d 窗、已发布、已结算、有入场价）——
     //     两个数并排展示，出自不同分母就是两本账。
     //     null = 判不了，不是 0：行集合为空，或其中任一行缺 realized_pnl；
     //     少一行的和是错的和，不是「部分的和」。
+    windows: {
+      // 三段时间，顺序固定（2026-12-24 追加，additive）。
+      key: "30d" | "90d" | "all";
+      days: number | null; // 全部时间为 null
+      pushed: number; // 这段时间里已发布的条数（含未结算）
+      record: SignalRecord;
+      realizedPnl: number | null; // 口径同外层
+    }[]; // 一段里的几个数都按发出时刻框同一批信号；"30d" 就是外层的 record / realizedPnl
     settledRecent: {
       id: number;
       conditionId: string;
@@ -1561,6 +1569,8 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-12-24** `GET /api/record` 的每个档位新增 `windows`（§13）：近 30 天、近 90 天、全部各一组发出条数、战绩和
+  纸面盈亏，一组里框的是同一批信号。旧字段不变（additive）。
 - **2026-12-18** 数据接口新增四条端点（§28）：`GET /api/data/rewards`（此刻有流动性奖励的市场，按每天奖励排）、
   `GET /api/data/rewards/{cid}/history`（一个市场每天的奖励，只有日线）、`GET /api/data/perps/liquidations`（永续
   爆仓明细，下限，`before` 往回翻页）、`GET /api/data/perps/liquidations/history`（永续每小时或每天的主动买卖额、

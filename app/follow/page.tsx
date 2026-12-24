@@ -1730,7 +1730,7 @@ function StrategyCard({
           />
           {/* 扣掉执行滑点和协议费的净额。这一格原来是「平均年化」:几周的样本
               折成一年,线上读出过 +843% 和 −630%,2026-12-24 起去掉。 */}
-          <NetAfterCostsMetric m={m} />
+          <NetAfterCostsMetric m={m} brief />
           {/* 胜率与它的 Wilson 区间分成值行/副行:50% / 8 仓 和 58% / 24 仓
               不该长得一样重,区间宽度就是这份轻重。 */}
           <Metric
@@ -1880,11 +1880,14 @@ function NetAfterCostsMetric({
   m,
   label,
   big,
+  brief,
   span2,
 }: {
   m: StrategyMetrics;
   label?: string;
   big?: boolean;
+  /** 卡片上只写覆盖几仓,盘口快照的覆盖留给详情。 */
+  brief?: boolean;
   span2?: boolean;
 }) {
   const { t } = useLang();
@@ -1910,7 +1913,7 @@ function NetAfterCostsMetric({
         m.feeSamples === 0
           ? "n=0"
           : t("覆盖 {a}/{b} 仓", { a: m.feeSamples, b: m.settledCount }) +
-            (m.netExecSamples != null
+            (m.netExecSamples != null && !brief
               ? t(" · {n} 仓有盘口快照", { n: m.netExecSamples })
               : "")
       }
