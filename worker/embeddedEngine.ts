@@ -50,6 +50,7 @@ import {
   settleAbilityBets,
 } from "../lib/abilityList";
 import { fetchAbilityPositions } from "../lib/abilityPositions";
+import { maybeApiSale } from "../lib/apiSale";
 import { maybeRetireStrategies } from "../lib/strategyRetire";
 import { maybeDailyStory, settleStories } from "../lib/story";
 import { renderSegmentMessage, runSegmentPass } from "../lib/segmentPass";
@@ -864,6 +865,10 @@ export function startAlertEngine(): void {
       // 策略退役(R7,lib/strategyRetire.ts):一天判一次,结算满 200 笔没赢过预期的从推送里撤下。
       maybeRetireStrategies(db, sendOps).catch((e) =>
         console.error("[strategy-retire] failed", e),
+      );
+      // $29 档的开卖条件(R19,lib/apiSale.ts):一天看一次,三关都过的那天提醒运营者一次;开卖由他点。
+      maybeApiSale(db, sendOps).catch((e) =>
+        console.error("[api-sale] failed", e),
       );
       maybeDailySelfCheck(db, sendOps, undefined, {
         publicUrl: cfg.publicUrl,

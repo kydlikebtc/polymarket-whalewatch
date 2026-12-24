@@ -4,6 +4,7 @@ import { openDb } from "../../lib/db";
 import { SESSION_COOKIE, verifySession } from "../../lib/sessions";
 import { effectiveTierFor, entitlementFor } from "../../lib/planEntitlements";
 import MeView from "./MeView";
+import { canClaimFreeKey } from "../../lib/apiPlanStore";
 import { getDiscordIdentity, getUserEmail } from "../../lib/userIdentities";
 import { reconcileBillingMembership } from "../../lib/billing";
 
@@ -51,6 +52,7 @@ export default async function MePage() {
   // 显示 paid/dev 很久 —— 用户会在自己的账号页看到与实际不符的档位与配额。
   const tier = effectiveTierFor(currentUser, nowSec);
   const ent = entitlementFor(db, tier);
+  const freeKeyClaim = canClaimFreeKey(db, user.id, nowSec);
   db.close();
 
   // 只把渲染要用的字段交给客户端组件,不整行 UserRow 往下传。
@@ -61,6 +63,7 @@ export default async function MePage() {
       plan={tier === "anon" ? "free" : tier}
       planUntil={currentUser.planUntil}
       keyLimit={ent.keyLimit}
+      freeKeyClaim={freeKeyClaim}
       webhookLimit={ent.webhookLimit}
       channelUrl={PUBLIC_CHANNEL_URL}
     />

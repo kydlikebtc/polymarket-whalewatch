@@ -4,6 +4,7 @@ import {
   getAiExplain,
 } from "./aiExplain";
 import { getApiBusinessOpen, getApiFreeKeysOpen } from "./apiPlanStore";
+import { readFreeKeyUse } from "./apiSale";
 import { AUTO_RULES, isAutoSwitch } from "./autoSwitchRules";
 import { abilityGate } from "./abilityGate";
 import { compareAbility, getAbilityLive } from "./abilityList";
@@ -648,18 +649,12 @@ function readApiBusiness(ctx: GateCtx): GateResult {
 
 function readApiFreeKeys(ctx: GateCtx): GateResult {
   const state: GateState = getApiFreeKeysOpen(ctx.db) ? "on" : "off";
-  const n = (
-    ctx.db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM api_keys WHERE api_plan = 'free' AND revoked_at IS NULL",
-      )
-      .get() as { n: number }
-  ).n;
-  const reading = { freeKeys: n };
+  const use = readFreeKeyUse(ctx.db, ctx.nowSec);
+  const reading = { freeKeys: use.claimed, used7d: use.used };
   return {
     verdict: "ready",
     state,
-    text: `已领的免费 key ${n} 把`,
+    text: `已领的免费 key ${use.claimed} 把，近 7 天用过的 ${use.used} 把`,
     reading,
   };
 }
@@ -1140,8 +1135,9 @@ export const GATES: readonly GateSpec[] = [
     kind: "switch",
     label: "免费 API key",
     changes:
-      "API 介绍页出现「领免费 key」，登录用户一人能领一把 Free 套餐的 key",
-    basis: "运营者决定：免费 key 的总限速和延迟档扛得住",
+      "登录用户在 API 价格页和「我的 → API key」一人能领一把 Free 套餐的 key；关掉后不再发新的，已经领的照用",
+    basis:
+      "默认开着。所有免费 key 合起来每分钟 600 次封顶，碰到了只影响免费的；想停发再关",
     where: { tab: "billing", sub: null, label: "会员账单 → API 套餐" },
     manual: true,
     read: readApiFreeKeys,

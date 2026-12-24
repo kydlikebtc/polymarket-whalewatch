@@ -104,7 +104,8 @@ export function getApiKeyAccessById(
     return {
       id: row.id,
       label: row.label,
-      tier: row.tier === "realtime" && apiPlan.plan.realtimeSignals ? "realtime" : "delayed",
+      // 自己领的 Free key 存的是 delayed;主人买了实时的套餐,这把 key 就跟着实时。
+      tier: (row.tier === "realtime" || row.api_plan === "free") && apiPlan.plan.realtimeSignals ? "realtime" : "delayed",
       busTypes: parseBusTypes(row.bus_types),
       apiPlan,
     };

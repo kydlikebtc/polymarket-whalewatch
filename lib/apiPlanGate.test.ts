@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetRateLimiter } from "./apiGuard";
 import { issueApiKey } from "./apiKeys";
-import { setApiPlans, setKeyApiPlan } from "./apiPlanStore";
-import type { ApiPlanId } from "./apiPlans";
+import { chargePlanBucket, planRateLimited } from "./apiPlanGate";
+import { setApiPlans, setKeyApiPlan, type KeyPlan } from "./apiPlanStore";
+import { DEFAULT_API_PLANS, type ApiPlanId } from "./apiPlans";
 import { countApiCall, flushApiUsageForTest } from "./apiUsage";
 import { readApiCustomers, readMyUsage } from "./apiUsageView";
 import { gateContract, gateData } from "./contractAccess";
@@ -54,6 +55,41 @@ const req = (token: string, path = "/api/signals") =>
   new Request(`http://localhost${path}`, {
     headers: { "x-feed-token": token },
   });
+
+describe("所有免费 key 合用的桶", () => {
+  const plans = DEFAULT_API_PLANS;
+  const kp = (id: ApiPlanId): KeyPlan => ({
+    id,
+    source: "key",
+    until: null,
+    plan: plans[id],
+  });
+  const T = 1_800_000_000_000;
+
+  it("二十把跑满以后,下一把免费的 429 并说明是合用的满了;付费的不受影响", async () => {
+    for (let k = 1; k <= 20; k++)
+      for (let i = 0; i < 30; i++)
+        expect(chargePlanBucket(k, kp("free"), 1, T).ok).toBe(true);
+    const r = chargePlanBucket(21, kp("free"), 1, T);
+    expect(r).toMatchObject({ ok: false, pool: true });
+    if (r.ok) return;
+    const res = planRateLimited(kp("free"), r);
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toContain("all Free keys together");
+    expect(chargePlanBucket(22, kp("hobby"), 1, T).ok).toBe(true);
+    expect(chargePlanBucket(21, kp("free"), 1, T + 61_000).ok).toBe(true);
+  });
+
+  it("一把失控的 key 只花掉自己那 30 次,不占合用的", () => {
+    for (let i = 0; i < 2000; i++) chargePlanBucket(1, kp("free"), 1, T);
+    const over = chargePlanBucket(1, kp("free"), 1, T);
+    expect(over).toMatchObject({ ok: false });
+    expect(over).not.toHaveProperty("pool");
+    for (let k = 2; k <= 20; k++)
+      for (let i = 0; i < 30; i++)
+        expect(chargePlanBucket(k, kp("free"), 1, T).ok).toBe(true);
+  });
+});
 
 describe("checkFeedAccess 套餐总桶", () => {
   it("老 key:没有 apiPlan 字段,不进总桶(打 200 次也不 429)", () => {

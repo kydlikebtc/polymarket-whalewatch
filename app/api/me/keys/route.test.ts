@@ -10,6 +10,7 @@ import {
   revokeApiKey,
   listApiKeys,
 } from "../../../../lib/apiKeys";
+import { addApiGrant } from "../../../../lib/apiPlanStore";
 import { setEntitlements } from "../../../../lib/planEntitlements";
 
 // /api/me/keys 权限闸的路由级测试(2026-09-17 Task 5)。
@@ -55,7 +56,7 @@ afterAll(() => {
   process.env.PUBLIC_READONLY = saved.publicReadonly;
 });
 
-const { POST } = await import("./route");
+const { GET, POST } = await import("./route");
 
 const NOW = Math.floor(Date.now() / 1000);
 let seq = 0;
@@ -218,5 +219,60 @@ describe("/api/me/keys POST · 配额改读档位权益表(Task 5)", () => {
     check.close();
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(body.id);
+  });
+});
+
+describe("/api/me/keys · 自己领的 Free key(R19)", () => {
+  const claim = (db: DB, userId: number) =>
+    issueApiKey(db, {
+      label: "free",
+      tier: "delayed",
+      ownerUserId: userId,
+      apiPlan: "free",
+    });
+
+  it("不占会员的名额:4 把会员 key + 1 把 Free 还能再签 1 把,再下一把才 409", async () => {
+    const db = openDb(process.env.DASH_DB!);
+    const { userId, raw } = seedSession(db, "paid");
+    claim(db, userId);
+    for (let i = 0; i < 4; i++)
+      issueApiKey(db, {
+        label: `k${i}`,
+        tier: "realtime",
+        ownerUserId: userId,
+      });
+    db.close();
+    expect((await postKeys(raw)).status).toBe(200);
+    expect((await postKeys(raw)).status).toBe(409);
+  });
+
+  it("列表写此刻实际的档:买了 Hobby 就是 realtime", async () => {
+    const db = openDb(process.env.DASH_DB!);
+    const { userId, raw } = seedSession(db, "free");
+    claim(db, userId);
+    db.close();
+    const tiers = async () => {
+      const res = await GET(
+        new Request("http://localhost/api/me/keys", {
+          headers: { cookie: `${SESSION_COOKIE}=${raw}` },
+        }),
+      );
+      const body = (await res.json()) as { keys: { tier: string }[] };
+      return body.keys.map((k) => k.tier);
+    };
+    expect(await tiers()).toEqual(["delayed"]);
+    const again = openDb(process.env.DASH_DB!);
+    addApiGrant(again, {
+      userId,
+      apiPlan: "hobby",
+      sourceType: "payment",
+      sourceKey: "route-test",
+      startsAt: null,
+      endsAt: null,
+      durationSec: 30 * 86_400,
+      at: NOW - 5,
+    });
+    again.close();
+    expect(await tiers()).toEqual(["realtime"]);
   });
 });

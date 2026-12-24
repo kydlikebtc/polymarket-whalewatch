@@ -99,7 +99,7 @@ export async function POST(req: Request) {
             n - 1,
           );
           if (!charged.ok) {
-            return planRateLimited(access.apiPlan, charged.retryAfterSec);
+            return planRateLimited(access.apiPlan, charged);
           }
         }
       } else {

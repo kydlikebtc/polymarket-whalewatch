@@ -697,14 +697,14 @@ export const DICT_DOCS: Record<string, string> = {
     "Webhooks push signals to your server with an HMAC signature; there is also a public CSV dataset (CC BY 4.0) and an MCP interface for AI assistants.",
   "完整的端点、字段和接入要求都在「订阅方 API」文档页；要直接生成客户端，那一页页头的「OpenAPI 3.1」按钮是同一套接口的机读版。":
     "All endpoints, fields and integration requirements are on the “Subscriber API” documentation page (its full reference text is in Chinese, with an English overview and endpoint list on top); to generate a client directly, the “OpenAPI 3.1” button in that page’s header is the same API in machine-readable form.",
-  "会员登录后，在「我的 → API key」签发 key（明文只显示一次，马上保存），可以限定范围：策略信号、大额成交、聪明钱共识、聪明钱发现。":
-    "Members sign in and issue a key under “My account → API key” (it is shown only once, so save it right away); you can limit its scope to strategy signals, large trades, smart-money consensus and smart-money discovery.",
+  "登录后在「我的 → API key」拿 key（明文只显示一次，马上保存）。免费账户领一把免费的；会员可以签发实时的，还能限定范围：策略信号、大额成交、聪明钱共识、聪明钱发现。":
+    "Sign in and get a key under “My account → API key” (it is shown only once, so save it right away). A free account can claim one free key; members can issue realtime keys and limit their scope to strategy signals, large trades, smart-money consensus and smart-money discovery.",
   "在「我的 → Webhook」选一把 key，填你的接收地址，保存好只显示一次的签名密钥。":
     "Under “My account → Webhook”, pick a key, enter your receiving URL and keep the signing secret, which is shown only once.",
   "照「订阅方 API」文档调用接口、校验签名。":
     "Call the API and verify signatures as described in the “Subscriber API” documentation.",
-  "免费账户默认不发 API key；市场深度卡这类会消耗上游额度的能力要单独申请。":
-    "Free accounts get no API keys by default; capabilities that use upstream quota, such as market depth cards, have to be requested separately.",
+  "免费账户能领一把 Free 套餐的 key（信号晚 30 分钟），见「API 介绍与价格」；市场深度卡这类会消耗上游额度的能力要单独申请。":
+    "A free account can claim one Free-plan key (signals 30 minutes late), see “API & pricing”; capabilities that use upstream quota, such as market depth cards, have to be requested separately.",
   "实时流的 key 只认请求头，浏览器里的 EventSource 连不上，请从你自己的服务器连；同一把 key 最多同时开 2 条，每条最长 60 分钟，到点重连就接上。":
     "The live stream takes the key only in a request header, so a browser's EventSource can't connect: connect from your own server. One key can hold at most 2 streams at a time, each for up to 60 minutes; reconnect when one ends and it picks up where it left off.",
   "推荐用法：把事件当触发器、把视图当渲染数据；别把每一条共识升级事件当成一个独立信号来数。":

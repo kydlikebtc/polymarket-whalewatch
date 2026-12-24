@@ -16,7 +16,8 @@ import { logSwitch, onOff } from "./switchLog";
 //   - billing_api_grants:主人买到的套餐(lib/billing.ts 付款成功时写,退款撤销)。
 //
 // 一把 key 的套餐按顺序取第一个(docs/plans/2026-12-17-y-series-phase3.md):
-//   1. key 上直接指定的;
+//   1. key 上直接指定的(自己领的 Free 除外:主人买了更高的就用买的,同一把 key 直接升级,
+//      到期再回到 Free);
 //   2. 主人有效期内的 API 授予(同时有几条取最高的那档);
 //   3. 都没有 = 老 key(null),照今天的会员规则走,一个字节都不变。
 
@@ -208,7 +209,7 @@ export function resolveKeyPlan(
   nowSec: number,
   plans: ApiPlans = getApiPlans(db),
 ): KeyPlan | null {
-  if (isApiPlanId(key.apiPlan)) {
+  if (isApiPlanId(key.apiPlan) && key.apiPlan !== "free") {
     return {
       id: key.apiPlan,
       source: "key",
@@ -216,9 +217,13 @@ export function resolveKeyPlan(
       plan: plans[key.apiPlan],
     };
   }
-  if (key.ownerUserId == null) return null;
-  const g = activeApiGrant(db, key.ownerUserId, nowSec);
-  if (!g) return null;
+  const g =
+    key.ownerUserId == null ? null : activeApiGrant(db, key.ownerUserId, nowSec);
+  if (!g) {
+    return key.apiPlan === "free"
+      ? { id: "free", source: "key", until: null, plan: plans.free }
+      : null;
+  }
   return {
     id: g.apiPlan,
     source: "grant",
@@ -246,21 +251,23 @@ export function setKeyApiPlan(
 //
 // api_business_open:介绍页上 Business 的购买按钮。商用条款是草稿,站点所有者确认之前不卖可商用
 //   的套餐(条款闸)。默认关;关着时 Business 写「联系我们」。
-// api_free_keys_open:介绍页的「领免费 key」。默认关;开了以后登录用户能领一把 Free 套餐的 key
-//   (一人一把)。两个都是开关总表里的人工项。
+// api_free_keys_open:「领免费 key」。登录用户能领一把 Free 套餐的 key(一人一把)。默认开(R19,
+//   2026-12-24:先用免费 key 收集用户,再开卖;在这之前默认关)。所有免费 key 合起来有一个每分钟
+//   的上限(lib/apiPlanGate.ts),撑不住时在管理页关掉,已经领的照用。
+// 两个都是开关总表里的人工项。
 
 export const API_BUSINESS_OPEN_KEY = "api_business_open";
 export const API_FREE_KEYS_OPEN_KEY = "api_free_keys_open";
 
-function readFlag(db: DB, key: string): boolean {
+function readFlag(db: DB, key: string, byDefault = false): boolean {
   const r = db.prepare("SELECT value FROM config WHERE key = ?").get(key) as
     | { value: string }
     | undefined;
-  return r?.value === "1";
+  return r ? r.value === "1" : byDefault;
 }
 
-function writeFlag(db: DB, key: string, open: boolean): void {
-  logSwitch(db, key, onOff(readFlag(db, key)), onOff(open));
+function writeFlag(db: DB, key: string, open: boolean, before: boolean): void {
+  logSwitch(db, key, onOff(before), onOff(open));
   db.prepare(
     "INSERT INTO config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(key, open ? "1" : "0");
@@ -270,18 +277,30 @@ export function getApiBusinessOpen(db: DB): boolean {
   return readFlag(db, API_BUSINESS_OPEN_KEY);
 }
 export function setApiBusinessOpen(db: DB, open: boolean): void {
-  writeFlag(db, API_BUSINESS_OPEN_KEY, open);
+  writeFlag(db, API_BUSINESS_OPEN_KEY, open, getApiBusinessOpen(db));
 }
 export function getApiFreeKeysOpen(db: DB): boolean {
-  return readFlag(db, API_FREE_KEYS_OPEN_KEY);
+  return readFlag(db, API_FREE_KEYS_OPEN_KEY, true);
 }
 export function setApiFreeKeysOpen(db: DB, open: boolean): void {
-  writeFlag(db, API_FREE_KEYS_OPEN_KEY, open);
+  writeFlag(db, API_FREE_KEYS_OPEN_KEY, open, getApiFreeKeysOpen(db));
 }
 
 export type FreeKeyResult =
   | { ok: true; id: number; key: string; scopes: string[] }
-  | { ok: false; status: 403 | 409; error: string };
+  | { ok: false; status: 403 | 409 | 429; error: string };
+
+/** 一天最多领几次(吊销了可以再领;不设上限的话,反复换 key 就绕开了每分钟的限速)。 */
+export const FREE_KEY_CLAIMS_PER_DAY = 3;
+
+/** 这个人现在能不能领:开关开着,或者他买了 API 套餐(买了的人总得有一把 key)。 */
+export function canClaimFreeKey(
+  db: DB,
+  userId: number,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): boolean {
+  return getApiFreeKeysOpen(db) || activeApiGrant(db, userId, nowSec) != null;
+}
 
 /**
  * 领一把 Free 套餐的 key(T23,介绍页「领免费 key」)。开关关着回 403;这个人已经有一把没吊销的
@@ -299,8 +318,9 @@ export function issueFreeApiKey(
     busTypes: string[];
     apiPlan: ApiPlanId;
   }) => { id: number; key: string },
+  nowSec: number = Math.floor(Date.now() / 1000),
 ): FreeKeyResult {
-  if (!getApiFreeKeysOpen(db)) {
+  if (!canClaimFreeKey(db, userId, nowSec)) {
     return { ok: false, status: 403, error: "免费 key 还没开放" };
   }
   return db
@@ -316,6 +336,18 @@ export function issueFreeApiKey(
           status: 409,
           error:
             "已经有一把免费 key 了（一人一把）；在个人页的 API key 一栏能看到它",
+        };
+      }
+      const today = db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM api_keys WHERE owner_user_id = ? AND api_plan = 'free' AND created_at > ?",
+        )
+        .get(userId, nowSec - 86_400) as { n: number };
+      if (today.n >= FREE_KEY_CLAIMS_PER_DAY) {
+        return {
+          ok: false,
+          status: 429,
+          error: `一天最多领 ${FREE_KEY_CLAIMS_PER_DAY} 次免费 key，明天再来`,
         };
       }
       const k = issue({

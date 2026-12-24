@@ -67,7 +67,7 @@ function Action({ t, a }: { t: DevT; a: PricingAction }) {
       </a>
     );
   }
-  return <span className="ds-hint">{t("暂未开放")}</span>;
+  return <span className="ds-hint">{t("即将开卖")}</span>;
 }
 
 export default async function Page() {
@@ -79,6 +79,12 @@ export default async function Page() {
   } finally {
     db.close();
   }
+  // 买不了的付费套餐,给一条现在就能走的路:先领免费的。
+  const upgradeLater =
+    pricing.freeKeysOpen &&
+    pricing.rows.some(
+      (r) => (r.id === "hobby" || r.id === "pro") && r.action.kind === "none",
+    );
   const yes = t("有");
   const no = "—";
   const rows: [string, (p: ApiPlan) => string][] = [
@@ -143,6 +149,20 @@ export default async function Page() {
       </div>
       <div className="ds-card dev-card">
         <ul className="dev-notes">
+          {pricing.freeKeysOpen ? (
+            <li>
+              {t(
+                "免费 key：登录后点「领免费 key」，一人一把，不用付款信息。所有免费 key 合起来每分钟 600 次，用满了会回 429，等一下再试。",
+              )}
+            </li>
+          ) : null}
+          {upgradeLater ? (
+            <li>
+              {t(
+                "Hobby 和 Pro 即将开卖。可以先领免费 key 把程序接好，以后买了套餐，同一把 key 直接升级，代码不用改。",
+              )}
+            </li>
+          ) : null}
           <li>
             {t(
               "Free 套餐的信号按延迟档给（晚 30 分钟），要实时的接口回 403 并写明要 Hobby。",

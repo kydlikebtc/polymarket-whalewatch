@@ -171,9 +171,12 @@ export function ApiUsagePanel() {
                   {k.plan ? (
                     <>
                       {API_PLAN_LABEL[k.plan.id]}{" "}
-                      <span className="ds-hint">
-                        ({text(SOURCE_TEXT[k.plan.source])})
-                      </span>
+                      {/* 自己领的 Free key 不是谁指定的,不写来源。 */}
+                      {k.plan.id !== "free" && (
+                        <span className="ds-hint">
+                          ({text(SOURCE_TEXT[k.plan.source])})
+                        </span>
+                      )}
                     </>
                   ) : (
                     "—"
