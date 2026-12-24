@@ -128,4 +128,45 @@ describe("GET /api/record/follow", () => {
       200,
     );
   });
+
+  it("逐笔提醒那一半(R9):卖一价和鲸鱼价各算一遍,只给汇总,不带钱包", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const db = openDb(process.env.DASH_DB as string);
+    try {
+      for (let i = 0; i < 30; i++) {
+        const id = Number(
+          db
+            .prepare(
+              "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('smart', ?, ?, ?)",
+            )
+            .run(
+              `r9-${i}`,
+              JSON.stringify({ side: "BUY", wallet: WALLET }),
+              now - 3600,
+            ).lastInsertRowid,
+        );
+        db.prepare(
+          `INSERT INTO follow_verdicts (subject, version, kind, alert_id, condition_id, asset, wallet, verdict, reasons, ask, vwap, created_at)
+           VALUES (?, 1, 'smart', ?, ?, 'tok', ?, 'none', '[]', 0.5, 0.4, ?)`,
+        ).run(`alert:${id}`, id, `0x9${i}`, WALLET, now - 3590);
+        db.prepare(
+          "INSERT INTO alert_outcomes (alert_id, resolved, resolution_price, won) VALUES (?, 1, ?, ?)",
+        ).run(id, i % 2, i % 2);
+      }
+    } finally {
+      db.close();
+    }
+    const { body } = await call();
+    expect(body.alerts).toMatchObject({ days: 30, since: now - 3600 });
+    expect(body.alerts.groups[0]).toMatchObject({
+      kind: "smart",
+      alerts: 30,
+      read: 30,
+      lagSec: 10,
+      implied: 0.5,
+      atAsk: { hit: { rate: 0.5 }, ret: { mean: 0 } },
+    });
+    expect(body.alerts.groups[0].cost).toBeCloseTo(-0.25);
+    expect(JSON.stringify(body)).not.toContain(WALLET);
+  });
 });

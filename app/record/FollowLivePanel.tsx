@@ -6,14 +6,17 @@
 // 还没开过时只写「合单推送打开之后才有读数」。每一格写什么在 ./followLiveView.ts。
 
 import { useEffect, useState, type ReactNode } from "react";
+import type { AlertFollowReport } from "../../lib/alertFollow";
 import type { FollowLiveSummary } from "../../lib/orders/followLive";
 import { useLang } from "../i18n";
 import { Dash } from "../markets/marketColumns";
 import { orderRuleLabel } from "../orderRowView";
 import { CaveatChip, Tag } from "../ui";
 import {
+  alertFollowRows,
   count,
   coverageLines,
+  hasAlertFollow,
   hitCell,
   isEmptyFollowLive,
   pct,
@@ -43,7 +46,9 @@ function HitMain({ main, small }: { main: string; small: boolean }) {
 
 export default function FollowLivePanel() {
   const { t } = useLang();
-  const [data, setData] = useState<FollowLiveSummary | null>(null);
+  const [data, setData] = useState<
+    (FollowLiveSummary & { alerts?: AlertFollowReport }) | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -51,6 +56,7 @@ export default function FollowLivePanel() {
     fetch("/api/record/follow")
       .then(async (res) => {
         const body = (await res.json()) as FollowLiveSummary & {
+          alerts?: AlertFollowReport;
           error?: string;
         };
         if (!alive) return;
@@ -75,6 +81,8 @@ export default function FollowLivePanel() {
   const min = data?.rules.minSample ?? 30;
   const cover = data && !empty ? coverageLines(data, t) : null;
   const span = data ? windowText(data, t) : null;
+  const alerts = data?.alerts;
+  const perFill = hasAlertFollow(alerts);
 
   return (
     <section
@@ -89,6 +97,11 @@ export default function FollowLivePanel() {
           heading={t("这块数字怎么读")}
         >
           <ol style={{ margin: 0, paddingLeft: "1.2em" }}>
+            <li>
+              {t(
+                "每条大额、聪明钱买入提醒发出后马上读一次盘口，记下卖一价。逐笔那张表按卖一价和按鲸鱼的成交价各算一遍，近 30 天，差就是跟单成本。",
+              )}
+            </li>
             <li>
               {t(
                 "合单推送每条首发都读一次盘口，记下卖一价，就是读者看到消息时去买要付的价。按这个价买入、拿到结算，算命中率和每 1 美元的回报。",
@@ -117,9 +130,68 @@ export default function FollowLivePanel() {
         <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
           {t("看到消息时跟单这次没读到，刷新页面再试。")}
         </div>
-      ) : empty ? (
+      ) : null}
+
+      {alerts && perFill ? (
+        <table className="ds-table ds-table--compact">
+          <thead>
+            <tr>
+              <th style={{ width: "28%" }}>{t("逐笔提醒 · 近 30 天")}</th>
+              <th className="is-right" style={{ width: "12%" }}>
+                {t("读到盘口")}
+              </th>
+              <th className="is-right" style={{ width: "22%" }}>
+                {t("命中率")}
+              </th>
+              <th className="is-right" style={{ width: "13%" }}>
+                {t("按卖一价每 $1 回报")}
+              </th>
+              <th className="is-right" style={{ width: "13%" }}>
+                {t("按鲸鱼价每 $1 回报")}
+              </th>
+              <th className="is-right" style={{ width: "12%" }}>
+                {t("跟单成本")}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {alertFollowRows(alerts, t).map((r) => (
+              <tr key={r.key}>
+                <td>
+                  <span className="cell-stack cell-stack--start">
+                    <b>{r.name}</b>
+                    {r.hint ? <span className="ds-hint">{r.hint}</span> : null}
+                  </span>
+                </td>
+                <td className="is-right" data-label={t("读到盘口")}>
+                  <Stack main={r.read} lines={r.readHint ? [r.readHint] : []} />
+                </td>
+                <td className="is-right" data-label={t("命中率")}>
+                  <Stack
+                    main={<HitMain main={r.hit.main} small={r.hit.small} />}
+                    lines={r.hit.lines}
+                  />
+                </td>
+                <td className="is-right" data-label={t("按卖一价每 $1 回报")}>
+                  {r.atAsk ?? <Dash />}
+                </td>
+                <td className="is-right" data-label={t("按鲸鱼价每 $1 回报")}>
+                  {r.atWhale ?? <Dash />}
+                </td>
+                <td className="is-right" data-label={t("跟单成本")}>
+                  {r.cost ?? <Dash />}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+
+      {error ? null : empty ? (
         <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
-          {t("合单推送打开之后才有读数。")}
+          {perFill
+            ? t("合单首发的读数要等合单推送打开之后才有。")
+            : t("合单推送打开之后才有读数。")}
         </div>
       ) : data ? (
         <>
@@ -267,7 +339,7 @@ export default function FollowLivePanel() {
       <div className="note-strip">
         <div>
           {t(
-            "按消息发出时的卖一价买入；不算手续费和滑点；只算合单推送打开以后的首发。",
+            "按消息发出时的卖一价买入，不算手续费和滑点；合单只算推送打开以后的首发。",
           )}
         </div>
         {span ? <div>{span}</div> : null}

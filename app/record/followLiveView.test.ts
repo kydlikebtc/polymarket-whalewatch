@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildAlertFollow } from "../../lib/alertFollow";
 import { interpolate, translate } from "../../lib/i18n/core";
 import { DICT } from "../../lib/i18n/dict";
 import {
@@ -10,7 +11,9 @@ import {
   type FollowLiveSummary,
 } from "../../lib/orders/followLive";
 import {
+  alertFollowRows,
   coverageLines,
+  hasAlertFollow,
   hitCell,
   isEmptyFollowLive,
   ppText,
@@ -86,9 +89,9 @@ describe("验收 5 · 空库和推送从没开过的库", () => {
 });
 
 describe("验收 4 · 面板写明口径", () => {
-  it("底部常驻：按消息发出时的卖一价买入，不算手续费和滑点，只算合单推送打开以后的首发", () => {
+  it("底部常驻：按消息发出时的卖一价买入，不算手续费和滑点，合单只算推送打开以后的首发", () => {
     expect(PANEL).toMatch(
-      /t\(\s*"按消息发出时的卖一价买入；不算手续费和滑点；只算合单推送打开以后的首发。"/,
+      /t\(\s*"按消息发出时的卖一价买入，不算手续费和滑点；合单只算推送打开以后的首发。"/,
     );
     expect(PANEL).toContain('t("按消息发出时的卖一价 · 不算手续费和滑点")');
     // 合单的口径标签也在（读配置里的间隔）。
@@ -210,5 +213,57 @@ describe("各格的写法", () => {
     expect(en("看到消息时跟单这次没读到，刷新页面再试。")).toBe(
       "Following when the message arrives did not load this time; refresh the page to try again.",
     );
+  });
+});
+
+describe("逐笔提醒那张表（R9）", () => {
+  const report = (rows: number, read = rows) =>
+    buildAlertFollow(
+      Array.from({ length: read }, (_, i) => ({
+        kind: "smart" as const,
+        conditionId: `0x${i}`,
+        ask: 0.5,
+        whale: 0.4,
+        lag: 9,
+        resolution: i % 5 < 3 ? 1 : 0,
+      })),
+      { smart: rows, large: 0 },
+      1,
+    );
+
+  it("一条读数都没有就不画；没有提醒的那一类不列", () => {
+    expect(hasAlertFollow(undefined)).toBe(false);
+    expect(hasAlertFollow(report(0))).toBe(false);
+    expect(hasAlertFollow(report(5))).toBe(true);
+    expect(alertFollowRows(report(5), t).map((r) => r.key)).toEqual(["smart"]);
+  });
+
+  it("命中率旁边写这个价该赢多少，两种价的回报并排", () => {
+    const [r] = alertFollowRows(report(50, 40), t);
+    expect(r).toMatchObject({
+      name: "聪明钱提醒",
+      hint: "提醒后 9 秒读到盘口（中位数）",
+      read: "40",
+      readHint: "共 50 条",
+      atAsk: "+20.0%",
+      atWhale: "+50.0%",
+      cost: "−30.0 个百分点",
+    });
+    expect(r.hit.main).toBe("60.0%");
+    expect(r.hit.lines[0]).toBe("按卖一价该赢 50.0%");
+    const [e] = alertFollowRows(report(50, 40), en);
+    expect(e.name).toBe("Smart-money alerts");
+    expect(e.hit.lines[0]).toBe("The ask implied 50.0%");
+  });
+
+  it("不到 30 条写样本不足，不给回报", () => {
+    const [r] = alertFollowRows(report(20), t);
+    expect(r.hit).toMatchObject({ main: "样本不足", small: true });
+    expect([r.atAsk, r.atWhale, r.cost, r.readHint]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });

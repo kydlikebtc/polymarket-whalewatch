@@ -1218,6 +1218,8 @@ export const DICT_DOCS: Record<string, string> = {
     "“Large alert record · three layers side by side” below the strategy cards: this site's large-trade and smart-money alerts over the last 30 days, scored once for each of three sample units (per fill, per order, per market). It is the record of the alerts, not of the strategy signals above.",
   "三层并排里逐笔那一行就是推送里用的数，合单、市场两层只在这里看；拆成几笔的出手在逐笔里算几次，在合单里只算一次。":
     "In the three layers side by side, the per-fill row is the number pushes use, and the order and market layers are shown here only; an entry split into several fills counts several times per fill and once per order.",
+  "「看到消息时跟单」的第一张表是逐笔提醒：近 30 天的大额和聪明钱买入提醒，按提醒发出时的卖一价买入和按鲸鱼的成交价买入，各算一遍命中率和回报，差就是跟单成本。":
+    "The first table under “Following when the message arrives” covers per-fill alerts: large and smart-money buy alerts of the last 30 days, scored for hit rate and return both at the best ask when the alert went out and at the whale's fill price; the difference is the cost of following.",
   "三层并排下面的「看到消息时跟单」：合单推送每条首发读到的卖一价加上结算结果，算读者看到消息时按卖一价买入的命中率和回报，并排给出按鲸鱼均价的读数、两者之差、按回报保留率分的四组和读数覆盖率。":
     "Below the three layers, “Following when the message arrives”: the best ask each opening of an order push read, plus the settlement, gives the hit rate and return of a reader buying at the best ask on seeing the message, side by side with the readings at the whale's average price, the difference, four groups by return retention and read coverage.",
   "看到消息时跟单不算手续费和滑点：卖一价只是盘口第一档，跟大额要吃到更贵的档。合单推送打开之前这一块只写「合单推送打开之后才有读数」。":

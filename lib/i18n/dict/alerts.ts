@@ -289,8 +289,22 @@ export const DICT_ALERTS: Record<string, string> = {
     "Left out of the hit rate for an unusable average price: {n} more",
   "首发从 {from} 到 {to}（UTC），一条链一行，只算买入链；分出输赢的不到 {n} 条写「样本不足」，区间按市场数算。":
     "Openings from {from} to {to} (UTC), one row per chain, buy chains only; fewer than {n} decided reads “small sample”, and intervals are computed over markets.",
-  "按消息发出时的卖一价买入；不算手续费和滑点；只算合单推送打开以后的首发。":
-    "Bought at the best ask when the message went out; before fees and slippage; only openings since order pushes were switched on.",
+  "按消息发出时的卖一价买入，不算手续费和滑点；合单只算推送打开以后的首发。":
+    "Bought at the best ask when the message went out, before fees and slippage; for orders, only openings since order pushes were switched on.",
+  // 逐笔提醒按提醒发出时的价（R9）
+  "每条大额、聪明钱买入提醒发出后马上读一次盘口，记下卖一价。逐笔那张表按卖一价和按鲸鱼的成交价各算一遍，近 30 天，差就是跟单成本。":
+    "Right after each large or smart-money buy alert goes out, the order book is read once and the best ask recorded. The per-fill table scores the last 30 days twice, at that ask and at the whale's fill price; the difference is the cost of following.",
+  "逐笔提醒 · 近 30 天": "Per-fill alerts · last 30 days",
+  读到盘口: "Book read",
+  "按卖一价每 $1 回报": "Per $1 at the ask",
+  "按鲸鱼价每 $1 回报": "Per $1 at whale's price",
+  聪明钱提醒: "Smart-money alerts",
+  大额提醒: "Large alerts",
+  "共 {n} 条": "of {n}",
+  "提醒后 {n} 秒读到盘口（中位数）": "Book read {n} s after the alert (median)",
+  "按卖一价该赢 {p}": "The ask implied {p}",
+  "合单首发的读数要等合单推送打开之后才有。":
+    "Readings for order openings start once order pushes are switched on.",
   没有差别: "No difference",
   "{v} 个百分点": "{v} pp",
   "还在等结算 {n} 条": "{n} awaiting settlement",
