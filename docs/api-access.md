@@ -1571,6 +1571,11 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 - **2026-12-24** `GET /api/record` 的每个档位新增 `windows`（§13）：近 30 天、近 90 天、全部各一组发出条数、战绩和
   纸面盈亏，一组里框的是同一批信号。旧字段不变（additive）。
+- **2026-12-24** 品类归并：所有端点的 `category` 只剩一级品类（Politics、Sports、World……）和没有品类的
+  （`null` 或 `other`）。以前事件标签里没有一级品类时拿第一个标签当品类，于是有过 `Iran`、`Iran Regime`、`putin`、
+  `Cuba`、`Trump`、`Oil`、`Geopolitics` 这样只有几个市场的品类；现在它们归到 `World`、`Politics`、`Finance`，主题写在
+  `subcategory`（`World` / `Iran`）。`GET /api/data/categories` 的历史也按新的归法给，`?category=Iran` 这样的旧写法
+  当作 `World`。字段和形状不变；按这些旧名字写死的代码要改。
 - **2026-12-18** 数据接口新增四条端点（§28）：`GET /api/data/rewards`（此刻有流动性奖励的市场，按每天奖励排）、
   `GET /api/data/rewards/{cid}/history`（一个市场每天的奖励，只有日线）、`GET /api/data/perps/liquidations`（永续
   爆仓明细，下限，`before` 往回翻页）、`GET /api/data/perps/liquidations/history`（永续每小时或每天的主动买卖额、

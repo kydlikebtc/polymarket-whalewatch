@@ -1,3 +1,4 @@
+import { onePerEvent } from "../../lib/liveMarkets";
 import {
   OPP_PRESETS,
   type OppMarket,
@@ -32,18 +33,26 @@ export interface OppScope {
   watch: ReadonlySet<string> | null;
 }
 
-/** 一个预设的行按品类、最小金额、自选筛。 */
+/** 表里的一行:more 是同一场比赛、同一个事件里另外还有几个市场也够得上这张表。 */
+export type OppListed<T> = T & { more: number };
+
+/**
+ * 一个预设的行按品类、最小金额、自选筛,再每场只留一行(接口给的行按这个预设的读数排好了,
+ * 留的是最靠前的那个)。先筛后并:自选里只有其中一个市场时,留下的就是它。
+ */
 export function filterOpp<T extends OppMarket>(
   rows: readonly T[],
   scope: OppScope,
   amount: (r: T) => number | null,
-): T[] {
-  return rows.filter((r) => {
-    if (!matchesFilterCat(r.category, scope.cat)) return false;
-    if (scope.watch && !scope.watch.has(r.conditionId)) return false;
-    const a = amount(r);
-    return a == null || a >= scope.min;
-  });
+): OppListed<T>[] {
+  return onePerEvent(
+    rows.filter((r) => {
+      if (!matchesFilterCat(r.category, scope.cat)) return false;
+      if (scope.watch && !scope.watch.has(r.conditionId)) return false;
+      const a = amount(r);
+      return a == null || a >= scope.min;
+    }),
+  );
 }
 
 /** 品类下拉:四个预设里出现过的市场,按市场数排。 */

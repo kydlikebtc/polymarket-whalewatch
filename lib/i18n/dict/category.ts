@@ -178,4 +178,19 @@ export const DICT_CATEGORY: Record<string, string> = {
     "Latest hour against the earliest recorded in {d} days",
   "{name}：近 {d} 天每个整点的事件未平仓量":
     "{name}: event open interest at every clock hour over the last {d} days",
+
+  // 品类里的主题(lib/categoryLabel.ts 的二级译名;catLabelFineT 逐段查)
+  伊朗: "Iran",
+  以色列: "Israel",
+  乌克兰: "Ukraine",
+  俄罗斯: "Russia",
+  中国: "China",
+  古巴: "Cuba",
+  委内瑞拉: "Venezuela",
+  中东: "Middle East",
+  特朗普: "Trump",
+  原油: "Oil",
+  黄金: "Gold",
+  股票: "Stocks",
+  美联储: "Fed",
 };

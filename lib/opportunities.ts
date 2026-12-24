@@ -1,5 +1,7 @@
 import type { DB } from "./db";
 import { readFlowMarkets, type FlowQuad } from "./flowBoard";
+import { inLivePriceBand } from "./liveMarkets";
+import { LATEST_FRESH_SEC } from "./marketSnapshot";
 import { HOUR_SEC } from "./seriesRollup";
 import { getSettleRiskPublic } from "./settleRisk";
 import {
@@ -14,7 +16,7 @@ import { ladderEdgeByMarket, readLadderInversions } from "./ladderBoard";
 //
 //   1. 聪明钱在买,价格还没走远(smartBuying):资金流小时桶里聪明钱那一层(单笔 ≥ $2,000,池内钱包)
 //      最近 24 个读全了的整点小时,流向某一边的净额为正;这一边的现价比聪明钱持仓快照里这一边的
-//      均价(Σ成本 ÷ Σ股数)高出不到 3¢(低于均价也算)。按净买入额排。快照里这一边没人持有的
+//      均价(Σ成本 ÷ Σ股数)高出不到 3¢、低不过 10¢。按净买入额排。快照里这一边没人持有的
 //      不列(没有均价可比)。
 //   2. 聪明钱和池外持有人方向相反(smartVsOutside):聪明钱持仓快照两边市值差(净持仓)的方向,和
 //      前 100 名持有人里不在池子里的钱包两边市值差的方向相反。池外那一份是结算风险分那条循环
@@ -24,6 +26,11 @@ import { ladderEdgeByMarket, readLadderInversions } from "./ladderBoard";
 //   3. 临近结算的高年化(tailYield):/yield 的尾盘表(同一个函数),只要算得出年化的,按年化排。
 //      结算风险分的公开开关开着时去掉高风险的、并带上档位;关着时不过滤、不带。
 //   4. 可跟的提醒最多(follow):过去 24 小时跟单结论里「可跟」的条数,按市场合计,按条数排。
+//
+// 预设 1、2、4 只列现价在 5¢ 到 95¢ 之间的市场(下一轮优化 R4,lib/liveMarkets.ts):走到两头的
+// 多半已经有结果了。预设 3 本来就是领先一边到 90¢ 的,不套这一条。没有新鲜现价的(快照里没有
+// 它,或者最近几轮都没见到它,多半是已经收盘)在预设 2、4 里也不列。同一场比赛、同一个事件只列一行,
+// 由页面在筛完以后归并(app/opportunities/opportunitiesView.ts)。
 //
 // 品类和最小金额由页面在浏览器里筛(最小金额只管前两个预设的金额)。每个预设最多给 PRESET_CAP 行。
 // 只是展示读数:不发告警、不进战绩、不推送。
@@ -39,6 +46,11 @@ export type OppPreset = (typeof OPP_PRESETS)[number];
 export const OPP_RULES = {
   /** 预设 1:现价比聪明钱均价最多高这么多(0–1 的价格单位)。 */
   chaseMax: 0.03,
+  /**
+   * 预设 1:现价比聪明钱均价最多低这么多。再低就不是「还没走远」,是这一边快输掉了:
+   * 2026-12-24 线上 40 行里有 19 行低 10¢ 以上,最多的低 82¢。
+   */
+  dropMax: 0.1,
   /** 预设 1、2:看最近多少个读全了的整点小时 / 预设 4:多少小时内的结论。 */
   hours: 24,
   /** 预设 2:两边净额至少这么多美元才算有方向。 */
@@ -247,8 +259,11 @@ export function smartBuyingRows(
     const avg = held?.avg[side] ?? null;
     if (avg == null || !(held!.wallets[side] > 0)) continue;
     const sidePrice = sidePriceOf(m.price, side);
+    if (!inLivePriceBand(sidePrice)) continue;
     const gap = sidePrice - avg;
-    if (gap > OPP_RULES.chaseMax + 1e-9) continue;
+    if (gap > OPP_RULES.chaseMax + 1e-9 || gap < -OPP_RULES.dropMax - 1e-9) {
+      continue;
+    }
     out.push({
       conditionId: m.conditionId,
       title: m.title,
@@ -305,7 +320,7 @@ export function smartVsOutsideRows(
     for (const r of reads) {
       const s = smart.byMarket.get(r.condition_id);
       const l = latest.get(r.condition_id);
-      if (!s || !l) continue;
+      if (!s || !l || !inLivePriceBand(l.price)) continue;
       const smartNet = s.usd[0] - s.usd[1];
       const outNet = Math.round(r.out_usd0 - r.out_usd1);
       if (
@@ -397,56 +412,40 @@ export function tailYieldRows(
 }
 
 /** 预设 4。 */
-export function followRows(db: DB, nowSec: number): FollowRow[] {
+export function followRows(
+  db: DB,
+  nowSec: number,
+  latest: Map<string, LatestRow>,
+): FollowRow[] {
   const rows = db
     .prepare(
-      `SELECT v.condition_id AS cid,
-              SUM(v.verdict = 'follow') AS follow, COUNT(*) AS total, MAX(v.created_at) AS last_at,
-              l.title, l.slug, l.event_slug, l.event_title, l.category, l.subcategory,
-              COALESCE(l.outcome0, m.outcome0) AS outcome0, COALESCE(l.outcome1, m.outcome1) AS outcome1,
-              l.price, m.title AS m_title, m.slug AS m_slug, m.event_slug AS m_event_slug
-         FROM follow_verdicts v
-         LEFT JOIN market_latest l ON l.condition_id = v.condition_id
-         LEFT JOIN series_market m ON m.condition_id = v.condition_id
-        WHERE v.created_at >= ?
-        GROUP BY v.condition_id
+      `SELECT condition_id AS cid, SUM(verdict = 'follow') AS follow, COUNT(*) AS total,
+              MAX(created_at) AS last_at
+         FROM follow_verdicts
+        WHERE created_at >= ?
+        GROUP BY condition_id
        HAVING follow > 0
-        ORDER BY follow DESC, v.condition_id
-        LIMIT ?`,
+        ORDER BY follow DESC, condition_id`,
     )
-    .all(nowSec - OPP_RULES.hours * HOUR_SEC, OPP_RULES.presetCap) as {
+    .all(nowSec - OPP_RULES.hours * HOUR_SEC) as {
     cid: string;
     follow: number;
     total: number;
     last_at: number;
-    title: string | null;
-    slug: string | null;
-    event_slug: string | null;
-    event_title: string | null;
-    category: string | null;
-    subcategory: string | null;
-    outcome0: string | null;
-    outcome1: string | null;
-    price: number | null;
-    m_title: string | null;
-    m_slug: string | null;
-    m_event_slug: string | null;
   }[];
-  return rows.map((r) => ({
-    conditionId: r.cid,
-    title: r.title ?? r.m_title,
-    slug: r.slug ?? r.m_slug,
-    eventSlug: r.event_slug ?? r.m_event_slug,
-    eventTitle: r.event_title,
-    category: r.category,
-    subcategory: r.subcategory,
-    outcome0: r.outcome0,
-    outcome1: r.outcome1,
-    price: r.price == null ? null : round4(r.price),
-    follow: r.follow,
-    total: r.total,
-    lastAt: r.last_at,
-  }));
+  const out: FollowRow[] = [];
+  for (const r of rows) {
+    const l = latest.get(r.cid);
+    if (!l || !inLivePriceBand(l.price)) continue;
+    out.push({
+      ...marketOf(l),
+      follow: r.follow,
+      total: r.total,
+      lastAt: r.last_at,
+    });
+    if (out.length === OPP_RULES.presetCap) break;
+  }
+  return out;
 }
 
 export function readOpportunities(db: DB, nowSec: number): OpportunitiesBoard {
@@ -456,15 +455,16 @@ export function readOpportunities(db: DB, nowSec: number): OpportunitiesBoard {
         at: number | null;
       }
     ).at ?? null;
+  // 最近几轮快照见到过的市场(和资金流向、鲸鱼排行同一条新鲜线)。
   const latest = new Map(
     (
       db
         .prepare(
           `SELECT condition_id, title, slug, event_slug, event_title, category, subcategory,
                   outcome0, outcome1, price
-             FROM market_latest`,
+             FROM market_latest WHERE seen_at >= ?`,
         )
-        .all() as LatestRow[]
+        .all((asOf ?? 0) - LATEST_FRESH_SEC) as LatestRow[]
     ).map((r) => [r.condition_id, r]),
   );
   const end = flowEndOf(db);
@@ -491,6 +491,6 @@ export function readOpportunities(db: DB, nowSec: number): OpportunitiesBoard {
     smartBuying: withLadder(smartBuyingRows(db, nowSec, end, smart)),
     smartVsOutside: withLadder(vs.rows),
     tailYield: withLadder(tail.rows),
-    follow: withLadder(followRows(db, nowSec)),
+    follow: withLadder(followRows(db, nowSec, latest)),
   };
 }

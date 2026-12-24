@@ -1,4 +1,5 @@
 import { surgeRankable, surgeRatio } from "./boardLists";
+import { categoryListed } from "./categoryTaxonomy";
 import { OI_MIN_CHANGE_USD } from "./oiRules";
 import { SURGE_MIN_VOL24_USD } from "./overviewRules";
 
@@ -210,10 +211,7 @@ export function oiHit(
  * 成交的读数碰到对应的门槛就不过,和别的个人规则同一个口径。
  */
 export function passesFilters(r: AlertReading, p: MarketAlertParams): boolean {
-  if (
-    p.categories.length &&
-    (r.category == null || !p.categories.includes(r.category))
-  ) {
+  if (p.categories.length && !categoryListed(p.categories, r.category)) {
     return false;
   }
   if (p.minUsd > 0 && (r.vol24 == null || r.vol24 < p.minUsd)) return false;

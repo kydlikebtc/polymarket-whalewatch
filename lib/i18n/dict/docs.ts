@@ -831,8 +831,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Below the strip, on the left, is the site-wide trend: site-wide open interest, volume and large-trade net buying in three panes on one time axis, switchable between 24 hours, 7 days and 30 days; on the right is the market heat map.",
   "顶栏下面有一条筛选：品类、时间窗、最小金额、只看自选。榜单、热力图、日历、动作流和最下面的总表跟着它走；六格指标、全站走势和品类资金分布说的是全站。":
     "Under the top bar is a filter bar: category, window, minimum size and “Watchlist only”. The lists, heat map, calendar, whale feed and the table at the bottom follow it; the six figures, the site-wide trend and Money by category describe the whole site.",
-  "中间三块：异动榜（价格变得最多的市场，可以切到放量榜）、品类资金分布（钱在哪些品类）、鲸鱼动作流（大单、共识、持仓变动、组合单、拆单累计、大赢家排成一条时间线）。":
-    "Three panels in the middle: Movers (the markets whose price changed most, with a switch to Volume surge), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
+  "中间三块：异动榜（现价在 5¢ 到 95¢ 之间、价格变得最多的市场，一场比赛列一个，可以切到放量榜）、品类资金分布（钱在哪些品类）、鲸鱼动作流（大单、共识、持仓变动、组合单、拆单累计、大赢家排成一条时间线）。":
+    "Three panels in the middle: Movers (the markets priced between 5¢ and 95¢ whose price changed most, one per game, with a switch to Volume surge), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
   "再下面是未来 24 小时的日历，最后是全市场总表里 24 小时成交最大的 50 个市场。":
     "Further down is the calendar for the next 24 hours, and last the 50 markets with the largest 24-hour volume from All markets.",
   "第一次来，指标条上面会有一张「三步用起来」：把想盯的市场加进自选、建一条个人规则、接通推送（Telegram 或浏览器推送）。做完的步骤会划掉，三步都做完或者点「不再显示」以后就不再出现。":
@@ -1282,8 +1282,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Four presets: smart money buying and the price hasn't run; smart money vs holders outside the pool; high yield near resolution; most followable alerts.",
   "每个预设一张表，第一列是市场，后面是这个预设用到的读数和口径提示。":
     "One table per preset: the market first, then the readings the preset uses, each with a hint on how it is measured.",
-  "在页面上方点一个预设，按钮上的数是筛完以后的市场个数。":
-    "Click a preset at the top; the number on each button is how many markets are left after filtering.",
+  "在页面上方点一个预设，按钮上的数是筛完以后有几行。同一场比赛、同一个事件只列一行。":
+    "Click a preset at the top; the number on each button is how many rows are left after filtering. One game or event gets one row.",
   "用筛选条上的「品类」「最小金额」「只看自选」缩小范围；最小金额只管前两张表。":
     "Narrow it down with Category, Minimum amount and Watchlist only on the filter bar; the minimum amount applies to the first two tables only.",
   "点市场名在新标签页打开市场卡。":

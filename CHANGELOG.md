@@ -39,6 +39,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — Opportunities and Movers list live markets only, and categories are the main ones
+
+- Movers and Volume surge (home and category pages, and the 4-hourly overview) only rank markets priced between 5¢ and
+  95¢, and list one market per game or event. All ten 24-hour movers used to sit at 0.05¢ or 99.95¢: finished games
+  travelling from even money to their result, four of them from the same game.
+- `/opportunities` applies the same two rules to every table except near-resolution yield. "Smart money buying, price
+  hasn't run" also gets a floor: a side trading more than 10¢ below the smart-money average is mostly losing, not cheap
+  (19 of 40 rows were that far below, the worst by 82¢). Markets missing from the latest snapshots are dropped. Each row
+  says how many more markets of the same event qualified and links to the event.
+- An event whose tags hold no main category used to take its first tag as its category, so `/category` listed Iran, Iran
+  Regime, putin, Cuba, Trump and Oil next to Sports. Those tags now map to a main category and stay as the subcategory
+  (World · Iran). Unknown tags go to Other, and the original tag is kept in `event_category.category_raw`. Stored history
+  is regrouped once when the database opens; totals per hour do not change. Old links such as `/category/iran` open the
+  category the tag now belongs to.
+- Category filters in personal rules and Discord routes now ignore case and accept the old tag names. The rule form
+  suggests typing `politics,sports`, which never matched anything before because events carry `Politics` and `Sports`.
+
 ### 2026-12-24 — One set of numbers per strategy on /record and /follow
 
 - Every strategy card on `/record` now has one row each for the last 30 days, the last 90 days and all time, and every

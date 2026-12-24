@@ -1,3 +1,4 @@
+import { taxonomyFromLabels, type TagTaxonomy } from "./categoryTaxonomy";
 import type { DB } from "./db";
 import { parseFeeSchedule, type FeeSchedule } from "./fees";
 import type { GamePhaseFact } from "./gamePhase";
@@ -414,70 +415,11 @@ export async function getMarketMeta(
 
 // The `category` field on /markets rows is null for most modern markets — the
 // real taxonomy lives in EVENT TAGS (verified live: /events?slug= returns
-// tags like ["Soccer","Sports","FIFA World Cup"]). The first major label
-// found in the tags becomes the market's category; niche tags fall through
-// to the first label.
-const PRIMARY_CATEGORIES = [
-  "Politics",
-  "Elections",
-  "Sports",
-  "Esports",
-  "Crypto",
-  "Economy",
-  "Finance",
-  "Business",
-  "Tech",
-  "Science",
-  "Pop Culture",
-  "Culture",
-  "World",
-  "Weather",
-];
+// tags like ["Soccer","Sports","FIFA World Cup"]). lib/categoryTaxonomy.ts turns
+// those labels into one of our main categories plus a subcategory; the label it
+// decided on is kept in event_category.category_raw when it was not a main one.
 
-// 二级分类白名单(2026-08-13,设计见 docs/plans/2026-08-13-event-
-// subcategory-design.md §1)。为什么是白名单而不是「取第一个非主类标签」:
-// 真机实测 tags 顺序不可靠(MLB 是 ['Sports','Games','MLB','baseball'] 主类
-// 反而在前)且噪音标签是开放集合('Games'/'Weekly'/'Recurring'/'Earn 4%'…),
-// 黑名单挡不完 —— 只有精选白名单能保证二级永远是「读者认识的联盟/资产/
-// 主题」。联赛级标签(UCL/FA Cup/Leagues Cup)刻意不进:让它落到
-// 'Soccer',三级粒度在当前样本量下没有胜率解释力。派生规则:按 tags 原始
-// 顺序扫描、跳过与一级同名的标签、命中白名单的第一个即二级;无命中 = ''
-// (known-none,诚实置空,绝不落噪音)。税法随数据增长,补条目即可。
-const SUBCATEGORIES = new Set([
-  // 体育联盟/项目(用户点名的重灾区:NBA 与足球的胜率分布差异巨大)
-  "NBA",
-  "WNBA",
-  "NFL",
-  "MLB",
-  "NHL",
-  "Soccer",
-  "Tennis",
-  "Golf",
-  "Boxing",
-  "MMA",
-  "UFC",
-  "F1",
-  "Formula 1",
-  "Cricket",
-  "Rugby",
-  "College Football",
-  "College Basketball",
-  // 电竞(CS2 类事件的 primary 是 Sports —— PRIMARY_CATEGORIES 里 Sports
-  // 先于 Esports;专名标签实测排在 Esports 前,单遍扫描自然取到最细的)
-  "Esports",
-  "CS2",
-  "League of Legends",
-  "Dota 2",
-  "Valorant",
-  // 加密资产
-  "Bitcoin",
-  "Ethereum",
-  "Solana",
-  "XRP",
-  "Dogecoin",
-  // 政治
-  "Geopolitics",
-]);
+export { taxonomyFromLabels };
 
 /** 事件税法:一级 + 二级。'' 与 null 语义见 getEventCategories 注释。 */
 export interface EventTaxonomy {
@@ -495,32 +437,16 @@ export function tagLabels(tags: unknown): string[] {
 }
 
 /**
- * 标签名 → 一级 + 二级(二级没有为 "")。一个标签都没有 → null(调用方按
- * known-none 处理)。批量分类(fetchEventCategories)与事件页(lib/eventView.ts)
- * 共用这一条派生,同一个事件在两处不会分到两个类。
- */
-export function taxonomyFromLabels(
-  labels: string[],
-): { category: string; subcategory: string } | null {
-  const primary =
-    PRIMARY_CATEGORIES.find((c) => labels.includes(c)) ?? labels[0];
-  if (!primary) return null;
-  const sub = labels.find((l) => l !== primary && SUBCATEGORIES.has(l)) ?? "";
-  return { category: primary, subcategory: sub };
-}
-
-/**
  * Batched event-tag lookup: slug -> { 一级, 二级 } 标签。A slug covered by
  * a SUCCESSFUL chunk but lacking tags maps to { "", "" } (known-none) so
  * callers can cache the miss; slugs in failed chunks are simply absent
- * (retry later). 一级派生逻辑与二级上线前逐字相同(admission/筛选/集中度
- * 全依赖它的取值稳定);二级按 SUBCATEGORIES 白名单派生,见其注释。
+ * (retry later). 品类怎么从标签里来见 lib/categoryTaxonomy.ts。
  */
 export async function fetchEventCategories(
   slugs: string[],
-): Promise<Record<string, { category: string; subcategory: string }>> {
+): Promise<Record<string, TagTaxonomy>> {
   const distinct = [...new Set(slugs.filter(Boolean))];
-  const out: Record<string, { category: string; subcategory: string }> = {};
+  const out: Record<string, TagTaxonomy> = {};
   for (let i = 0; i < distinct.length; i += CHUNK) {
     const chunk = distinct.slice(i, i + CHUNK);
     try {
@@ -613,7 +539,7 @@ export async function getEventCategories(
     "SELECT category, subcategory FROM event_category WHERE event_slug = ?",
   );
   const ins = db.prepare(
-    "INSERT OR REPLACE INTO event_category (event_slug, category, subcategory, fetched_at) VALUES (?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO event_category (event_slug, category, subcategory, fetched_at, category_raw) VALUES (?, ?, ?, ?, ?)",
   );
   const out: Record<string, EventTaxonomy> = {};
   const misses: string[] = [];
@@ -637,7 +563,13 @@ export async function getEventCategories(
     const fetched = await fetcher(misses);
     for (const s of misses) {
       if (s in fetched) {
-        ins.run(s, fetched[s].category, fetched[s].subcategory, nowSec);
+        ins.run(
+          s,
+          fetched[s].category,
+          fetched[s].subcategory,
+          nowSec,
+          fetched[s].raw ?? null,
+        );
         out[s] = {
           category: fetched[s].category || null,
           subcategory: fetched[s].subcategory || null,

@@ -1,3 +1,4 @@
+import { inLivePriceBand, matchKey } from "./liveMarkets";
 import type { BoardRow, MarketsBoard } from "./marketsBoard";
 import {
   BOARD_THIN_VOL24_USD,
@@ -27,7 +28,8 @@ import { filterCatKey, matchesFilterCat } from "./siteFilterRules";
 //
 // 「哪些市场算数」的两条线:
 //   - 榜单和总表预览只排「默认会显示的市场」:不是短周期盘、24h 成交够 $1k。和 /markets
-//     默认藏起来的是同一批。
+//     默认藏起来的是同一批。异动榜和放量榜再多两条(下一轮优化 R4,lib/liveMarkets.ts):
+//     现价在 5¢ 到 95¢ 之间;同一场比赛、同一个事件只留最靠前的一行。
 //   - 日历看全部不是短周期盘的市场(成交再小,要截止了也算数)。
 // 品类和自选在这两条线之上再筛。
 //
@@ -191,20 +193,36 @@ export function rowChange(r: BoardRow, win: MoverWindow): number | null {
   }
 }
 
+/** 排好的行里,同一场比赛、同一个事件只留最靠前的那一行。 */
+function leadPerEvent<T extends { r: BoardRow }>(ranked: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return ranked.filter(({ r }) => {
+    const key = matchKey(r);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** 「期间没有大单」只在 1 小时和 24 小时判断(别的窗口本站说不准)。 */
 const quietOf = (r: BoardRow, win: MoverWindow): boolean | null =>
   win === "1h" ? r.quiet1h : win === "24h" ? r.quiet24h : null;
 
-/** 一个时间窗里价格变得最多的几个市场。pool 是已经筛过的行。 */
+/**
+ * 一个时间窗里价格变得最多的几个市场。pool 是已经筛过的行。只排现价在 5¢ 到 95¢ 之间的:走到
+ * 两头的多半已经有结果了,它们的变化最大,不挡掉榜上就全是打完的比赛。同一场只留一行。
+ */
 export function rankMovers(
   pool: readonly BoardRow[],
   win: MoverWindow,
   limit: number = MOVERS_PER_WINDOW,
 ): Mover[] {
-  return pool
+  const ranked = pool
     .flatMap((r) => {
       const ch = rowChange(r, win);
-      return r.price != null && ch != null && Math.abs(ch) > FLAT_PRICE_DIFF
+      return inLivePriceBand(r.price) &&
+        ch != null &&
+        Math.abs(ch) > FLAT_PRICE_DIFF
         ? [{ r, ch }]
         : [];
     })
@@ -213,7 +231,8 @@ export function rankMovers(
         Math.abs(b.ch) - Math.abs(a.ch) ||
         (b.r.vol24 ?? 0) - (a.r.vol24 ?? 0) ||
         (a.r.conditionId < b.r.conditionId ? -1 : 1),
-    )
+    );
+  return leadPerEvent(ranked)
     .slice(0, limit)
     .map(({ r, ch }) => ({
       conditionId: r.conditionId,
@@ -291,16 +310,19 @@ export function surgeRankable(
 
 /**
  * 放量榜:24h 成交是 7 日日均的几倍,从大到小。24h 成交不到 SURGE_MIN_VOL24_USD 的、
- * 上线不满 7 天的、没到日均(不到 1 倍)的都不排。
+ * 上线不满 7 天的、没到日均(不到 1 倍)的、现价不在 5¢ 到 95¢ 之间的都不排;同一场只留一行。
  */
 export function rankSurge(
   pool: readonly BoardRow[],
   limit: number = SURGE_ROWS,
 ): SurgeRow[] {
-  return pool
+  const ranked = pool
     .flatMap((r) => {
       const ratio = surgeRatio(r);
-      return ratio != null && ratio > 1 && surgeRankable(r)
+      return ratio != null &&
+        ratio > 1 &&
+        surgeRankable(r) &&
+        inLivePriceBand(r.price)
         ? [{ r, ratio }]
         : [];
     })
@@ -309,7 +331,8 @@ export function rankSurge(
         b.ratio - a.ratio ||
         (b.r.vol24 ?? 0) - (a.r.vol24 ?? 0) ||
         (a.r.conditionId < b.r.conditionId ? -1 : 1),
-    )
+    );
+  return leadPerEvent(ranked)
     .slice(0, limit)
     .map(({ r, ratio }) => ({
       conditionId: r.conditionId,

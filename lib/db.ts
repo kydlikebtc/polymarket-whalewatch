@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import { settleWon } from "./outcomeStats";
+import { normalizeStoredCategories } from "./categoryMigration";
 import { initializeIdentitySchema } from "./identitySchema";
 import { initializeDiscordSchema } from "./discordSchema";
 import { initializeBillingSchema } from "./billingSchema";
@@ -297,6 +298,13 @@ export function openDb(path = "data.sqlite") {
   // 其余 = 二级标签英文原文(展示层译中)。老库靠这条 ALTER 拿到列。
   try {
     db.prepare("ALTER TABLE event_category ADD COLUMN subcategory TEXT").run();
+  } catch {
+    // column already present
+  }
+  // 归到一级品类之前的原始标签(下一轮优化 R4,lib/categoryTaxonomy.ts):标签里没有一级品类的
+  // 事件才有,别的是 NULL。
+  try {
+    db.prepare("ALTER TABLE event_category ADD COLUMN category_raw TEXT").run();
   } catch {
     // column already present
   }
@@ -1475,6 +1483,8 @@ export function openDb(path = "data.sqlite") {
   initializeSeriesSchema(db);
   // 流动性奖励(Z3,lib/rewards.ts):有奖励的市场每个一行(每 30 分钟覆盖),每天的读数留 400 天。
   initializeRewardsSchema(db);
+  // 已经存下的品类归到一级品类,只跑一次(下一轮优化 R4,lib/categoryMigration.ts)。
+  normalizeStoredCategories(db);
   return db;
 }
 export type DB = ReturnType<typeof openDb>;

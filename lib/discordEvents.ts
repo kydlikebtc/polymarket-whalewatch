@@ -1,3 +1,4 @@
+import { categoryListed } from "./categoryTaxonomy";
 import type { DB } from "./db";
 import { discordPublicUrl, type DiscordKind, type DiscordRoute } from "./discordConfig";
 import { buildPulse } from "./marketPulse";
@@ -221,7 +222,7 @@ export function discordDueAt(e: DiscordEvent, route: DiscordRoute): number {
     return d ? Math.max(d.firedAt + route.delaySec, e.emittedAt) : e.emittedAt + route.delaySec;
 }
 export function discordRouteMatches(route: DiscordRoute, e: DiscordEvent): boolean {
-    return route.enabled && route.kind === e.kind && (e.routes == null || (e.routes === "delayed") === route.delaySec > 0) && (route.minUsd == null || (e.usd != null && e.usd >= route.minUsd)) && (route.minWallets == null || (e.walletCount != null && e.walletCount >= route.minWallets)) && (route.categories.length === 0 || (e.category != null && route.categories.includes(e.category))) && (route.strategyIds.length === 0 || (e.strategyId != null && route.strategyIds.includes(e.strategyId)));
+    return route.enabled && route.kind === e.kind && (e.routes == null || (e.routes === "delayed") === route.delaySec > 0) && (route.minUsd == null || (e.usd != null && e.usd >= route.minUsd)) && (route.minWallets == null || (e.walletCount != null && e.walletCount >= route.minWallets)) && (route.categories.length === 0 || categoryListed(route.categories, e.category)) && (route.strategyIds.length === 0 || (e.strategyId != null && route.strategyIds.includes(e.strategyId)));
 }
 /** Convert our trusted TG formatter output, retaining links and denominators. */
 export function discordFromHtml(html: string): string {

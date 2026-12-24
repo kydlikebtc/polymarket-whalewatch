@@ -1,5 +1,6 @@
 import type { PoolStatus } from "./bigWinners";
 import { scoreBand, type ScoreBand } from "./cardPublicView";
+import { canonicalCategory } from "./categoryTaxonomy";
 import {
   DATA_INTERVAL_SEC,
   historyWindow,
@@ -77,7 +78,10 @@ export function categoryMatches(
   category: string | null,
   want: string,
 ): boolean {
-  return categoryKey(category).toLowerCase() === want.toLowerCase();
+  return (
+    categoryKey(category).toLowerCase() ===
+    canonicalCategory(want).toLowerCase()
+  );
 }
 
 /** 一段时间窗;本站还什么都没有时是 null。 */
@@ -885,7 +889,9 @@ export function readCategoryHistory(
 ): DataCategoryHistory {
   const window = clockWindow(opts.interval, opts.days, opts.nowSec);
   const step = DATA_INTERVAL_SEC[opts.interval];
-  const want = opts.category;
+  // 旧的原始标签(「Iran」)也认:归到一级品类再查。
+  const want =
+    opts.category == null ? null : canonicalCategory(opts.category);
   // 一个品类的这几张,SQL 里先按品类筛(不分大小写;other 是 '')。
   const catSql =
     want == null

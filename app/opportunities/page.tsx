@@ -37,6 +37,7 @@ import {
   parsePreset,
   presetCounts,
   presetEntries,
+  type OppListed,
   type OppScope,
 } from "./opportunitiesView";
 
@@ -138,7 +139,7 @@ export default function OpportunitiesPage() {
     [board, scope],
   );
 
-  const marketCol = useMemo<DataColumn<OppMarket>>(
+  const marketCol = useMemo<DataColumn<OppListed<OppMarket>>>(
     () => ({
       key: "title",
       label: t("市场"),
@@ -152,6 +153,7 @@ export default function OpportunitiesPage() {
         { label: t("市场"), value: (r) => r.title },
         { label: "conditionId", value: (r) => r.conditionId },
         { label: t("品类"), value: (r) => r.category },
+        { label: t("同场另有"), value: (r) => r.more },
       ],
       render: (r) => (
         <div className="mk-cell__body">
@@ -171,6 +173,21 @@ export default function OpportunitiesPage() {
                 <span>{r.eventTitle}</span>
               </>
             ) : null}
+            {r.more > 0 && r.eventSlug ? (
+              <>
+                {" "}
+                <a
+                  href={`/event/${encodeURIComponent(r.eventSlug)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={t(
+                    "同一场比赛、同一个事件只列最靠前的一个市场。点开看这个事件的全部市场。",
+                  )}
+                >
+                  {t("同场还有 {n} 个", { n: count(r.more) })}
+                </a>
+              </>
+            ) : null}
           </div>
         </div>
       ),
@@ -179,7 +196,7 @@ export default function OpportunitiesPage() {
   );
 
   // 阶梯倒挂（Y12 / T35）：这个市场是某条阈值阶梯倒挂的一腿时，扣费后每股最大的差额；点开是事件页的隐含分布。
-  const ladderCol = useMemo<DataColumn<OppMarket>>(
+  const ladderCol = useMemo<DataColumn<OppListed<OppMarket>>>(
     () => ({
       key: "ladder",
       label: t("阶梯倒挂"),
@@ -209,9 +226,9 @@ export default function OpportunitiesPage() {
   const sideText = (r: OppMarket, side: 0 | 1): string =>
     (side === 0 ? r.outcome0 : r.outcome1) ?? (side === 0 ? "Yes" : "No");
 
-  const buyingCols = useMemo<DataColumn<SmartBuyingRow>[]>(
+  const buyingCols = useMemo<DataColumn<OppListed<SmartBuyingRow>>[]>(
     () => [
-      marketCol as DataColumn<SmartBuyingRow>,
+      marketCol as DataColumn<OppListed<SmartBuyingRow>>,
       {
         key: "net",
         label: t("聪明钱 24h 净买入"),
@@ -257,7 +274,7 @@ export default function OpportunitiesPage() {
         key: "gap",
         label: t("离均价"),
         tip: t(
-          "现价减聪明钱均价。只列不超过 +3¢ 的：价格还没走远；负数是现价比它们的均价还便宜。",
+          "现价减聪明钱均价。只列 −10¢ 到 +3¢ 之间的：价格还没走远；负数是现价比它们的均价还便宜，低得更多的多半是这一边快输掉了，不列。",
         ),
         align: "right",
         firstDir: "asc",
@@ -285,9 +302,9 @@ export default function OpportunitiesPage() {
     [t, marketCol],
   );
 
-  const vsCols = useMemo<DataColumn<SmartVsOutsideRow>[]>(
+  const vsCols = useMemo<DataColumn<OppListed<SmartVsOutsideRow>>[]>(
     () => [
-      marketCol as DataColumn<SmartVsOutsideRow>,
+      marketCol as DataColumn<OppListed<SmartVsOutsideRow>>,
       {
         key: "smartNet",
         label: t("聪明钱净持仓"),
@@ -357,9 +374,9 @@ export default function OpportunitiesPage() {
     [t, marketCol, nowSec],
   );
 
-  const tailCols = useMemo<DataColumn<TailYieldRow>[]>(
+  const tailCols = useMemo<DataColumn<OppListed<TailYieldRow>>[]>(
     () => [
-      marketCol as DataColumn<TailYieldRow>,
+      marketCol as DataColumn<OppListed<TailYieldRow>>,
       {
         key: "lead",
         label: t("领先"),
@@ -434,9 +451,9 @@ export default function OpportunitiesPage() {
     [t, marketCol, nowSec, board?.riskPublic],
   );
 
-  const followCols = useMemo<DataColumn<FollowRow>[]>(
+  const followCols = useMemo<DataColumn<OppListed<FollowRow>>[]>(
     () => [
-      marketCol as DataColumn<FollowRow>,
+      marketCol as DataColumn<OppListed<FollowRow>>,
       {
         key: "follow",
         label: t("可跟"),
@@ -476,19 +493,19 @@ export default function OpportunitiesPage() {
   );
 
   const buyingColsL = useMemo(
-    () => [...buyingCols, ladderCol as DataColumn<SmartBuyingRow>],
+    () => [...buyingCols, ladderCol as DataColumn<OppListed<SmartBuyingRow>>],
     [buyingCols, ladderCol],
   );
   const vsColsL = useMemo(
-    () => [...vsCols, ladderCol as DataColumn<SmartVsOutsideRow>],
+    () => [...vsCols, ladderCol as DataColumn<OppListed<SmartVsOutsideRow>>],
     [vsCols, ladderCol],
   );
   const tailColsL = useMemo(
-    () => [...tailCols, ladderCol as DataColumn<TailYieldRow>],
+    () => [...tailCols, ladderCol as DataColumn<OppListed<TailYieldRow>>],
     [tailCols, ladderCol],
   );
   const followColsL = useMemo(
-    () => [...followCols, ladderCol as DataColumn<FollowRow>],
+    () => [...followCols, ladderCol as DataColumn<OppListed<FollowRow>>],
     [followCols, ladderCol],
   );
 
@@ -517,7 +534,7 @@ export default function OpportunitiesPage() {
     switch (preset) {
       case "smartBuying":
         return (
-          <DataTable<SmartBuyingRow>
+          <DataTable<OppListed<SmartBuyingRow>>
             id="opp-smart-buying"
             ariaLabel={t("聪明钱在买，价格还没走远")}
             columns={buyingColsL}
@@ -540,7 +557,7 @@ export default function OpportunitiesPage() {
         );
       case "smartVsOutside":
         return (
-          <DataTable<SmartVsOutsideRow>
+          <DataTable<OppListed<SmartVsOutsideRow>>
             id="opp-smart-vs-outside"
             ariaLabel={t("聪明钱和池外持有人方向相反")}
             columns={vsColsL}
@@ -565,7 +582,7 @@ export default function OpportunitiesPage() {
         );
       case "tailYield":
         return (
-          <DataTable<TailYieldRow>
+          <DataTable<OppListed<TailYieldRow>>
             id="opp-tail-yield"
             ariaLabel={t("临近结算的高年化")}
             columns={tailColsL}
@@ -580,7 +597,7 @@ export default function OpportunitiesPage() {
         );
       case "follow":
         return (
-          <DataTable<FollowRow>
+          <DataTable<OppListed<FollowRow>>
             id="opp-follow"
             ariaLabel={t("可跟的提醒最多")}
             columns={followColsL}
@@ -592,7 +609,7 @@ export default function OpportunitiesPage() {
             capNarrow={30}
             empty={emptyFor(
               t(
-                "过去 24 小时没有「可跟」的结论。追价门槛定下来之前，结论都是不评。",
+                "过去 24 小时没有「可跟」结论、价格又在 5¢ 到 95¢ 之间的市场。追价门槛定下来之前，结论都是不评。",
               ),
             )}
           />
@@ -608,7 +625,7 @@ export default function OpportunitiesPage() {
   };
   const presetDesc: Record<OppPreset, string> = {
     smartBuying: t(
-      "聪明钱最近 24 小时在净买入一边，现价比它们的持仓均价高出不到 3¢。按净买入额排。",
+      "聪明钱最近 24 小时在净买入一边，现价比它们的持仓均价高不到 3¢、低不过 10¢。按净买入额排。",
     ),
     smartVsOutside: t(
       "聪明钱的净持仓和前 100 名持有人里池外钱包的净持仓押在相反的两边。按聪明钱净持仓排。池外持有人只算前 100 名，是下限。",
@@ -640,7 +657,7 @@ export default function OpportunitiesPage() {
           <>
             <li>
               {t(
-                "品类：四张表都只列这个品类的市场。品类下拉里的数是四张表里出现过的市场个数。",
+                "品类：四张表都只列这个品类的市场。品类下拉里的数是四张表里出现过的市场个数（归并到一场之前）。",
               )}
             </li>
             <li>
@@ -668,6 +685,11 @@ export default function OpportunitiesPage() {
                 <li>
                   {t(
                     "「池外持有人」是前 100 名持有人里不在聪明钱池子里的钱包，不等于散户；持有人接口只给前 100 名，是下限。",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "只列还没有结果的市场：除了临近结算那一张，现价都在 5¢ 到 95¢ 之间。同一场比赛、同一个事件只列最靠前的一行。",
                   )}
                 </li>
                 <li>{t("这一页不发告警、不进战绩，不是买卖建议。")}</li>

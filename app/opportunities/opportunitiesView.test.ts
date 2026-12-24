@@ -82,6 +82,30 @@ describe("机会榜页面", () => {
     ).toHaveLength(1);
   });
 
+  it("同一场只留最靠前的一行,带上另外还有几个;先筛自选再归并", () => {
+    const rows = [
+      { ...m(1, "Sports"), eventSlug: "nba-a-b-2026-12-24" },
+      { ...m(2, "Sports"), eventSlug: "nba-a-b-2026-12-24-more-markets" },
+      { ...m(3, "Sports"), eventSlug: "nba-c-d-2026-12-24" },
+      m(4, "Sports"),
+      m(5, "Sports"),
+    ];
+    const all = { cat: null, min: 2_000, watch: null };
+    expect(
+      filterOpp(rows, all, () => null).map((r) => [r.conditionId, r.more]),
+    ).toEqual([
+      ["0x1", 1],
+      ["0x3", 0],
+      ["0x4", 0],
+      ["0x5", 0],
+    ]);
+    expect(
+      filterOpp(rows, { ...all, watch: new Set(["0x2"]) }, () => null).map(
+        (r) => [r.conditionId, r.more],
+      ),
+    ).toEqual([["0x2", 0]]);
+  });
+
   it("品类下拉按市场去重计数;预设按钮上的数跟着筛选", () => {
     expect(oppCategoryOptions(board)).toEqual([
       { key: "Sports", markets: 2 },

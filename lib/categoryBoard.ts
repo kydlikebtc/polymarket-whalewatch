@@ -1,3 +1,4 @@
+import { canonicalCategory } from "./categoryTaxonomy";
 import { isDefaultRow } from "./boardLists";
 import {
   CATEGORY_SETTLED_DAYS,
@@ -547,13 +548,22 @@ export function readCategorySource(db: DB, nowSec: number): CategorySource {
   return { board: out, details };
 }
 
-/** 地址里的品类:找到了就带上它那一页的东西,没有这个品类 detail 是 null。 */
+/**
+ * 地址里的品类:找到了就带上它那一页的东西,没有这个品类 detail 是 null。归并之前的旧地址
+ * (/category/iran)打开的是它现在归到的那个品类。
+ */
 export function categoryPageOf(
   src: CategorySource,
   slug: string,
 ): CategoryPage {
+  const all = [...src.details.values()];
   return {
     ...src.board,
-    detail: findCategory([...src.details.values()], slug),
+    detail:
+      findCategory(all, slug) ??
+      findCategory(
+        all,
+        categorySlug(canonicalCategory(slug.replaceAll("-", " "))),
+      ),
   };
 }

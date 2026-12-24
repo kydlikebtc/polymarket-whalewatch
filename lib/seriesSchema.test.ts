@@ -45,6 +45,8 @@ describe("market_latest 补列", () => {
         market_id INTEGER,
         rank INTEGER NOT NULL,
         seen_at INTEGER NOT NULL,
+        category TEXT,
+        subcategory TEXT,
         price REAL
       );
       INSERT INTO market_latest (condition_id, market_id, rank, seen_at, price)
