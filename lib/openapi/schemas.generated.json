@@ -10076,6 +10076,41 @@
           "items": {
             "$ref": "#/components/schemas/RecordSettledRow"
           }
+        },
+        "status": {
+          "type": "string",
+          "x-extensible-enum": [
+            "active",
+            "leading",
+            "paused",
+            "retired"
+          ]
+        },
+        "retired": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "at": {
+              "type": "number"
+            },
+            "settled": {
+              "type": "number"
+            },
+            "wins": {
+              "type": "number"
+            },
+            "implied": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "at",
+            "settled",
+            "wins",
+            "implied"
+          ]
         }
       },
       "required": [
@@ -10087,7 +10122,9 @@
         "record",
         "realizedPnl",
         "windows",
-        "settledRecent"
+        "settledRecent",
+        "status",
+        "retired"
       ]
     },
     "RecordResponse": {

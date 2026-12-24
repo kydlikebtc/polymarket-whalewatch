@@ -50,6 +50,7 @@ import {
   settleAbilityBets,
 } from "../lib/abilityList";
 import { fetchAbilityPositions } from "../lib/abilityPositions";
+import { maybeRetireStrategies } from "../lib/strategyRetire";
 import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { rereadVia } from "../lib/orders/reread";
@@ -851,6 +852,10 @@ export function startAlertEngine(): void {
       // 今天的行），刚变成「可以开」的各发一条运维消息。
       maybeGateDaily(db, sendOps).catch((e) =>
         console.error("[gate-daily] failed", e),
+      );
+      // 策略退役(R7,lib/strategyRetire.ts):一天判一次,结算满 200 笔没赢过预期的从推送里撤下。
+      maybeRetireStrategies(db, sendOps).catch((e) =>
+        console.error("[strategy-retire] failed", e),
       );
       maybeDailySelfCheck(db, sendOps, undefined, {
         publicUrl: cfg.publicUrl,

@@ -583,6 +583,11 @@ key 的信号目录里，`heavy_order` 这个 `source` 取值也就不会出现�
 
 各档持仓会重叠，**战绩不可跨档相加**。当前对外放开的档见 §4 实时状态表。
 
+**档位会自动退役**（2026-12-24 起）：一档的纸面跟单结算满 200 笔（近 30 天，不满就往前补到最近 200 笔）、赢的
+次数不高于按买入价本来该赢的次数，就停止推送，一天判一次。停推之后不再有新的 `entry`；停推之前发出的信号照常有
+`settle`，`GET /api/signals` 里再保留 14 天。§4 的实时状态表和 `/api/record` 的 `status` 会反映出来。运营方可以
+重新打开，从那一刻重新攒样本。所以请按 `code` 处理某一档不再出现的情况，不要当成报错。
+
 #### ⚠️ 认档请用 `code`，别用 `id`
 
 三个字段能标识一档，但**只有 `code` 该被写进你的代码**：
@@ -942,7 +947,16 @@ interface RecordFeed {
       realizedPnl: number | null;
       settledAt: number;
     }[]; // 最多 10 条
-  }[];
+    status: "active" | "leading" | "retired" | "paused"; // 这一档现在的状态（2026-12-24 追加，additive）
+    //   leading = 推送中，而且目前领先：结算满 100 笔、赢过买入价对应的预期、超出最多的一档，最多一个
+    //   retired = 结算满 200 笔没有赢过预期，已自动停推，后台继续记；paused = 运营方关掉了推送
+    retired: {
+      at: number; // 停推时刻，unix 秒
+      settled: number; // 停推时的读数（纸面跟单的结算，不是上面 record 的分母）
+      wins: number;
+      implied: number;
+    } | null; // 没有退役是 null
+  }[]; // 顺序：leading 在前，其余按 id，停推的在后
   digest: { day: string | null; tail: string | null }; // 存证链尾
   digests: {
     // 逐日存证行，最近 30 天，按 day 倒序（2026-09-07 追加，additive）。
@@ -1569,6 +1583,10 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-12-24** 策略档位会自动退役（§8.3）：纸面跟单结算满 200 笔、赢的次数不高于买入价对应的预期，就停止推送，
+  后台继续记。`GET /api/record` 的每个档位新增 `status` 和 `retired`，顺序改成目前领先的在前、停推的在后；
+  `GET /api/signals` 的 `strategies` 让退役的档再保留 14 天，只为走完已发出信号的结算，不再有新的 `entry`。旧字段不变
+  （additive）。
 - **2026-12-24** `GET /api/record` 的每个档位新增 `windows`（§13）：近 30 天、近 90 天、全部各一组发出条数、战绩和
   纸面盈亏，一组里框的是同一批信号。旧字段不变（additive）。
 - **2026-12-24** 品类归并：所有端点的 `category` 只剩一级品类（Politics、Sports、World……）和没有品类的

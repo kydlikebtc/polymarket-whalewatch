@@ -29,6 +29,13 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
   "入场价本身就是市场给的概率,跑赢它才是本事 —— 所以命中数旁必印市场同价位预期;基准% = 市场预期命中数 ÷ 已结算数":
     "The entry price is the market's own probability, and only beating it counts, so the hit count always comes with what the market expected at the same prices; baseline % = expected hits ÷ settled",
   公开信号战绩: "Public signal record",
+  目前领先: "Leading now",
+  已退役: "Retired",
+  已停推: "Alerts off",
+  "推送中的策略里，结算满 100 笔、赢过买入价对应的预期、超出最多的一个。领先不等于已经证明有效，看下面的判词。":
+    "Of the strategies still sending alerts, the one that beats its entry prices by the most, with at least 100 settled. Leading is not proof that it works: read the verdict below.",
+  "{day} 从推送里撤下：纸面跟单结算 {settled} 笔，赢 {wins}，按买入价本来该赢 {implied}，没有赢过预期。后台继续记，已发出的信号照常结算。":
+    "Alerts stopped on {day}: {settled} paper trades settled, {wins} won, and the entry prices alone implied {implied}, so it did not beat them. It is still recorded in the background, and signals already sent will settle as usual.",
   "分母:只含已结算信号,盈亏 $0 的平局不入;":
     "Denominator: settled signals only; $0 pushes are left out;",
   前链接不上: "does not chain to the day before",

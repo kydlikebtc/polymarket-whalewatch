@@ -43,6 +43,8 @@ export interface StrategyPushRow {
    * 「影子档 · 只做纸面记录」、不放推送开关;其余行的字节和改动前一样。
    */
   shadow?: true;
+  /** 自动退役的时刻(R7,lib/strategyRetire.ts);只有退役的档有这个键。 */
+  retiredAt?: number;
 }
 
 export interface RecentSignalRow {
@@ -440,10 +442,19 @@ export function setStrategyPush(
   db: DB,
   strategyId: number,
   enabled: boolean,
+  nowSec: number = Math.floor(Date.now() / 1000),
 ): boolean {
+  // 重新打开一档退役的(R7):退役标记清掉,从现在起重新攒样本,不然第二天又会被撤。
   const res = db
-    .prepare("UPDATE follow_strategies SET push_enabled = ? WHERE id = ?")
-    .run(enabled ? 1 : 0, strategyId);
+    .prepare(
+      `UPDATE follow_strategies
+          SET push_enabled = @on,
+              push_resumed_at = CASE WHEN @on = 1 AND retired_at IS NOT NULL THEN @now ELSE push_resumed_at END,
+              retired_reading = CASE WHEN @on = 1 THEN NULL ELSE retired_reading END,
+              retired_at = CASE WHEN @on = 1 THEN NULL ELSE retired_at END
+        WHERE id = @id`,
+    )
+    .run({ on: enabled ? 1 : 0, id: strategyId, now: nowSec });
   return res.changes === 1;
 }
 
@@ -459,7 +470,7 @@ export function buildAdminSignalOverview(
   const strategies = (
     db
       .prepare(
-        "SELECT id, name, enabled, push_enabled, params_json FROM follow_strategies ORDER BY id",
+        "SELECT id, name, enabled, push_enabled, params_json, retired_at FROM follow_strategies ORDER BY id",
       )
       .all() as {
       id: number;
@@ -467,6 +478,7 @@ export function buildAdminSignalOverview(
       enabled: number;
       push_enabled: number;
       params_json: string | null;
+      retired_at: number | null;
     }[]
   ).map((st): StrategyPushRow => {
     const counts = db
@@ -510,6 +522,9 @@ export function buildAdminSignalOverview(
         sentPublic: sentBy("tg_public"),
       },
       ...(isShadowParams(st.params_json) ? { shadow: true as const } : {}),
+      ...(st.push_enabled !== 1 && st.retired_at != null
+        ? { retiredAt: st.retired_at }
+        : {}),
     };
   });
 

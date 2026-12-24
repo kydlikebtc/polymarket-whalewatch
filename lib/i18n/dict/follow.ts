@@ -58,6 +58,7 @@ export const DICT_FOLLOW: Record<string, string> = {
   反向对照: "Inverse control",
   本窗口领先: "Leading this window",
   已停用: "Disabled",
+  "已退役 · 不再推送": "Retired · no alerts",
   尚无已结算仓位: "No settled positions yet",
   "持有 {n} 仓 · 等待首次结算": "{n} open · awaiting the first settlement",
   尚无仓位: "No positions yet",

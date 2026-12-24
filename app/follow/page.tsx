@@ -173,6 +173,8 @@ type FollowStrategyView = {
   id: number;
   name: string;
   enabled: boolean;
+  // 自动退役(R7):推送停了,纸面照记。
+  retired: boolean;
   /** 反事实退出摘要(服务端算好;null/缺失 = 回填中,面板第⑧块省略)。 */
   exitCounterfactual?: ExitCounterfactualSummary | null;
   /** 衰变哨兵(服务端序贯监控;缺失 = 现算降级,徽章与哨兵 Metric 省略)。 */
@@ -1637,6 +1639,8 @@ function StrategyCard({
           </Tag>
         ) : null}
         {!s.enabled ? <Tag variant="warn">{t("已停用")}</Tag> : null}
+        {/* 退役(R7):结算满 200 笔没赢过预期,推送停了,这里照记。灰底:它说的是身份,不是要留神的口径。 */}
+        {s.retired ? <Tag>{t("已退役 · 不再推送")}</Tag> : null}
         {/* 衰变哨兵徽章:只亮 watch/degraded 两态 —— ok 不发奖章(健康是
             默认预期),insufficient 不装懂(样本不足连「健康」都不敢说)。
             证据在详情面板的哨兵 Metric。两态都走琥珀:watch 与 degraded

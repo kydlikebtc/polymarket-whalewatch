@@ -38,6 +38,8 @@ function strat(over: Partial<RecordFeedStrategy> = {}): RecordFeedStrategy {
       },
     ],
     settledRecent: [],
+    status: "active",
+    retired: null,
     ...over,
   };
 }

@@ -13,7 +13,7 @@ import { composeOverviewPlain, currentOverviewDigest, OVERVIEW_TITLE_MAX, overvi
 import { readGamePhases } from "./gamePhaseRead";
 import { inRanges, readPushAlertIds } from "./orders/config";
 import { listDelayedOrderCards, listLiveOrderEvents, orderDelayedSince } from "./orders/discord";
-import { pushableSql } from "./shadowStrategy";
+import { maySendStrategyEvent, settleableSql } from "./shadowStrategy";
 import { perpsWhaleDiscordEvents } from "./perps/whaleChannel";
 import { perpsLiqDiscordEvents } from "./perps/liqChannel";
 export interface DiscordEvent {
@@ -180,10 +180,13 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
     }[];
     for (const w of wallets)
         add(event(db, { eventKey: `discovery:${w.address.toLowerCase()}`, kind: "discovery", emittedAt: w.updated_at, title: `钱包 ${w.address}`, wallets: [w.address], url: discordPublicUrl() ? `${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}` : null, content: `**聪明钱发现**\n${clean(w.address)}\n来源 ${clean(w.source ?? "未知")}\n${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}\n${SIGNAL_DISCLAIMER}` }, null, ctx => composeDiscordDiscovery(w.address, w.source, ctx)));
-    const signals = db.prepare(`SELECT s.*,st.name AS strategy_name FROM strategy_signals s JOIN follow_strategies st ON st.id=s.strategy_id WHERE ${pushableSql("st")} AND ((s.emitted_at>=? AND s.emitted_at<=?) OR (s.settled=1 AND s.settled_ts>=? AND s.settled_ts<=?)) ORDER BY s.id`).all(since, nowSec, since, nowSec) as Array<Record<string, unknown>>;
+    const signals = db.prepare(`SELECT s.*,st.name AS strategy_name,st.push_enabled,st.params_json,st.retired_at FROM strategy_signals s JOIN follow_strategies st ON st.id=s.strategy_id WHERE ${settleableSql("st")} AND (st.push_enabled=1 OR s.emitted_at<st.retired_at) AND ((s.emitted_at>=? AND s.emitted_at<=?) OR (s.settled=1 AND s.settled_ts>=? AND s.settled_ts<=?)) ORDER BY s.id`).all(since, nowSec, since, nowSec) as Array<Record<string, unknown>>;
     for (const s of signals)
         for (const ev of ["entry", "settle"] as const) {
             if (ev === "settle" && s.settled !== 1)
+                continue;
+            // 已退役的档(R7)只认撤下之前发出去的账:不再发开仓,结算照发。
+            if (!maySendStrategyEvent(s as { push_enabled: number; params_json: string | null; retired_at: number | null }, ev))
                 continue;
             const ts = num(ev === "entry" ? s.emitted_at : s.settled_ts);
             if (ts == null || ts < since || ts > nowSec)

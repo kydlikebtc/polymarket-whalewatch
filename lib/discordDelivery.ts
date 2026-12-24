@@ -10,7 +10,7 @@ import { getEngineStart, getHeartbeats } from "./heartbeat";
 import { evaluateHealth } from "./health";
 import { markOrderDelayedSince, planDelayedOrderDiscord, planOrderDiscord, processDiscordOrderEdits, registerDiscordOrderMessage, type DiscordOrderPlan } from "./orders/discord";
 import type { OrderQuoteReader } from "./orders/quotes";
-import { isShadowParams } from "./shadowStrategy";
+import { maySendStrategyEvent } from "./shadowStrategy";
 import { getPerpsWhaleAlerts } from "./perps/whaleChannel";
 import { getPerpsLiqAlerts } from "./perps/liqSwitch";
 function state(db: DB, key: string): number { return Number((db.prepare("SELECT value FROM discord_state WHERE key=?").get(key) as {
@@ -61,12 +61,13 @@ function authorized(db: DB, job: Job, event: DiscordEvent, now: number): Discord
     if (event.kind === "perps_liquidation" && !getPerpsLiqAlerts(db))
         return null;
     if (event.strategyId) {
-        const strategy = db.prepare("SELECT push_enabled, params_json FROM follow_strategies WHERE id=?").get(event.strategyId) as {
+        const strategy = db.prepare("SELECT push_enabled, params_json, retired_at FROM follow_strategies WHERE id=?").get(event.strategyId) as {
             push_enabled: number;
             params_json: string | null;
+            retired_at: number | null;
         } | undefined;
-        // 影子档(拆单聚合 P23)开关被手工改成 1 也不发。
-        if (strategy?.push_enabled !== 1 || isShadowParams(strategy.params_json))
+        // 影子档(拆单聚合 P23)开关被手工改成 1 也不发;已退役的档(R7)只发结算。
+        if (!maySendStrategyEvent(strategy, event.signalEvent))
             return null;
     }
     if (discordDueAt(event, route) > now) {

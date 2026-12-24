@@ -70,6 +70,7 @@ type StrategyRow = {
   enabled: number;
   params_json: string | null;
   created_at: number | null;
+  retired_at: number | null;
 };
 
 // follow_positions row read for the view: exactly the FollowPositionRow columns
@@ -116,7 +117,7 @@ export async function GET(req: Request) {
     try {
       const strategies = db
         .prepare(
-          "SELECT id, name, enabled, params_json, created_at FROM follow_strategies ORDER BY id",
+          "SELECT id, name, enabled, params_json, created_at, retired_at FROM follow_strategies ORDER BY id",
         )
         .all() as StrategyRow[];
 

@@ -442,6 +442,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The public record of published signals — with a daily evidence chain, reconciliation welcome.",
   "已发布信号按档位汇总，近 30 天、近 90 天、全部各一行：条数、命中率和基准、对市场超额与 σ、纸面盈亏。一行里的几个数是同一批信号；不到 30 条只写几中几，不给百分数。":
     "Published signals aggregate per tier into one row each for the last 30 days, the last 90 days and all time: count, hit rate and baseline, excess vs market with σ, and paper P&L. Every figure in a row covers the same signals; below 30 settled you get a count, not a percentage.",
+  "退役和领先：结算满 200 笔、赢的次数不高于买入价对应的预期的档位自动停止推送，标「已退役」排到最后，后台继续记；推送中超出预期最多的标「目前领先」排在最前。领先不等于证明有效，仍要看 σ。":
+    "Retired and leading: a tier with 200 settled trades that won no more often than its entry prices implied stops sending alerts by itself, is marked Retired and moves to the end while its record goes on. The tier furthest ahead of its entry prices is marked Leading now and comes first. Leading is not proof: still look at the σ.",
   "每日 digest 存证链：当天信号集合的哈希尾巴公开可见，事后无法悄悄改历史。":
     "The daily digest chain: the hash tail of each day's signal set is public — history cannot be quietly rewritten afterwards.",
   "结算雷达：已发布、还没结算的信号所在市场走到 UMA 结算的哪一步——「即将结算」列挑战期里的提议，「争议中」列被质疑或交 UMA 投票的市场。":
