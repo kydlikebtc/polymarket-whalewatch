@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   positionShares,
   positionRealizedPnl,
+  positionNetAfterCosts,
   positionSlippage,
   qualifyingGroups,
   latestPriceByAsset,
@@ -35,6 +36,50 @@ describe("follow single-position P&L", () => {
   it("slippage 零入场价 → 0(防除零)", () => {
     // shares=0 → 0*(0-0.57) 在 JS 里是 -0,数值上即 0;用 toBeCloseTo 免去符号零之争。
     expect(positionSlippage(0, 0.57, 500)).toBeCloseTo(0);
+  });
+  it("slippage 单仓封在 ±本金之间 —— 零点几美分的入场价不能把合计带到天文数字", () => {
+    // 未封顶时:500/0.001 × (0.001 − 0.6) = −$299,500。
+    expect(positionSlippage(0.001, 0.6, 500)).toBe(-500);
+    // 正的一侧天然不超过本金。
+    expect(positionSlippage(0.6, 0.001, 500)).toBeLessThan(500);
+    // 没到封顶线的负值原样保留。
+    expect(positionSlippage(0.5, 0.6, 500)).toBeCloseTo(-100);
+  });
+});
+
+describe("positionNetAfterCosts —— 扣除成本后的单仓盈亏", () => {
+  const p = {
+    size_usd: 100,
+    entry_price: 0.5,
+    exit_price: 1,
+    realized_pnl: 100,
+    fee_usd: 2.5,
+    exec_price: null as number | null,
+  };
+  it("没有盘口快照:已实现盈亏减协议费", () => {
+    expect(positionNetAfterCosts(p)).toBeCloseTo(97.5);
+  });
+  it("有盘口快照:按模拟吃单均价重算份额,再减协议费", () => {
+    // 100/0.52 = 192.3 份,兑付 $192.31,净 92.31,再减 2.5。
+    expect(positionNetAfterCosts({ ...p, exec_price: 0.52 })).toBeCloseTo(
+      100 / 0.52 - 100 - 2.5,
+    );
+  });
+  it("输掉的仓最多亏本金加手续费,滑点不会让它亏得更多", () => {
+    expect(
+      positionNetAfterCosts({
+        ...p,
+        exit_price: 0,
+        realized_pnl: -100,
+        exec_price: 0.52,
+      }),
+    ).toBeCloseTo(-102.5);
+  });
+  it("费用未知返回 null;退出价缺失回到已实现盈亏", () => {
+    expect(positionNetAfterCosts({ ...p, fee_usd: null })).toBeNull();
+    expect(
+      positionNetAfterCosts({ ...p, exit_price: null, exec_price: 0.52 }),
+    ).toBeCloseTo(97.5);
   });
 });
 
@@ -172,11 +217,9 @@ describe("computeStrategyMetrics 协议费", () => {
     expect(m.feeUnknown).toBe(1);
   });
 
-  it("slippageCostSettled 只算已结算仓 —— 三档相减必须同口径", () => {
-    // slippageCost 覆盖 open+settled(追价成本在进场即产生),但 totalRealized
-    // 与 feeCost 只覆盖 settled。「净盈亏(含追价+协议费)」若拿全量追价成本去
-    // 减已结算盈亏,等于把还没结算的仓的成本提前记进已结算账 —— 三个数必须
-    // 同口径才能相减。
+  it("slippageCostSettled 只算已结算仓", () => {
+    // slippageCost 覆盖 open+settled(追价成本在进场即产生);成本分解那一屏全是
+    // 已结算口径,用的是这一个。
     const positions = [
       pos({ status: "settled", entry_price: 0.6, smart_avg_price: 0.5 }),
       pos({
@@ -210,10 +253,9 @@ describe("computeStrategyMetrics 协议费", () => {
     expect(m.feeUnknown).toBe(1);
   });
 
-  it("netAfterCostsCovered 只在费用已知的子集上算三项 —— 老仓不拖累指标可用性", () => {
+  it("netAfterCostsCovered 只在费用已知的子集上算 —— 老仓不拖累指标可用性", () => {
     // 老仓永不回填费用,若沿用「有一个未知就整档留白」,这个指标会因为历史
-    // 仓的存在而永远不亮。改为限定子集:三项同口径、数字自洽,覆盖率另行披露。
-    const per = (500 / 0.6) * 0.1; // 单仓追价成本
+    // 仓的存在而永远不亮。改为限定子集,覆盖率另行披露。
     const m = computeStrategyMetrics(
       [
         pos({
@@ -229,7 +271,30 @@ describe("computeStrategyMetrics 协议费", () => {
     );
     expect(m.feeSamples).toBe(1);
     expect(m.feeUnknown).toBe(1);
-    expect(m.netAfterCostsCovered).toBeCloseTo(100 - per - 12.5);
+    // 追价成本(入场 0.6 vs 聪明钱 0.5)不在里面:realized_pnl 本来就是按 0.6 算的。
+    expect(m.netAfterCostsCovered).toBeCloseTo(100 - 12.5);
+    expect(m.netExecSamples).toBe(0);
+  });
+
+  it("入场价远低于聪明钱均价的仓不会把净额抬上天(2026-12-24 的线上情形)", () => {
+    // 一仓输光:入场 0.1¢、聪明钱均价 60¢。以前净额 = −100 + 59,900 − 费用。
+    const m = computeStrategyMetrics(
+      [
+        pos({
+          size_usd: 100,
+          entry_price: 0.001,
+          smart_avg_price: 0.6,
+          exit_price: 0,
+          realized_pnl: -100,
+          fee_usd: 4,
+          exec_price: 0.002,
+        }),
+      ],
+      {},
+    );
+    expect(m.netAfterCostsCovered).toBeCloseTo(-104);
+    expect(m.netExecSamples).toBe(1);
+    expect(m.slippageCost).toBe(-100);
   });
 });
 

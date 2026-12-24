@@ -223,8 +223,10 @@ export const DICT_ALERTS: Record<string, string> = {
   "各类告警 10 分钟、1 小时、24 小时后的方向命中率":
     "Direction hit rate of each alert type 10 minutes, 1 hour and 24 hours later",
   // /record「大额提醒战绩 · 三层并排」（拆单聚合 S23，P21）；表格的键在 wallet 分片
-  大额提醒: "Large-trade alerts",
-  聪明钱提醒: "Smart-money alerts",
+  名单外大额提醒: "Large trades by unlisted wallets",
+  "聪明钱提醒（名单内的钱包）": "Smart-money alerts (listed wallets)",
+  "这段时间只推了聪明钱名单里的钱包，名单外的大额一条都没有推过，所以没有那一组。":
+    "Only wallets on the smart-money list were pushed in this window; no large trade by an unlisted wallet was sent, so that group is left out.",
   "大额提醒战绩 · 三层并排": "Large alert record · three layers side by side",
   "提醒，不是策略信号 · 近 {d} 天":
     "Alerts, not strategy signals · last {d} days",

@@ -1,5 +1,5 @@
 {
-  "contractDate": "2026-12-18",
+  "contractDate": "2026-12-24",
   "schemas": {
     "AccumBuy": {
       "type": "object",
@@ -10065,6 +10065,12 @@
             "null"
           ]
         },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RecordWindow"
+          }
+        },
         "settledRecent": {
           "type": "array",
           "items": {
@@ -10080,6 +10086,7 @@
         "pushedCount",
         "record",
         "realizedPnl",
+        "windows",
         "settledRecent"
       ]
     },
@@ -10188,6 +10195,47 @@
         "won",
         "realizedPnl",
         "settledAt"
+      ]
+    },
+    "RecordWindow": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/components/schemas/RecordWindowKey"
+        },
+        "days": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pushed": {
+          "type": "number"
+        },
+        "record": {
+          "$ref": "#/components/schemas/SignalRecord"
+        },
+        "realizedPnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "days",
+        "pushed",
+        "record",
+        "realizedPnl"
+      ]
+    },
+    "RecordWindowKey": {
+      "type": "string",
+      "x-extensible-enum": [
+        "30d",
+        "90d",
+        "all"
       ]
     },
     "ReplayMarker": {

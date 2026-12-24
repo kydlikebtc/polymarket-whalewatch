@@ -32,6 +32,8 @@ export interface DiscordEvent {
     strategyId: number | null;
     signalId?: number;
     signalEvent?: "entry" | "settle";
+    /** 名单内钱包的逐笔大额（alerts.type = 'smart'）；只给提醒延迟分类用，频道和路由不分这一层。 */
+    smart?: true;
     /** 合单事件（拆单聚合 S11）：投递时按这条链此刻的样子渲染，投递后登记消息编号、之后原地编辑。 */
     order?: {
         rootId: number;
@@ -147,7 +149,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
         const personal = opts.fillStream && kind === "large" ? { ...(pushed ? { stream: "fill" as const } : {}), trade: { side: p.side === "SELL" ? "SELL" as const : p.side === "BUY" ? "BUY" as const : null, price, asset: str(p.asset) } } : {};
         // Consensus/cohort producers may delete and reinsert a row after a TG failure.
         // The source identity survives that retry; the SQLite row id does not.
-        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content, ...personal }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i], ...(verdicts.has(a.id) ? { verdictLine: verdicts.get(a.id) } : {}) }, ctx)));
+        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content, ...(a.type === "smart" ? { smart: true as const } : {}), ...personal }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i], ...(verdicts.has(a.id) ? { verdictLine: verdicts.get(a.id) } : {}) }, ctx)));
     }
     // 合单事件：类别仍是 large，路由的最小金额按事件发生时的链累计比。正文在投递时按链此刻的样子
     // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。有延迟的路由（S16）不收

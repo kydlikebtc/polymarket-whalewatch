@@ -129,6 +129,8 @@ describe("alert_latency", () => {
 
   it("Discord 事件归类；格式化", () => {
     expect(latencyKindOf({ kind: "large" })).toBe("large");
+    // 名单内钱包的逐笔大额和 Telegram 一样归聪明钱。
+    expect(latencyKindOf({ kind: "large", smart: true })).toBe("smart");
     expect(latencyKindOf({ kind: "large", order: { rootId: 1 } })).toBe(
       "order",
     );

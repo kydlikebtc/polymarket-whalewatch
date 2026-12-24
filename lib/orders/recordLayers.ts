@@ -85,6 +85,11 @@ export interface AlertRecordLayers {
   windowDays: number;
   /** 窗口里大额、聪明钱提醒的行数（含没结算的）；是 0 时页面不放这个面板。 */
   alerts: number;
+  /**
+   * 其中名单外大额（alerts.type = 'large'）几条。0 = 这段时间没有推过名单外的钱包，多半是提醒条件开了
+   * 「仅聪明钱」：这时每一条大额都记成 smart，large 那一组永远没有样本，页面不放它。
+   */
+  largeAlerts: number;
   large: LayerSet;
   smart: LayerSet;
   since: number | null;
@@ -791,6 +796,7 @@ export function loadAlertRecordLayers(
   return {
     windowDays: RECORD_LAYER_RULES.windowDays,
     alerts: rows.filter((r) => r.ts >= since).length,
+    largeAlerts: rows.filter((r) => r.ts >= since && r.type === "large").length,
     large: layersOf("large"),
     smart: layersOf("smart"),
     since: readOrderRecordSince(db),

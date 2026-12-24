@@ -124,8 +124,10 @@ type StrategyMetrics = {
   slippageCost: number;
   // 已结算仓口径的追价成本(与全量 slippageCost 区分)。
   slippageCostSettled: number;
-  // 「含追价+协议费」净额,只覆盖协议费已知的那批已结算仓(见 lib/follow)。
+  // 扣掉执行滑点和协议费的净额,只覆盖协议费已知的那批已结算仓(见 lib/follow)。
   netAfterCostsCovered: number;
+  // 上面那批仓里有几仓带盘口快照;旧响应没有这个字段。
+  netExecSamples?: number;
   // 协议 taker 费(2026-08 起采集)。feeSamples 是覆盖率分子 —— 上线前的
   // 老仓 fee_usd 为 null,「含协议费」一档必须带着 n= 一起读。
   feeCost: number;
@@ -140,12 +142,12 @@ type StrategyMetrics = {
   byCategory: Record<string, { realized: number; settledCount: number }>;
 };
 
-// 基金式档案(镜像 lib/follow 的 FundMetrics):成立/运行/峰值占用/年化。
+// 基金式档案(镜像 lib/follow 的 FundMetrics):成立/运行/峰值占用。接口里还有年化字段,页面不再
+// 展示(2026-12-24:几周的样本折成一年会读出 +843%、−630% 这种没有意义的数)。
 type FundMetrics = {
   startTs: number | null;
   runDays: number | null;
   maxConcurrentUsd: number;
-  annualizedRoi: number | null;
 };
 
 // 账户推演(镜像 lib/follow 的 AccountSimRow/AccountPlan):备多少钱→接住多少。
@@ -155,7 +157,6 @@ type AccountSimRow = {
   missed: number;
   realizedPnl: number;
   missedPnl: number;
-  annualizedRoi: number | null;
   utilization: number | null;
 };
 
@@ -315,8 +316,8 @@ function fmtDate(ts: number): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
-// 年化收益率:±X%。|值|≥100% 取整(±1825% 不需要小数),否则一位小数。
-function fmtAnnualized(r: number): string {
+// 收益率:±X%。|值|≥100% 取整,否则一位小数。
+function fmtReturn(r: number): string {
   const pct = Math.abs(r * 100);
   return `${r >= 0 ? "+" : MINUS}${pct.toFixed(pct >= 100 ? 0 : 1)}%`;
 }
@@ -335,8 +336,9 @@ function pnlTone(n: number): "up" | "down" {
 
 // 单仓追价成本(旧称跟单滑点,美元)= 份额 ×(自己入场价 − 聪明钱建仓均价)。
 // 与 lib/follow 的 positionSlippage 同口径,此处就地计算,避免把 server lib 引入客户端。
+// 负的一侧封到 −本金(理由见 positionSlippage)。
 function rowSlippage(p: FollowPositionRow): number {
-  return p.shares * (p.entry_price - p.smart_avg_price);
+  return Math.max(p.shares * (p.entry_price - p.smart_avg_price), -p.size_usd);
 }
 
 // 单仓追价 ¢ 差 =(自己入场价 − 聪明钱建仓均价)× 100 —— 看板主显示口径。
@@ -1726,25 +1728,9 @@ function StrategyCard({
               )
             }
           />
-          {/* 平均年化:小样本外推极不可靠(真实数据出现过 2.6 天窗口外推
-              +20205% 的先例)。title 里把「短窗口外推不可靠」原样带上——与
-              战绩全景的同一个 Metric 完全同源,不是另写一份可能措辞不一致
-              的说明。 */}
-          <Metric
-            label={t("平均年化")}
-            title={t(
-              "结算净值 ÷ 峰值占用资金 × 365 ÷ 运行天数。把策略当一只小基金:按历史峰值备足本金、自成立日起折算年化。短窗口/小样本外推极不可靠,仅供横向对比;无结算仓或运行不足 1 天显示 —",
-            )}
-            value={
-              fund?.annualizedRoi == null ? (
-                <span className="muted">—</span>
-              ) : (
-                <span className={pnlTone(fund.annualizedRoi)}>
-                  {fmtAnnualized(fund.annualizedRoi)}
-                </span>
-              )
-            }
-          />
+          {/* 扣掉执行滑点和协议费的净额。这一格原来是「平均年化」:几周的样本
+              折成一年,线上读出过 +843% 和 −630%,2026-12-24 起去掉。 */}
+          <NetAfterCostsMetric m={m} brief />
           {/* 胜率与它的 Wilson 区间分成值行/副行:50% / 8 仓 和 58% / 24 仓
               不该长得一样重,区间宽度就是这份轻重。 */}
           <Metric
@@ -1889,14 +1875,60 @@ function computeDelayExecAverages(
   };
 }
 
+/** 扣掉执行滑点和协议费的净盈亏,卡片、战绩全景、成本分解的链尾用同一格。 */
+function NetAfterCostsMetric({
+  m,
+  label,
+  big,
+  brief,
+  span2,
+}: {
+  m: StrategyMetrics;
+  label?: string;
+  big?: boolean;
+  /** 卡片上只写覆盖几仓,盘口快照的覆盖留给详情。 */
+  brief?: boolean;
+  span2?: boolean;
+}) {
+  const { t } = useLang();
+  return (
+    <Metric
+      label={label ?? t("净盈亏(扣成本)")}
+      title={t(
+        "已实现盈亏再扣掉执行滑点和协议 taker 费,最接近实盘的一个数。执行滑点按开仓瞬间的盘口快照模拟吃单算,没有快照的仓按报价入场价;追价成本不再扣一次,因为已实现盈亏本来就是按我们自己的入场价算的。只算协议费已知的那批已结算仓(2026-08 起才采集,老仓不回填),覆盖几仓写在数字下面",
+      )}
+      value={
+        m.feeSamples === 0 ? (
+          <span className="muted">—</span>
+        ) : (
+          <span
+            className={pnlTone(m.netAfterCostsCovered)}
+            style={big ? { fontSize: 18 } : undefined}
+          >
+            {fmtSignedUsd(m.netAfterCostsCovered)}
+          </span>
+        )
+      }
+      sub={
+        m.feeSamples === 0
+          ? "n=0"
+          : t("覆盖 {a}/{b} 仓", { a: m.feeSamples, b: m.settledCount }) +
+            (m.netExecSamples != null && !brief
+              ? t(" · {n} 仓有盘口快照", { n: m.netExecSamples })
+              : "")
+      }
+      span2={span2}
+    />
+  );
+}
+
 /**
  * 卡片瘦身(改版 Task 2)后被下沉的 10 个指标,从原 StrategyCard 原样搬迁
  * 而来,Task 3 挂进策略详情弹窗「战绩全景」区(StrategyDetailDialog)。
  * tab 化后与净值走势同挂在「总览」tab——两者本是一体,见该函数顶部注释。
  * 用「整体搬迁函数体」而不是删掉重写,是为了保证这些 Metric 的 title
- * (例如「平均年化」那条解释了短窗外推不可靠)不经过人手转录、零丢失风险。
- * U6 之后「平均年化」这一条在卡片正文里也有一份同源渲染(见 StrategyCard),
- * 是有意的重复——详情本就该有全景,不是漏删。
+ * 不经过人手转录、零丢失风险。「净盈亏(扣成本)」在卡片正文里也有一份
+ * (同一个 NetAfterCostsMetric),是有意的重复——详情本就该有全景,不是漏删。
  *
  * delayExec 由调用方算好传入(见上面 computeDelayExecAverages 的注释),
  * 不在本函数内部重算;avgSlipCents 只在本区使用,仍然就地算。
@@ -1926,21 +1958,6 @@ function StrategyFullMetrics({
           取决于读者在问什么。跨两格的三项(胜率/哨兵/净盈亏)是因为它们的
           副行本身就长,不是因为它们更重要。 */}
       <div className="metric-grid">
-        <Metric
-          label={t("平均年化")}
-          title={t(
-            "结算净值 ÷ 峰值占用资金 × 365 ÷ 运行天数。把策略当一只小基金:按历史峰值备足本金、自成立日起折算年化。短窗口/小样本外推极不可靠,仅供横向对比;无结算仓或运行不足 1 天显示 —",
-          )}
-          value={
-            fund?.annualizedRoi == null ? (
-              <span className="muted">—</span>
-            ) : (
-              <span className={pnlTone(fund.annualizedRoi)}>
-                {fmtAnnualized(fund.annualizedRoi)}
-              </span>
-            )
-          }
-        />
         <Metric
           label={t("已结算 · 持有")}
           title={t("已结算平仓数 · 当前持仓待结算数")}
@@ -2003,7 +2020,7 @@ function StrategyFullMetrics({
         <Metric
           label={t("累计追价成本")}
           title={t(
-            "旧称「累计滑点」。份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。正=追高多付的成本;负≠捡便宜(常是行情已反向/接飞刀)。注意:这不是盘口执行滑点——纸面按报价快照成交,价差/深度等执行成本未计入。中性展示,请结合单仓 ¢ 差与已实现盈亏一起看",
+            "旧称「累计滑点」。份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。正=追高多付的成本;负≠捡便宜(常是行情已反向/接飞刀),单仓负值封到 −本金。注意:这不是盘口执行滑点——纸面按报价快照成交,价差/深度等执行成本未计入。中性展示,请结合单仓 ¢ 差与已实现盈亏一起看",
           )}
           /* 配色中性:追价成本不是盈亏,不用涨绿跌红。 */
           value={slip >= 0 ? `$${fmtUsd0(slip)}` : `${MINUS}$${fmtUsd0(-slip)}`}
@@ -2100,30 +2117,7 @@ function StrategyFullMetrics({
           }
           span2
         />
-        <Metric
-          label={t("净盈亏(含追价+协议费)")}
-          title={t(
-            "三档口径里最接近实盘的一档:已实现盈亏 − 追价成本 − 协议费。上面的「已实现盈亏」是纸面档,不含任何执行成本。⚠️ 口径范围:三项都只在【协议费已知】的那批已结算仓上计算,而不是拿部分覆盖的费用去减全量盈亏(那会得到一个介于两档之间、无法解释的数)。协议费自 2026-08 起才采集、老仓不回填,所以这一档目前只覆盖一个子集;随着老仓陆续结算完毕会自然收敛到全量",
-          )}
-          value={
-            m.feeSamples === 0 ? (
-              <span className="muted">—</span>
-            ) : (
-              <span className={pnlTone(m.netAfterCostsCovered)}>
-                {fmtSignedUsd(m.netAfterCostsCovered)}
-              </span>
-            )
-          }
-          sub={
-            m.feeSamples === 0
-              ? "n=0"
-              : t("覆盖 {a}/{b} 仓", {
-                  a: m.feeSamples,
-                  b: m.settledCount,
-                })
-          }
-          span2
-        />
+        <NetAfterCostsMetric m={m} span2 />
         <Metric
           label={t("均延迟成本")}
           title={t(
@@ -2159,7 +2153,7 @@ function StrategyFullMetrics({
         <Metric
           label={t("开始时间")}
           title={t(
-            "策略上线(成立)日期;运行时间与年化都以此为锚。老库缺创建时间时回退首仓开仓日",
+            "策略上线(成立)日期,运行时间从这天算起。老库缺创建时间时回退首仓开仓日",
           )}
           value={
             fund?.startTs != null ? (
@@ -2183,7 +2177,7 @@ function StrategyFullMetrics({
         <Metric
           label={t("最大占用资金")}
           title={t(
-            "历史上任一时刻同时持有仓位的本金峰值(扫描线口径,open 仓占用至结算才释放)。即照此策略实盘需准备的本金,也是「平均年化」的分母",
+            "历史上任一时刻同时持有仓位的本金峰值(扫描线口径,open 仓占用至结算才释放)。即照此策略实盘需准备的本金",
           )}
           value={
             fund ? (
@@ -2192,7 +2186,6 @@ function StrategyFullMetrics({
               <span className="muted">—</span>
             )
           }
-          sub={fund ? t("平均年化的分母") : undefined}
         />
       </div>
       {/* 卡底说明条压到一行:只留会改变读数的两句(成本类是成本不是盈亏、
@@ -2223,10 +2216,10 @@ const fmtPct = (u: number | null) =>
  * 不会溢出(与 StrategyFullMetrics 的指标网格同一套机制,已验证不溢出)。
  *
  * ⚠️ 这条链不是严格可加总的:四项口径互不相同(追价成本 vs 聪明钱均价、
- * 延迟成本 vs 信号形成价、执行滑点 vs 报价入场、协议费是协议抽成),链尾
- * 「净盈亏(含成本)」目前只把追价成本 + 协议费两项实际计入净额(与
- * lib/follow.ts netAfterCostsCovered 的定义一致),延迟成本/执行滑点是
- * 归因诊断读数,不重复计入——不能因为摆成一条链就暗示四项相减得到链尾数字。
+ * 延迟成本 vs 信号形成价、执行滑点 vs 报价入场、协议费是协议抽成)。链尾
+ * 「净盈亏(扣成本)」只扣执行滑点和协议费(positionNetAfterCosts);追价成本和
+ * 延迟成本是归因读数,它们已经在我们的入场价里,再扣就是重复计算 ——
+ * 不能因为摆成一条链就暗示四项相减得到链尾数字。
  */
 function CostChain({
   s,
@@ -2239,9 +2232,7 @@ function CostChain({
   const m = s.metrics;
   const { avgDelayCents, delaySamples, avgExecCents, execSamples } = delayExec;
   // 追价成本用「已结算仓」口径(slippageCostSettled),不是战绩全景那个
-  // open+settled 全量的 slippageCost —— 这条链最终要和协议费、净盈亏在
-  // 同一批已结算仓上对得上,持有中仓位还没有已实现盈亏,没有"实盘差多少"
-  // 这回事。
+  // open+settled 全量的 slippageCost —— 这一屏讲的都是已结算仓。
   const slip = m.slippageCostSettled;
   return (
     <>
@@ -2257,7 +2248,7 @@ function CostChain({
         }}
       >
         {t(
-          "只看已结算仓。链尾净盈亏只计入追价成本与协议费,延迟成本 / 执行滑点是归因诊断读数,不重复计入。",
+          "只看已结算仓。链尾 = 已实现盈亏 − 执行滑点 − 协议费。追价成本和延迟成本已经包含在我们的入场价里,只用来看钱花在哪一步,不再扣一次。",
         )}
       </div>
       <div
@@ -2267,7 +2258,7 @@ function CostChain({
         <Metric
           label={t("追价成本")}
           title={t(
-            "已结算仓的追价成本合计:份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。链的起点——我们比聪明钱买贵了多少,含拿不到的信息租金。口径与战绩全景「累计追价成本」相同但只算已结算仓,为了能与下面的协议费、净盈亏在同一批仓上相减。中性色:是成本不是盈亏",
+            "已结算仓的追价成本合计:份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。链的起点——我们比聪明钱买贵了多少,含拿不到的信息租金。口径与战绩全景「累计追价成本」相同但只算已结算仓。单仓的负值封到 −本金:入场价只剩零点几美分时,折出来的份额会把差价放大成没有意义的大数。中性色:是成本不是盈亏",
           )}
           value={slip >= 0 ? `$${fmtUsd0(slip)}` : `${MINUS}$${fmtUsd0(-slip)}`}
           sub={t("链的起点 · 已结算仓口径")}
@@ -2336,7 +2327,7 @@ function CostChain({
           }
         />
       </div>
-      {/* 链尾:净盈亏(含成本)。沉底色框与上面四项拉开层级——它是链的结论,
+      {/* 链尾:净盈亏(扣成本)。沉底色框与上面四项拉开层级——它是链的结论,
           不是并列的第五项。覆盖率标注(feeSamples/settledCount)必须跟着数字
           一起出现,否则读者会把"费用已知"的子集误读成全量,这正是
           lib/follow.ts netAfterCostsCovered 注释警告过的坑。 */}
@@ -2348,38 +2339,13 @@ function CostChain({
           borderRadius: "var(--r-btn)",
         }}
       >
-        <Metric
-          label={t("⇒ 净盈亏(含追价成本+协议费)")}
-          title={t(
-            "三档口径里最接近实盘的一档:已实现盈亏 − 追价成本 − 协议费。上面的「已实现盈亏」是纸面档,不含任何执行成本。⚠️ 口径范围:三项都只在【协议费已知】的那批已结算仓上计算,而不是拿部分覆盖的费用去减全量盈亏(那会得到一个介于两档之间、无法解释的数)。协议费自 2026-08 起才采集、老仓不回填,所以这一档目前只覆盖一个子集;随着老仓陆续结算完毕会自然收敛到全量",
-          )}
-          value={
-            m.feeSamples === 0 ? (
-              <span className="muted">—</span>
-            ) : (
-              <span
-                className={pnlTone(m.netAfterCostsCovered)}
-                style={{ fontSize: 18 }}
-              >
-                {fmtSignedUsd(m.netAfterCostsCovered)}
-              </span>
-            )
-          }
-          sub={
-            m.feeSamples === 0
-              ? "n=0"
-              : t("覆盖 {a}/{b} 仓", {
-                  a: m.feeSamples,
-                  b: m.settledCount,
-                })
-          }
-        />
+        <NetAfterCostsMetric m={m} label={t("⇒ 净盈亏(扣成本)")} big />
       </div>
       {/* 覆盖率口径是这一区最容易被误读的地方,一条说明讲清楚;「为什么只
           覆盖一个子集」的来龙去脉在链尾那格的 (?) 里。 */}
       <div className="note-strip">
         {t(
-          "三项只在协议费已知的那批已结算仓上计算(覆盖率见 n=),不是拿部分费用去减全量盈亏。",
+          "链尾只算协议费已知的那批已结算仓(覆盖几仓写在数字下面),不是拿部分费用去减全部盈亏。",
         )}
       </div>
     </>
@@ -2481,12 +2447,12 @@ function AccountPlanDialog({ acct }: { acct: AccountPlan }) {
               pct: fmtPct(acct.utilization),
             })
           : ""}
-        {suggestedRow?.annualizedRoi != null ? (
+        {suggestedRow != null && suggestedRow.accountUsd > 0 ? (
           <>
             {" · "}
-            {t("按此额度年化")}{" "}
-            <span className={pnlTone(suggestedRow.annualizedRoi)}>
-              {fmtAnnualized(suggestedRow.annualizedRoi)}
+            {t("按此额度收益率")}{" "}
+            <span className={pnlTone(suggestedRow.realizedPnl)}>
+              {fmtReturn(suggestedRow.realizedPnl / suggestedRow.accountUsd)}
             </span>
           </>
         ) : null}
@@ -2521,11 +2487,9 @@ function AccountPlanDialog({ acct }: { acct: AccountPlan }) {
               </th>
               <th
                 className="is-right"
-                title={t(
-                  "落袋 ÷ 账户额 × 365 ÷ 运行天数;无结算仓或运行不足 1 天为 —",
-                )}
+                title={t("落袋 ÷ 账户额,整个运行期的合计,不折成一年")}
               >
-                {t("年化")}
+                {t("收益率")}
               </th>
               <th
                 className="is-right"
@@ -2604,13 +2568,13 @@ function AccountPlanDialog({ acct }: { acct: AccountPlan }) {
                       {fmtSignedUsd(r.realizedPnl)}
                     </span>
                   </td>
-                  <td className="is-right" data-label={t("年化")}>
-                    {r.annualizedRoi == null ? (
-                      <span className="muted">—</span>
-                    ) : (
-                      <span className={pnlTone(r.annualizedRoi)}>
-                        {fmtAnnualized(r.annualizedRoi)}
+                  <td className="is-right" data-label={t("收益率")}>
+                    {r.accountUsd > 0 ? (
+                      <span className={pnlTone(r.realizedPnl)}>
+                        {fmtReturn(r.realizedPnl / r.accountUsd)}
                       </span>
+                    ) : (
+                      <span className="muted">—</span>
                     )}
                   </td>
                   <td className="is-right" data-label={t("效率")}>
@@ -3392,10 +3356,10 @@ function StrategyListView({
             <th
               className="is-right"
               title={t(
-                "结算净值 ÷ 峰值占用资金 × 365 ÷ 运行天数。短窗口/小样本外推极不可靠,仅供横向对比",
+                "已实现盈亏再扣掉执行滑点和协议 taker 费,最接近实盘的一个数。执行滑点按开仓瞬间的盘口快照模拟吃单算,没有快照的仓按报价入场价;追价成本不再扣一次,因为已实现盈亏本来就是按我们自己的入场价算的。只算协议费已知的那批已结算仓(2026-08 起才采集,老仓不回填),覆盖几仓写在数字下面",
               )}
             >
-              <ThHelp>{t("平均年化")}</ThHelp>
+              <ThHelp>{t("净盈亏(扣成本)")}</ThHelp>
             </th>
             <th
               className="is-right"
@@ -3541,7 +3505,7 @@ function StrategyListRow({
           <td className="is-right" data-label="ROI">
             {dash}
           </td>
-          <td className="is-right" data-label={t("平均年化")}>
+          <td className="is-right" data-label={t("净盈亏(扣成本)")}>
             {dash}
           </td>
           <td className="is-right" data-label={t("胜率")}>
@@ -3571,10 +3535,14 @@ function StrategyListRow({
               <span className="muted">—</span>
             )}
           </td>
-          <td className="is-right" data-label={t("平均年化")}>
-            {fund?.annualizedRoi != null ? (
-              <span className={pnlTone(fund.annualizedRoi)}>
-                {fmtAnnualized(fund.annualizedRoi)}
+          <td
+            className="is-right"
+            data-label={t("净盈亏(扣成本)")}
+            title={t("覆盖 {a}/{b} 仓", { a: m.feeSamples, b: m.settledCount })}
+          >
+            {m.feeSamples > 0 ? (
+              <span className={pnlTone(m.netAfterCostsCovered)}>
+                {fmtSignedUsd(m.netAfterCostsCovered)}
               </span>
             ) : (
               <span className="muted">—</span>
@@ -3865,7 +3833,7 @@ function SettledTable({
 // 持仓中「当前价」单元格(前端惰性加载,见 app/useCurrentPrices.ts)。只显示
 // 当前价 + 相对进场价的 ¢ 差(涨绿跌红),不显示浮盈美元数——这个项目的口径
 // 是「只记结算盈亏,不做浮盈」(页面页头 hint、lib/follow.ts
-// computeStrategyMetrics 顶部注释同一句话),ROI/胜率/年化/回撤/净值曲线
+// computeStrategyMetrics 顶部注释同一句话),ROI/胜率/回撤/净值曲线
 // 全部只认结算这一刻的 realized_pnl。浮盈美元数回答的是"赚了多少"(业绩),
 // 会与这条口径打架;¢ 差回答的是"这仓现在处在什么位置"(状态快照),
 // 两者不冲突,只有前者不该出现在这张表里。
@@ -3963,7 +3931,7 @@ function OpenTable({
               <th
                 className="is-right"
                 title={t(
-                  "当前市价快照(括号内为相对进场价的 ¢ 差,涨绿跌红),仅供参考——不进 ROI/胜率/年化等任何战绩口径;本页所有指标均为结算口径(只记结算盈亏,不做浮盈)。前端惰性加载,取价失败或该 token 暂无行情数据显示 —",
+                  "当前市价快照(括号内为相对进场价的 ¢ 差,涨绿跌红),仅供参考——不进 ROI/胜率等任何战绩口径;本页所有指标均为结算口径(只记结算盈亏,不做浮盈)。前端惰性加载,取价失败或该 token 暂无行情数据显示 —",
                 )}
               >
                 <ThHelp>{t("当前价")}</ThHelp>

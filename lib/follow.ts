@@ -82,6 +82,11 @@ export function positionRealizedPnl(
  * 我们跟进时比聪明钱买得更贵(entryPrice>smartAvgPrice)为正 —— 即多付出的成本。
  * 注意:这不是盘口执行滑点 —— entryPrice 是报价快照(prices-history 最近点),
  * 价差/深度等执行成本未建模,纸面盈亏相对实盘系统性偏乐观。
+ *
+ * 单仓的值封在 ±本金之间。正的一侧天然不超过本金(size × (1 − smartAvg/entry));负的一侧没有
+ * 下界:入场价只剩零点几美分时,$100 折成几十万份,再乘以和聪明钱均价的差,一仓就能到负几百万,
+ * 把整档的合计带歪(2026-12-24 线上「一边倒分歧」的合计是 −$12,482,746,而这一档从头到尾一共
+ * 只投入过 $954,500)。这种仓说明的是行情已经反向,不是省下了几百万,所以封到 −本金。
  */
 export function positionSlippage(
   entryPrice: number,
@@ -89,7 +94,31 @@ export function positionSlippage(
   sizeUsd: number,
 ): number {
   const shares = positionShares(entryPrice, sizeUsd);
-  return shares * (entryPrice - smartAvgPrice);
+  return Math.max(shares * (entryPrice - smartAvgPrice), -sizeUsd);
+}
+
+/**
+ * 单仓扣掉成本以后的已实现盈亏:有开仓瞬间盘口快照的,按模拟吃单的均价(exec_price)算份额,没有的
+ * 按报价入场价;再减协议 taker 费。费用未知返回 null(这一仓不进「扣除成本」那一档)。
+ *
+ * 不减追价成本。realized_pnl 是拿我们自己的入场价算的,比聪明钱买贵的那一段已经在里面了,再减一次
+ * 就是重复扣;入场价远低于聪明钱均价时更会反过来凭空加钱(2026-12-24 查出,见 CHANGELOG)。
+ */
+export function positionNetAfterCosts(p: {
+  size_usd: number;
+  entry_price: number;
+  exit_price: number | null;
+  realized_pnl: number | null;
+  fee_usd: number | null;
+  exec_price?: number | null;
+}): number | null {
+  if (p.fee_usd == null) return null;
+  const exec = p.exec_price;
+  const gross =
+    exec != null && Number.isFinite(exec) && exec > 0 && p.exit_price != null
+      ? positionRealizedPnl(exec, p.exit_price, p.size_usd)
+      : (p.realized_pnl ?? 0);
+  return gross - p.fee_usd;
 }
 
 /**
@@ -1417,6 +1446,8 @@ export interface FollowPositionRow {
    * 0 = 该市场确实免费。红线同 markout/exec_*:归因列,不参与 realized_pnl。
    */
   fee_usd: number | null;
+  /** 开仓瞬间按盘口快照模拟吃单的成交均价;null = 老仓或没有盘口。可选同上。 */
+  exec_price?: number | null;
   /**
    * 容量标尺:开仓瞬间 ask 簿的 +1¢/+3¢ 带内深度(USD)。null = 未知(老仓/
    * 无簿)。可选仅为兼容既有测试夹具;红线同 fee_usd。
@@ -1438,11 +1469,7 @@ export interface StrategyMetrics {
   maxDrawdown: number;
   /** 全部仓位(open+settled)的累计追价成本 —— 追价成本在进场即产生。 */
   slippageCost: number;
-  /**
-   * 只算已结算仓的追价成本。存在的唯一理由:要跟 totalRealized/feeCost
-   * (都是 settled 口径)相减出「含成本净盈亏」。拿全量去减已结算盈亏,等于
-   * 把还没结算的仓的成本提前记进已结算账。
-   */
+  /** 只算已结算仓的追价成本(成本分解那一屏全是已结算口径)。诊断读数,不参与任何相减。 */
   slippageCostSettled: number;
   /** 已结算且费用已知的仓的协议费合计(USD)。 */
   feeCost: number;
@@ -1451,11 +1478,12 @@ export interface StrategyMetrics {
   /** 已结算但费用未知的仓数(上线前的老仓)。 */
   feeUnknown: number;
   /**
-   * 「含追价成本 + 协议费」的净额,**只覆盖 feeSamples 那批仓**。
-   * 三项(realized / 追价 / 协议费)都限定在同一子集上算 —— 不是拿部分覆盖的
-   * 费用去减全量盈亏。展示时必须同时给出 feeSamples/settledCount 覆盖率。
+   * 扣掉执行滑点和协议费以后的净额(positionNetAfterCosts 之和),**只覆盖 feeSamples 那批仓**:
+   * 不拿部分覆盖的费用去减全量盈亏。展示时必须同时给出 feeSamples/settledCount 覆盖率。
    */
   netAfterCostsCovered: number;
+  /** 上面那批仓里有盘口快照、执行滑点算得进去的有几仓。 */
+  netExecSamples: number;
   equityCurve: { ts: number; cum: number }[];
   byCategory: Record<string, { realized: number; settledCount: number }>;
   /**
@@ -1563,20 +1591,19 @@ export function computeStrategyMetrics(
   const feeSamples = feeSettled.length;
   const feeUnknown = settledCount - feeSamples;
 
-  // 「含全部成本」净额:三项都限定在【费用已知】的那批仓上算,而不是拿部分
-  // 覆盖的费用去减全量盈亏。这么定的原因:费用是 append-only 的,上线前的
-  // 老仓永远为 null —— 若沿用「有一个未知就整档留白」的规则,这个指标会
-  // 因为历史仓的存在而永远不亮,等于白做。限定子集后三项同口径、数字自洽,
-  // 且随着老仓逐渐结算完毕,这个子集会自然收敛到全量。展示层必须同时给出
-  // feeSamples/settledCount 的覆盖率,否则读者会把子集当全量。
+  // 「扣除成本」净额:限定在【费用已知】的那批仓上算,而不是拿部分覆盖的
+  // 费用去减全量盈亏。这么定的原因:费用是 append-only 的,上线前的老仓永远
+  // 为 null —— 若沿用「有一个未知就整档留白」的规则,这个指标会因为历史仓的
+  // 存在而永远不亮,等于白做。限定子集后数字自洽,且随着老仓逐渐结算完毕,
+  // 这个子集会自然收敛到全量。展示层必须同时给出 feeSamples/settledCount 的
+  // 覆盖率,否则读者会把子集当全量。
   const netAfterCostsCovered = feeSettled.reduce(
-    (s, p) =>
-      s +
-      (p.realized_pnl ?? 0) -
-      positionSlippage(p.entry_price, p.smart_avg_price, p.size_usd) -
-      (p.fee_usd ?? 0),
+    (s, p) => s + (positionNetAfterCosts(p) ?? 0),
     0,
   );
+  const netExecSamples = feeSettled.filter(
+    (p) => p.exec_price != null && p.exec_price > 0 && p.exit_price != null,
+  ).length;
 
   // 容量标尺:open+settled 一视同仁(容量在进场即产生),只统计已知值。
   const cap1s = positions
@@ -1616,6 +1643,7 @@ export function computeStrategyMetrics(
     feeSamples,
     feeUnknown,
     netAfterCostsCovered,
+    netExecSamples,
     equityCurve,
     byCategory,
     bookCap1cMedian,

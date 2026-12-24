@@ -28,6 +28,15 @@ function strat(over: Partial<RecordFeedStrategy> = {}): RecordFeedStrategy {
     // 只是把 RecordFeedStrategy 的必填字段补齐 —— 字段是随 /record 第 4 格
     // 改成「纸面盈亏」加的,见 lib/recordFeed。
     realizedPnl: 1840,
+    windows: [
+      {
+        key: "30d",
+        days: 30,
+        pushed: 9,
+        record: { settled: 8, wins: 6, implied: 4.2, excess: 1.8, sd: 1.2 },
+        realizedPnl: 1840,
+      },
+    ],
     settledRecent: [],
     ...over,
   };

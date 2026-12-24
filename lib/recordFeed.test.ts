@@ -160,6 +160,53 @@ describe("buildRecordFeed", () => {
     db.close();
   });
 
+  it("三段时间:一段里的发出条数、战绩、盈亏框的是同一批信号;30d 就是外层那两个数", () => {
+    const now = 1_800_000_000;
+    const day = 86_400;
+    const db = openDb(":memory:");
+    const add = (cid: string, daysAgo: number, pnl: number | null) =>
+      seed(db, {
+        strategy: "巨鲸",
+        cid,
+        emittedAt: now - daysAgo * day,
+        ...(pnl == null
+          ? {}
+          : {
+              settled: {
+                ts: now - daysAgo * day + 3600,
+                exit: pnl > 0 ? 1 : 0,
+                pnl,
+              },
+            }),
+      });
+    add("a", 1, 100);
+    add("b", 2, null); // 未结算:只进发出条数
+    add("c", 45, -500);
+    add("d", 200, 100);
+    const s = buildRecordFeed(db, { nowSec: now }).strategies[0];
+    expect(s.windows.map((w) => [w.key, w.days])).toEqual([
+      ["30d", 30],
+      ["90d", 90],
+      ["all", null],
+    ]);
+    expect(
+      s.windows.map((w) => [
+        w.pushed,
+        w.record.settled,
+        w.record.wins,
+        w.realizedPnl,
+      ]),
+    ).toEqual([
+      [2, 1, 1, 100],
+      [3, 2, 1, -400],
+      [4, 3, 2, -300],
+    ]);
+    expect(s.pushedCount).toBe(4);
+    expect(s.record).toEqual(s.windows[0].record);
+    expect(s.realizedPnl).toBe(s.windows[0].realizedPnl);
+    db.close();
+  });
+
   it("push_enabled 已关但有历史发布的档仍在账上(历史不可抹)", () => {
     const db = openDb(":memory:");
     seed(db, {

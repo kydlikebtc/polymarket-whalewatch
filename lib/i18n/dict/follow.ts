@@ -67,9 +67,6 @@ export const DICT_FOLLOW: Record<string, string> = {
     "Cumulative realized PnL of settled positions (no unrealized PnL on open ones)",
   "结算净值 ÷ 已投入本金(仅已结算仓)":
     "Settled equity ÷ capital deployed (settled positions only)",
-  平均年化: "Avg annualized",
-  "结算净值 ÷ 峰值占用资金 × 365 ÷ 运行天数。把策略当一只小基金:按历史峰值备足本金、自成立日起折算年化。短窗口/小样本外推极不可靠,仅供横向对比;无结算仓或运行不足 1 天显示 —":
-    "Settled equity ÷ peak capital in use × 365 ÷ days running. Treat the tier as a small fund: bankroll it to the historical peak and annualize from inception. Extrapolating a short window or a small sample is highly unreliable — use it for cross-tier comparison only; shown as — with no settled positions or under one day running",
   结算胜率: "Settled win rate",
   "盈利仓 ÷(盈利+亏损)仓 · Wilson 95% 置信区间;平局不计入分母":
     "Winning ÷ (winning + losing) positions · Wilson 95% confidence interval; pushes stay out of the denominator",
@@ -87,16 +84,18 @@ export const DICT_FOLLOW: Record<string, string> = {
 
   // -------------------------------------------- 战绩全景:执行成本三件套
   累计追价成本: "Cumulative chase cost",
-  "旧称「累计滑点」。份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。正=追高多付的成本;负≠捡便宜(常是行情已反向/接飞刀)。注意:这不是盘口执行滑点——纸面按报价快照成交,价差/深度等执行成本未计入。中性展示,请结合单仓 ¢ 差与已实现盈亏一起看":
-    "Formerly 'cumulative slippage'. Sum of shares × (our entry price − smart money's average entry), in USD. Positive = what chasing the move cost us; negative ≠ a bargain (usually the price already turned — catching a falling knife). Note: this is not order-book execution slippage — paper fills use the quote snapshot, so spread and depth costs are excluded. Shown neutral; read it alongside the per-position ¢ gap and realized PnL",
+  "旧称「累计滑点」。份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。正=追高多付的成本;负≠捡便宜(常是行情已反向/接飞刀),单仓负值封到 −本金。注意:这不是盘口执行滑点——纸面按报价快照成交,价差/深度等执行成本未计入。中性展示,请结合单仓 ¢ 差与已实现盈亏一起看":
+    "Formerly 'cumulative slippage'. Sum of shares × (our entry price − smart money's average entry), in USD. Positive = what chasing the move cost us; negative ≠ a bargain (usually the price already turned — catching a falling knife), and no single position counts for less than −its stake. Note: this is not order-book execution slippage — paper fills use the quote snapshot, so spread and depth costs are excluded. Shown neutral; read it alongside the per-position ¢ gap and realized PnL",
   "均 {c}/仓": "avg {c}/pos",
   "协议费(taker)": "Protocol fee (taker)",
   "开仓瞬间按 gamma feeSchedule 算的协议 taker 费之和(仅已结算仓)。公式 fee = 份额 × rate × p ×(1−p);对定额买单等价于 金额 × rate ×(1−p) —— 随成交价单调递减,冷门票才是相对最贵的($500 @0.2 约 4%、@0.5 约 2.5%、@0.9 约 0.5%)。「Polymarket 零手续费」已于 2026-08-04 实测作废:头部 100 市场 72 个收费、占 24h 量 57.8%,横跨 7 个品类。这一项通常远大于盘口执行滑点。费率表是当前值,老仓不回填,故带 n= 覆盖率":
     "Sum of the protocol taker fee computed from the gamma feeSchedule at entry (settled positions only). fee = shares × rate × p × (1−p); for a fixed-dollar buy that is equivalent to amount × rate × (1−p) — monotonically decreasing in fill price, so longshots are the relatively most expensive ($500 @0.2 ≈ 4%, @0.5 ≈ 2.5%, @0.9 ≈ 0.5%). 'Polymarket charges no fees' was falsified by measurement on 2026-08-04: 72 of the top 100 markets charge, covering 57.8% of 24h volume across 7 categories. This item is usually far larger than order-book execution slippage. The fee table holds current values and is not backfilled onto old positions, hence the n= coverage note",
   " · {n} 仓未知": " · {n} unknown",
-  "净盈亏(含追价+协议费)": "Net PnL (after chase cost + protocol fee)",
-  "三档口径里最接近实盘的一档:已实现盈亏 − 追价成本 − 协议费。上面的「已实现盈亏」是纸面档,不含任何执行成本。⚠️ 口径范围:三项都只在【协议费已知】的那批已结算仓上计算,而不是拿部分覆盖的费用去减全量盈亏(那会得到一个介于两档之间、无法解释的数)。协议费自 2026-08 起才采集、老仓不回填,所以这一档目前只覆盖一个子集;随着老仓陆续结算完毕会自然收敛到全量":
-    "The closest of the three bases to live trading: realized PnL − chase cost − protocol fee. The Realized PnL above is the paper basis and carries no execution cost at all. ⚠️ Scope: all three terms are computed only over settled positions whose protocol fee is known, rather than subtracting partially covered fees from full PnL (which would yield an uninterpretable number sitting between the two bases). Protocol fees have only been collected since 2026-08 and are not backfilled, so this basis currently covers a subset; it converges to the full set as older positions settle out",
+  "净盈亏(扣成本)": "Net PnL (after costs)",
+  "⇒ 净盈亏(扣成本)": "⇒ Net PnL (after costs)",
+  " · {n} 仓有盘口快照": " · {n} with an order-book snapshot",
+  "已实现盈亏再扣掉执行滑点和协议 taker 费,最接近实盘的一个数。执行滑点按开仓瞬间的盘口快照模拟吃单算,没有快照的仓按报价入场价;追价成本不再扣一次,因为已实现盈亏本来就是按我们自己的入场价算的。只算协议费已知的那批已结算仓(2026-08 起才采集,老仓不回填),覆盖几仓写在数字下面":
+    "Realized PnL less execution slippage and the protocol taker fee — the figure closest to live trading. Slippage comes from simulating a market order against the order-book snapshot taken at entry; positions without a snapshot use the quoted entry price. Chase cost is not subtracted again, because realized PnL is already computed from our own entry price. Only settled positions with a known protocol fee count (collected since 2026-08, older ones are not backfilled); the coverage is printed under the number",
   "覆盖 {a}/{b} 仓": "covers {a}/{b} positions",
   均延迟成本: "Avg latency cost",
   "有形成价的仓位的(进场价 − 形成价)¢ 算术平均。正=共识形成后我们追贵了 —— 检测+执行延迟造成的可优化成本;与「累计追价成本」(vs 聪明钱均价、含拿不到的信息租金)口径不同。老仓位无形成价,不进样本":
@@ -107,22 +106,22 @@ export const DICT_FOLLOW: Record<string, string> = {
 
   // -------------------------------------------------- 战绩全景:基金式档案
   开始时间: "Inception",
-  "策略上线(成立)日期;运行时间与年化都以此为锚。老库缺创建时间时回退首仓开仓日":
-    "The strategy's go-live (inception) date; running time and annualized return are both anchored to it. When the legacy database has no creation time we fall back to the first position's entry date",
+  "策略上线(成立)日期,运行时间从这天算起。老库缺创建时间时回退首仓开仓日":
+    "The strategy's go-live (inception) date; running time counts from it. When the legacy database has no creation time we fall back to the first position's entry date",
   运行时间: "Running time",
   "自开始时间至今的时长(策略持续在跑,含无信号的空窗期)":
     "Time since inception (the strategy keeps running, quiet windows with no signals included)",
   最大占用资金: "Peak capital in use",
-  "历史上任一时刻同时持有仓位的本金峰值(扫描线口径,open 仓占用至结算才释放)。即照此策略实盘需准备的本金,也是「平均年化」的分母":
-    "Peak principal held simultaneously at any point in history (scanline basis — an open position stays locked up until it settles). This is the bankroll the tier would need live, and the denominator of Avg annualized",
+  "历史上任一时刻同时持有仓位的本金峰值(扫描线口径,open 仓占用至结算才释放)。即照此策略实盘需准备的本金":
+    "Peak principal held simultaneously at any point in history (scanline basis — an open position stays locked up until it settles). This is the bankroll the tier would need live",
   "平均持有 {d} 天": "avg hold {d} d",
 
   // ------------------------------------------------------ 成本四段分解
-  "只看已结算仓。链尾净盈亏只计入追价成本与协议费,延迟成本 / 执行滑点是归因诊断读数,不重复计入。":
-    "Settled positions only. The net P&L at the end of the chain counts chase cost and protocol fee alone — latency cost and execution slippage are attribution diagnostics and are not counted twice.",
+  "只看已结算仓。链尾 = 已实现盈亏 − 执行滑点 − 协议费。追价成本和延迟成本已经包含在我们的入场价里,只用来看钱花在哪一步,不再扣一次。":
+    "Settled positions only. The end of the chain = realized PnL − execution slippage − protocol fee. Chase cost and latency cost are already inside our entry price; they show where the money goes and are not subtracted again.",
   追价成本: "Chase cost",
-  "已结算仓的追价成本合计:份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。链的起点——我们比聪明钱买贵了多少,含拿不到的信息租金。口径与战绩全景「累计追价成本」相同但只算已结算仓,为了能与下面的协议费、净盈亏在同一批仓上相减。中性色:是成本不是盈亏":
-    "Total chase cost across settled positions: sum of shares × (our entry price − smart money's average entry), in USD. The start of the chain — how much more we paid than smart money, information rent we can never capture included. Same basis as Cumulative chase cost in the record snapshot, but restricted to settled positions so it can be netted against the protocol fee and net PnL below over the same set. Neutral color: this is a cost, not PnL",
+  "已结算仓的追价成本合计:份额 ×(自己入场价 − 聪明钱建仓均价)之和(美元)。链的起点——我们比聪明钱买贵了多少,含拿不到的信息租金。口径与战绩全景「累计追价成本」相同但只算已结算仓。单仓的负值封到 −本金:入场价只剩零点几美分时,折出来的份额会把差价放大成没有意义的大数。中性色:是成本不是盈亏":
+    "Total chase cost across settled positions: sum of shares × (our entry price − smart money's average entry), in USD. The start of the chain — how much more we paid than smart money, information rent we can never capture included. Same basis as Cumulative chase cost in the record snapshot, but restricted to settled positions. A single position never counts for less than −its stake: with an entry at a fraction of a cent the implied share count blows the gap up into a meaningless figure. Neutral color: this is a cost, not PnL",
   "→ 延迟成本": "→ Latency cost",
   "有形成价的仓位的(进场价 − 形成价)¢ 算术平均。正=共识形成后我们追贵了 —— 检测+执行延迟造成的可优化成本;与「追价成本」(vs 聪明钱均价、含拿不到的信息租金)口径不同。老仓位无形成价,不进样本":
     "Arithmetic mean of (entry price − formation price) in ¢ over positions that have a formation price. Positive = we paid up after the consensus formed — the optimizable cost of detection plus execution latency. Different basis from Chase cost (measured against smart money's average entry, information rent included). Older positions have no formation price and stay out of the sample",
@@ -130,7 +129,6 @@ export const DICT_FOLLOW: Record<string, string> = {
   "→ 协议费": "→ Protocol fee",
   "开仓瞬间按 gamma feeSchedule 算的协议 taker 费之和(仅已结算仓)。公式 fee = 份额 × rate × p ×(1−p);对定额买单等价于 金额 × rate ×(1−p) —— 随成交价单调递减,冷门票才是相对最贵的($500 @0.2 约 4%、@0.5 约 2.5%、@0.9 约 0.5%)。「Polymarket 零手续费」已于 2026-08-04 实测作废:头部 100 市场 72 个收费、占 24h 量 57.8%,横跨 7 个品类。费率表是当前值,老仓不回填,故带 n= 覆盖率":
     "Sum of the protocol taker fee computed from the gamma feeSchedule at entry (settled positions only). fee = shares × rate × p × (1−p); for a fixed-dollar buy that is equivalent to amount × rate × (1−p) — monotonically decreasing in fill price, so longshots are the relatively most expensive ($500 @0.2 ≈ 4%, @0.5 ≈ 2.5%, @0.9 ≈ 0.5%). 'Polymarket charges no fees' was falsified by measurement on 2026-08-04: 72 of the top 100 markets charge, covering 57.8% of 24h volume across 7 categories. The fee table holds current values and is not backfilled onto old positions, hence the n= coverage note",
-  "⇒ 净盈亏(含追价成本+协议费)": "⇒ Net PnL (after chase cost + protocol fee)",
 
   // ----------------------------------------------------- 详情弹窗:框架
   "总览(净值走势 · 战绩全景) · 深度分析 · 成本分解 · 账户推演 · 操作历史 · 仓位明细":
@@ -162,7 +160,7 @@ export const DICT_FOLLOW: Record<string, string> = {
   不显示浮盈: "Unrealized PnL not shown",
 
   // ------------------------------------------------------- 账户推演
-  按此额度年化: "Annualized at this size",
+  按此额度收益率: "Return at this size",
   "= 历史峰值占用 ${v} + ~25% 冗余(历史窗口口径,未来峰值可能更高)":
     "= historical peak capital in use ${v} + ~25% headroom (historical-window basis; future peaks may run higher)",
   "账户推演 · 该备多少钱": "Account sizing · how much to fund",
@@ -176,8 +174,9 @@ export const DICT_FOLLOW: Record<string, string> = {
   "接住 · 错过": "Caught · Missed",
   "接住且已结算仓位的已实现盈亏合计(不含浮盈)":
     "Total realized PnL of caught positions that have settled (no unrealized PnL)",
-  "落袋 ÷ 账户额 × 365 ÷ 运行天数;无结算仓或运行不足 1 天为 —":
-    "Realized ÷ account size × 365 ÷ days running; — with no settled positions or under one day running",
+  "落袋 ÷ 账户额,整个运行期的合计,不折成一年":
+    "Realized ÷ account size, total over the whole run, not annualized",
+  收益率: "Return",
   年化: "Annualized",
   "时间加权平均占用 ÷ 账户额(含零仓闲置期)":
     "Time-weighted average capital in use ÷ account size (idle zero-position stretches included)",
@@ -204,8 +203,6 @@ export const DICT_FOLLOW: Record<string, string> = {
 
   // ------------------------------------------------------- 策略列表视图
   暂无启用中的跟单策略: "No active copy strategies",
-  "结算净值 ÷ 峰值占用资金 × 365 ÷ 运行天数。短窗口/小样本外推极不可靠,仅供横向对比":
-    "Settled equity ÷ peak capital in use × 365 ÷ days running. Extrapolating a short window or a small sample is highly unreliable — use it for cross-tier comparison only",
   "= 历史峰值占用 × 1.25(按单仓金额向上取整);推导细节与五档精确回放见「详情 → 账户推演」":
     "= historical peak capital in use × 1.25 (rounded up to a whole position); derivation and the five-step replay live under Details → Account sizing",
   建议额度: "Suggested size",
@@ -242,8 +239,8 @@ export const DICT_FOLLOW: Record<string, string> = {
   当前没有持仓中的纸面仓位: "No open paper positions right now",
   "现价进场价(美分)": "Live-price entry (cents)",
   进价: "Entry",
-  "当前市价快照(括号内为相对进场价的 ¢ 差,涨绿跌红),仅供参考——不进 ROI/胜率/年化等任何战绩口径;本页所有指标均为结算口径(只记结算盈亏,不做浮盈)。前端惰性加载,取价失败或该 token 暂无行情数据显示 —":
-    "Snapshot of the current market price (the brackets hold the ¢ gap versus entry, green up and red down). Reference only — it feeds no record metric: not ROI, win rate or annualized return. Every figure on this page is on a settlement basis (realized PnL only, no unrealized). Loaded lazily on the client; a failed fetch or a token with no quote data shows —",
+  "当前市价快照(括号内为相对进场价的 ¢ 差,涨绿跌红),仅供参考——不进 ROI/胜率等任何战绩口径;本页所有指标均为结算口径(只记结算盈亏,不做浮盈)。前端惰性加载,取价失败或该 token 暂无行情数据显示 —":
+    "Snapshot of the current market price (the brackets hold the ¢ gap versus entry, green up and red down). Reference only — it feeds no record metric such as ROI or win rate. Every figure on this page is on a settlement basis (realized PnL only, no unrealized). Loaded lazily on the client; a failed fetch or a token with no quote data shows —",
   当前价: "Now",
   已持有: "Held",
   待结算: "Awaiting settlement",
@@ -405,14 +402,13 @@ export const DICT_FOLLOW: Record<string, string> = {
   "序贯监控这档策略是否在失效:已结算仓折成市场级观察点,前段做基线,后段跑单侧 CUSUM 盯下行漂移。哨兵只亮牌,不自动停用任何档":
     "Sequentially monitors whether this tier is decaying: settled positions fold into market-level observation points, the earlier stretch forms the baseline, and a one-sided CUSUM watches the rest for downward drift. The sentinel only raises flags — it never auto-disables a tier",
   "push 不进分母": "pushes excluded from the denominator",
-  平均年化的分母: "the denominator of Avg annualized",
   "成本三项(追价 / 协议费 / 容量)是成本不是盈亏,一律中性色;带 n= 的读数须连样本量一起读。":
     "The three cost readings (chase / protocol fee / capacity) are costs, not P&L, and are always neutral in color; readings carrying n= must be read together with their sample size.",
   "链的起点 · 已结算仓口径": "Start of the chain · settled-positions basis",
   "n={n} · 检测 + 执行延迟": "n={n} · detection + execution latency",
   "n={n} · 跨价差 + 吃深度": "n={n} · crossing the spread + eating depth",
-  "三项只在协议费已知的那批已结算仓上计算(覆盖率见 n=),不是拿部分费用去减全量盈亏。":
-    "All three are computed only over the settled positions whose protocol fee is known (coverage is the n=), not by subtracting partially covered fees from full P&L.",
+  "链尾只算协议费已知的那批已结算仓(覆盖几仓写在数字下面),不是拿部分费用去减全部盈亏。":
+    "The end of the chain covers only settled positions whose protocol fee is known (the coverage is printed under the number); it does not subtract partial fees from the full PnL.",
   "错过 {n}": "{n} missed",
   错过的钱: "Money missed",
   "资金不够而错过的那些信号,事后按已结算口径合计的盈亏 —— 中性色:是「没接住」,不是亏损":
