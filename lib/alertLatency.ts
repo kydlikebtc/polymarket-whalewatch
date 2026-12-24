@@ -95,6 +95,8 @@ export interface LatencyLine extends LatencyStat {
   /** large / smart / order，延迟档那一行是 delayed。 */
   key: LatencyKind | "delayed";
   label: string;
+  /** 近 24 小时的同一行：改了采集以后不用等一整周就能看出变没变快。 */
+  day: LatencyStat;
 }
 
 export interface LatencyReport {
@@ -160,18 +162,25 @@ export function readLatency(
     delayed: number;
   }[];
   const live = rows.filter((r) => !r.delayed);
-  const lines: LatencyLine[] = (["large", "smart", "order"] as const).map(
-    (k) => ({
-      key: k,
-      label: LATENCY_LABEL[k],
-      ...stat(live.filter((r) => r.kind === k)),
-    }),
-  );
-  lines.push({
-    key: "delayed",
-    label: LATENCY_LABEL.delayed,
-    ...stat(rows.filter((r) => r.delayed)),
+  const daySince = nowSec - 86_400;
+  const line = (key: LatencyLine["key"], of: typeof rows): LatencyLine => ({
+    key,
+    label: LATENCY_LABEL[key],
+    ...stat(of),
+    day: stat(of.filter((r) => r.sent_at >= daySince)),
   });
+  const lines: LatencyLine[] = (["large", "smart", "order"] as const).map((k) =>
+    line(
+      k,
+      live.filter((r) => r.kind === k),
+    ),
+  );
+  lines.push(
+    line(
+      "delayed",
+      rows.filter((r) => r.delayed),
+    ),
+  );
   const groups = new Map<string, typeof rows>();
   for (const r of rows) {
     const k = `${r.outlet}|${r.kind}|${r.delayed}`;

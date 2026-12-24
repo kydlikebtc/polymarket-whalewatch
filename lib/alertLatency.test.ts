@@ -96,6 +96,26 @@ describe("alert_latency", () => {
     expect(by.smart.totalP50).toBeNull();
     expect(by.order).toMatchObject({ n: 1, totalP50: 30, readP50: null });
     expect(by.delayed).toMatchObject({ n: 1, totalP50: 3600 });
+    // 近 24 小时单独一份：窗口外 24 小时的不算，7 天那份照旧。
+    recordLatency(db, {
+      alertKey: "S-3d",
+      kind: "smart",
+      outlet: "telegram",
+      tradeTs: NOW - 3 * 86400 - 120,
+      seenAt: null,
+      sentAt: NOW - 3 * 86400,
+    });
+    recordLatency(db, {
+      alertKey: "S-1h",
+      kind: "smart",
+      outlet: "telegram",
+      tradeTs: NOW - 3600 - 8,
+      seenAt: null,
+      sentAt: NOW - 3600,
+    });
+    const smart = readLatency(db, NOW).lines.find((l) => l.key === "smart")!;
+    expect(smart).toMatchObject({ n: 2, totalP90: 120 });
+    expect(smart.day).toMatchObject({ n: 1, totalP50: 8 });
     expect(
       r.byOutlet.map((o) => `${o.outlet}/${o.kind}/${o.delayed}/${o.n}`),
     ).toEqual([

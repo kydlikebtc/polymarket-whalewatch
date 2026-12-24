@@ -13,7 +13,7 @@ import {
 } from "./comboRules";
 import type { ComboDaily } from "./comboDaily";
 import type { ComboRecord } from "./comboRecord";
-import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
+import { dataApiV2PageUrl, newCacheBust, readV2Page } from "./dataApiV2";
 import type { DB } from "./db";
 import { fetchWithRetry } from "./fetchWithRetry";
 import { mapLimit } from "./mapLimit";
@@ -423,8 +423,14 @@ interface FeedPage {
 async function fetchFeedPage(
   fetcher: Fetcher,
   cursor: string | null,
+  cacheBust: string,
 ): Promise<FeedPage> {
-  const url = tradesPageUrl({ minUsd: COMBO_MIN_USD }, cursor, FEED_PAGE_LIMIT);
+  // 整次翻页共用一个 `_cb`:同一个 URL 会一直答几分钟前的旧页(见 lib/polymarket.ts)。
+  const url = tradesPageUrl(
+    { minUsd: COMBO_MIN_USD, cacheBust },
+    cursor,
+    FEED_PAGE_LIMIT,
+  );
   const res = await fetcher(url);
   if (!res.ok) throw new Error(`comboFeed ${res.status}`);
   const { rows, nextCursor } = readV2Page(await res.json());
@@ -596,6 +602,7 @@ export async function pollComboFeed(
   gap: boolean;
   newestTs: number | null;
 }> {
+  const cacheBust = newCacheBust();
   let cursor: string | null = null;
   let pages = 0;
   let inserted = 0;
@@ -604,7 +611,7 @@ export async function pollComboFeed(
   for (;;) {
     let page: FeedPage;
     try {
-      page = await fetchFeedPage(fetcher, cursor);
+      page = await fetchFeedPage(fetcher, cursor, cacheBust);
     } catch (e) {
       if (pages === 0) throw e;
       gap = true; // 往回翻到一半断了:已经收下的留着,缺口记下来

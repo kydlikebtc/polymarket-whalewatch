@@ -34,6 +34,14 @@ export const DATA_API_V2 = "https://data-api.polymarket.com/v2";
 
 type QueryValue = string | number | boolean | null | undefined;
 
+/**
+ * A fresh `_cb` value: a URL nobody has asked for before cannot be answered
+ * from a copy some layer kept for an earlier request. One value per walk, so
+ * every page of a cursor walk still carries the same filters.
+ */
+export const newCacheBust = (): string =>
+  Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+
 /** `${DATA_API_V2}${path}?…` — null/undefined params are left out. */
 export function dataApiV2Url(
   path: string,

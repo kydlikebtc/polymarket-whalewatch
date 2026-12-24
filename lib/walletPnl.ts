@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dataApiV2Url } from "./dataApiV2";
+import { dataApiV2Url, newCacheBust } from "./dataApiV2";
 import { fetchWithRetry } from "./fetchWithRetry";
 
 // 钱包盈亏拆解(2026-11-03,Data API v2)。档案页「盈亏拆解」一段,点击才取:
@@ -119,9 +119,6 @@ export function parseUserPnl(
     skipped,
   };
 }
-
-const newCacheBust = () =>
-  Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
 
 /**
  * 全历史日线,一次请求。带 `_cb`(见 lib/walletStats.fetchUserPnl):每次一个

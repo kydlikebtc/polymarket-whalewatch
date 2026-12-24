@@ -2,6 +2,7 @@
 export const DICT_ALERTS: Record<string, string> = {
   // 提醒延迟（Y25）
   "提醒延迟 · 近 7 天": "Alert latency · last 7 days",
+  "近 24 小时中位数": "Median, last 24 h",
   "成交时间只精确到秒 · 误差 1 秒左右":
     "Trade times are whole seconds · about 1 s of error",
   "从成交到提醒发出用了多久：每条发出去的提醒记一笔，取中位数和 90 分位（十条里最慢的那一条左右）。":

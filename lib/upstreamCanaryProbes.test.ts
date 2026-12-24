@@ -836,6 +836,30 @@ describe("runCanary against a fake upstream", () => {
     expect(globalThis.fetch).toBe(realFetch);
   });
 
+  it("reports how old the newest fill is, with and without the cache-buster, and warns only on the first", async () => {
+    const old = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.pathname === "/v2/trades" && url.searchParams.get("filter_amount") === "500") {
+        const now = Math.floor(Date.now() / 1000);
+        const age = url.searchParams.get("_cb") ? 240 : 300;
+        return new Response(
+          JSON.stringify({
+            data: [tradeRow({ timestamp: now - age })],
+            pagination: { limit: 1, offset: 0, has_more: false, next_cursor: null },
+          }),
+          { status: 200, headers: { "content-type": "application/json", "cf-cache-status": "HIT" } },
+        );
+      }
+      return fakeFetch(input, init);
+    }) as unknown as typeof fetch;
+    const run = await runCanary({ fetch: old, wsFactory: bookSocket, gapMs: 0, env: {} });
+    const trades = run.probes.find((p) => p.id === "trades")!;
+    expect(trades.status).toBe("warn");
+    expect(trades.findings.map((f) => f.code)).toContain("trades_lag");
+    const info = trades.findings.find((f) => f.message.includes("不带"))!;
+    expect(info.message).toMatch(/带 _cb 24\d 秒前,不带 30\d 秒前\(cf-cache-status=HIT/);
+  });
+
   it("fails cleanly when every route answers 410, and skips what depends on it", async () => {
     const gone = (async () =>
       new Response(JSON.stringify({ error: "gone" }), {

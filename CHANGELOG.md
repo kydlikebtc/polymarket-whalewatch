@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — Alerts read a live trade feed again
+
+- Large and smart-money alerts were reaching readers a median of about two minutes after the fill (121 s and 110 s over
+  seven days), and nearly all of it was spent before the site had even read the trade. The same `/v2/trades` URL kept
+  answering from one frozen copy for up to about five minutes, and the alert loop asks one identical URL every four
+  seconds. Every read of the trade feed now carries a value nobody has used before, as the other Data API reads already
+  did, so it cannot be served an old copy.
+- If the feed ever refuses that extra parameter, the read falls back to the plain URL instead of failing.
+- The alert-latency table on `/record` shows the last 24 hours next to the seven-day figures, so a change in speed is
+  visible the next day.
+- The daily upstream canary reports how old the newest fill is with and without the parameter, and warns when the
+  live read is more than 90 seconds behind.
+
 ### 2026-12-23 — Source link and version in the page footer
 
 - Every page ends with a small footer: a link to the source code, the licence, and the version that is running. The main
