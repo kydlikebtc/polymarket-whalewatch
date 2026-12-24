@@ -6,7 +6,7 @@ import type { DiscordEvent } from "./discordEvents";
 import { getUser } from "./users";
 import { effectiveTierFor } from "./planEntitlements";
 import { getDiscordIdentity } from "./userIdentities";
-import { isShadowParams } from "./shadowStrategy";
+import { maySendStrategyEvent } from "./shadowStrategy";
 import { countPushDevices, webPushConfig } from "./webPush";
 import {
   ALERT_DIRECTIONS, CROSS_CENTS_MAX, CROSS_CENTS_MIN, isMarketAlertKind, MARKET_ALERT_KINDS, marketAlertProblem,
@@ -272,9 +272,9 @@ function currentRecipient(db: DB, userId: number, channel: DeliveryChannel, even
   const user = getUser(db, userId), limits = notificationLimits(db, userId, at);
   if (!user || user.status !== "active" || !limits.privateChannels || event.emittedAt < at - 86400) return null;
   if (event.strategyId != null) {
-    const strategy = db.prepare("SELECT push_enabled, params_json FROM follow_strategies WHERE id=?").get(event.strategyId) as { push_enabled: number; params_json: string | null } | undefined;
-    // 影子档(拆单聚合 P23)开关被手工改成 1 也不发。
-    if (strategy?.push_enabled !== 1 || isShadowParams(strategy.params_json)) return null;
+    const strategy = db.prepare("SELECT push_enabled, params_json, retired_at FROM follow_strategies WHERE id=?").get(event.strategyId) as { push_enabled: number; params_json: string | null; retired_at: number | null } | undefined;
+    // 影子档(拆单聚合 P23)开关被手工改成 1 也不发;已退役的档(R7)只发结算。
+    if (!maySendStrategyEvent(strategy, event.signalEvent)) return null;
   }
   // 聪明钱减仓(Y16 T15,lib/myPositions.ts):规则在 position_exit_rules,不在 watch_rules;那边开着、选了这个渠道才发。
   if ((event.kind as string) === "my_position_exit") {

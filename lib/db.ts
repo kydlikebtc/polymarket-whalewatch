@@ -97,7 +97,7 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_cycle_metrics_ts ON cycle_metrics(loop, ts);
     CREATE TABLE IF NOT EXISTS market_daily (day TEXT NOT NULL, condition_id TEXT NOT NULL, title TEXT, slug TEXT, event_slug TEXT, category TEXT, subcategory TEXT, trades INTEGER NOT NULL, volume_usd REAL NOT NULL, wallet_count INTEGER NOT NULL, top_outcome TEXT, one_sided REAL, small_usd REAL, small_net_usd REAL, small_top_outcome TEXT, whale_usd REAL, whale_net_usd REAL, whale_top_outcome TEXT, price_first REAL, price_last REAL, covered_from_sec INTEGER, truncated INTEGER DEFAULT 0, wash_usd REAL, max_fill_usd REAL, PRIMARY KEY (day, condition_id));
     CREATE INDEX IF NOT EXISTS idx_market_daily_day ON market_daily(day);
-    CREATE TABLE IF NOT EXISTS follow_strategies (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, enabled INTEGER DEFAULT 1, params_json TEXT, created_at INTEGER, push_enabled INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS follow_strategies (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, enabled INTEGER DEFAULT 1, params_json TEXT, created_at INTEGER, push_enabled INTEGER DEFAULT 0, retired_at INTEGER, retired_reading TEXT, push_resumed_at INTEGER);
     CREATE TABLE IF NOT EXISTS follow_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, strategy_id INTEGER, condition_id TEXT, outcome TEXT, asset TEXT, outcome_index INTEGER, title TEXT, event_slug TEXT, entry_ts INTEGER, entry_price REAL, smart_avg_price REAL, size_usd REAL, shares REAL, status TEXT, exit_ts INTEGER, exit_price REAL, realized_pnl REAL, formation_ts INTEGER, formation_price REAL, markout_30m REAL, markout_2h REAL, exec_price REAL, exec_best_ask REAL, exec_filled_usd REAL, fee_usd REAL, book_cap_1c REAL, book_cap_3c REAL, UNIQUE(strategy_id, condition_id, outcome));
     CREATE TABLE IF NOT EXISTS strategy_signals (id INTEGER PRIMARY KEY AUTOINCREMENT, strategy_id INTEGER NOT NULL, position_id INTEGER, condition_id TEXT NOT NULL, outcome TEXT NOT NULL, outcome_index INTEGER, asset TEXT, title TEXT, slug TEXT, event_slug TEXT, formation_ts INTEGER NOT NULL, reference_price REAL, wallet_count INTEGER, total_net_usd REAL, entry_price REAL, size_usd REAL, emitted_at INTEGER NOT NULL, settled INTEGER DEFAULT 0, settled_ts INTEGER, exit_price REAL, won INTEGER, realized_pnl REAL, wallets_json TEXT, UNIQUE(strategy_id, condition_id, outcome));
     CREATE INDEX IF NOT EXISTS idx_strategy_signals_emitted ON strategy_signals(emitted_at);
@@ -428,6 +428,19 @@ export function openDb(path = "data.sqlite") {
     ).run();
   } catch {
     // column already present
+  }
+  // 策略退役(2026-12-24,R7,lib/strategyRetire.ts):自动撤下的时刻和当时的读数;push_resumed_at 是
+  // 运营者重新打开推送的时刻,退役规则从那一刻重新攒样本。
+  for (const col of [
+    "retired_at INTEGER",
+    "retired_reading TEXT",
+    "push_resumed_at INTEGER",
+  ]) {
+    try {
+      db.prepare(`ALTER TABLE follow_strategies ADD COLUMN ${col}`).run();
+    } catch {
+      // column already present
+    }
   }
   // discovery_gate v1 (version-gated like wallet_age_v — several routes open
   // a connection per request, so unconditional writes here would contend for

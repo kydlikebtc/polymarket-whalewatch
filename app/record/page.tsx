@@ -81,7 +81,31 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
         <Tag>
           {SOURCE_LABEL[s.source] ? t(SOURCE_LABEL[s.source]) : s.source}
         </Tag>
+        {s.status === "leading" && (
+          <span
+            title={t(
+              "推送中的策略里，结算满 100 笔、赢过买入价对应的预期、超出最多的一个。领先不等于已经证明有效，看下面的判词。",
+            )}
+          >
+            <Tag variant="up">{t("目前领先")}</Tag>
+          </span>
+        )}
+        {s.status === "retired" && <Tag>{t("已退役")}</Tag>}
+        {s.status === "paused" && <Tag>{t("已停推")}</Tag>}
       </div>
+      {s.retired && (
+        <p className="ds-hint" style={{ margin: "0 0 var(--s-3)" }}>
+          {t(
+            "{day} 从推送里撤下：纸面跟单结算 {settled} 笔，赢 {wins}，按买入价本来该赢 {implied}，没有赢过预期。后台继续记，已发出的信号照常结算。",
+            {
+              day: new Date(s.retired.at * 1000).toISOString().slice(0, 10),
+              settled: s.retired.settled,
+              wins: s.retired.wins,
+              implied: s.retired.implied.toFixed(1),
+            },
+          )}
+        </p>
+      )}
 
       {/* 显著性判词 —— 统计声明放在数据前面,不放脚注(readme §1 口径先行)。
           「样本不足」/「仍在运气范围内」/「已超运气范围」这三句判词全站只有

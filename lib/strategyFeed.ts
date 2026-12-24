@@ -2,7 +2,8 @@ import type { DB } from "./db";
 import type { SignalRecord } from "./signalRecord";
 import { strategyCode } from "./strategyCodes";
 import { strategyRecord30d } from "./strategySignals";
-import { pushableSql } from "./shadowStrategy";
+import { settleableSql } from "./shadowStrategy";
+import { RETIRE_RULES } from "./strategyRetire";
 import { buildSignalEvent, type SignalEventV1 } from "./webhookDelivery";
 
 // 对外信号批次 2:/api/signals 的 strategies 段。
@@ -150,11 +151,13 @@ export function buildStrategyFeed(
   opts: { nowSec?: number } = {},
 ): StrategyFeed {
   const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
+  // 已退役的档(R7)撤下后再带 14 天,让它撤下之前发出去的信号把结算走完;撤下之后的新信号不给。
   const strategies = db
     .prepare(
-      `SELECT id, name, params_json, push_enabled FROM follow_strategies st WHERE ${pushableSql("st")}`,
+      `SELECT id, name, params_json, push_enabled FROM follow_strategies st
+        WHERE ${settleableSql("st")} AND (push_enabled = 1 OR retired_at > ?)`,
     )
-    .all() as {
+    .all(nowSec - RETIRE_RULES.feedGraceDays * 86_400) as {
     id: number;
     name: string;
     params_json: string | null;
@@ -170,13 +173,15 @@ export function buildStrategyFeed(
   }
   const ids = strategies.map((s) => s.id);
   const placeholders = ids.map(() => "?").join(",");
+  const live = `NOT EXISTS (SELECT 1 FROM follow_strategies rt WHERE rt.id = strategy_id
+        AND rt.push_enabled = 0 AND rt.retired_at <= emitted_at)`;
 
   // 时移口径:emitted_at <= nowSec(之后的信号在这个世界里还不存在);
   // settled_ts > nowSec 的结算同样"尚未发生" —— 该信号仍算 active。
   const activeRows = db
     .prepare(
       `SELECT * FROM strategy_signals
-       WHERE strategy_id IN (${placeholders})
+       WHERE strategy_id IN (${placeholders}) AND ${live}
          AND emitted_at <= ? AND emitted_at >= ?
          AND (settled = 0 OR settled_ts > ?)
        ORDER BY emitted_at DESC`,
@@ -195,7 +200,7 @@ export function buildStrategyFeed(
   const entryEvRows = db
     .prepare(
       `SELECT * FROM strategy_signals
-       WHERE strategy_id IN (${placeholders})
+       WHERE strategy_id IN (${placeholders}) AND ${live}
          AND emitted_at <= ? AND emitted_at >= ?
        ORDER BY emitted_at DESC`,
     )
@@ -207,7 +212,7 @@ export function buildStrategyFeed(
   const settleEvRows = db
     .prepare(
       `SELECT * FROM strategy_signals
-       WHERE strategy_id IN (${placeholders})
+       WHERE strategy_id IN (${placeholders}) AND ${live}
          AND settled = 1 AND settled_ts <= ? AND settled_ts >= ?
        ORDER BY settled_ts DESC`,
     )
@@ -251,7 +256,7 @@ export function buildStrategyFeed(
   const settledRows = db
     .prepare(
       `SELECT * FROM strategy_signals
-       WHERE strategy_id IN (${placeholders})
+       WHERE strategy_id IN (${placeholders}) AND ${live}
          AND settled = 1 AND settled_ts <= ? AND settled_ts >= ?
        ORDER BY settled_ts DESC LIMIT ${SETTLED_LIMIT}`,
     )

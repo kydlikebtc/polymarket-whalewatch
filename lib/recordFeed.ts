@@ -8,6 +8,7 @@ import {
 import { gradeRows, type SignalRecord } from "./signalRecord";
 import { strategyCode } from "./strategyCodes";
 import { sourceOf } from "./strategyFeed";
+import { pickLeader, retireReading } from "./strategyRetire";
 
 // 对外信号批次 3:/record 公开战绩页的数据层(零上游调用,全部持久化状态)。
 //
@@ -70,6 +71,14 @@ export interface RecordFeedStrategy {
   /** 近 30 天、近 90 天、全部时间三段,顺序固定(2026-12-24 追加)。 */
   windows: RecordWindow[];
   settledRecent: RecordSettledRow[];
+  /**
+   * 这一档现在的状态(2026-12-24 追加):`active` 推送中;`leading` 推送中,而且是目前领先的一档(近 30 天
+   * 或最近 200 笔里结算满 100 笔、赢过买入价对应的预期、超出最多);`retired` 结算满 200 笔没赢过预期,已从
+   * 推送里撤下,后台继续记;`paused` 运营者关掉了推送。
+   */
+  status: "active" | "leading" | "retired" | "paused";
+  /** 退役的时刻(unix 秒)和当时的读数;没有退役是 null。 */
+  retired: { at: number; settled: number; wins: number; implied: number } | null;
 }
 
 export interface RecordFeed {
@@ -191,6 +200,20 @@ function windowOf(
   };
 }
 
+function retiredOf(
+  at: number,
+  reading: string | null,
+): RecordFeedStrategy["retired"] {
+  try {
+    const r = JSON.parse(reading ?? "null") as SignalRecord | null;
+    if (r && typeof r.settled === "number")
+      return { at, settled: r.settled, wins: r.wins, implied: r.implied };
+  } catch {
+    // 读数坏了只丢读数,时刻照给。
+  }
+  return { at, settled: 0, wins: 0, implied: 0 };
+}
+
 export function buildRecordFeed(
   db: DB,
   opts: { nowSec?: number } = {},
@@ -198,13 +221,29 @@ export function buildRecordFeed(
   const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
   const strategies = db
     .prepare(
-      `SELECT st.id, st.name, st.params_json
+      `SELECT st.id, st.name, st.params_json, st.push_enabled, st.retired_at,
+              st.retired_reading, st.push_resumed_at
        FROM follow_strategies st
        WHERE EXISTS (SELECT 1 FROM strategy_signals s
                      WHERE s.strategy_id = st.id AND ${PUSHED_EXISTS})
        ORDER BY st.id`,
     )
-    .all() as { id: number; name: string; params_json: string | null }[];
+    .all() as {
+    id: number;
+    name: string;
+    params_json: string | null;
+    push_enabled: number;
+    retired_at: number | null;
+    retired_reading: string | null;
+    push_resumed_at: number | null;
+  }[];
+  const leader = pickLeader(
+    strategies.map((st) => ({
+      id: st.id,
+      retired: st.push_enabled !== 1,
+      record: retireReading(db, st.id, nowSec, st.push_resumed_at ?? 0).record,
+    })),
+  );
 
   const out: RecordFeedStrategy[] = strategies.map((st) => {
     // 一条查询同时喂发出条数、record 与纸面盈亏 —— 这几个数必须出自同一批行,
@@ -269,8 +308,23 @@ export function buildRecordFeed(
       realizedPnl: recent.realizedPnl,
       windows,
       settledRecent,
+      status:
+        st.push_enabled === 1
+          ? st.id === leader
+            ? ("leading" as const)
+            : ("active" as const)
+          : st.retired_at != null
+            ? ("retired" as const)
+            : ("paused" as const),
+      retired:
+        st.push_enabled !== 1 && st.retired_at != null
+          ? retiredOf(st.retired_at, st.retired_reading)
+          : null,
     };
   });
+  // 目前领先的排第一,退役和关掉的排最后;同一组里按编号,和以前一样。
+  const rank = { leading: 0, active: 1, paused: 2, retired: 3 } as const;
+  out.sort((a, b) => rank[a.status] - rank[b.status] || a.id - b.id);
 
   const cfg = (key: string): string | null =>
     (

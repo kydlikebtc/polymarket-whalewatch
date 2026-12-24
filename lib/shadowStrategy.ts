@@ -36,3 +36,27 @@ export function shadowSql(alias: string): string {
 export function pushableSql(alias: string): string {
   return `(${alias}.push_enabled = 1 AND ${shadowSql(alias)} = 0)`;
 }
+
+/**
+ * SQL 片段：`alias` 这一档的结算消息还能发。推送中的，加上自动退役的（R7，lib/strategyRetire.ts）：
+ * 退役之前发出去的信号要认账。运营者手工关掉的不算，和以前一样连结算也不发。
+ */
+export function settleableSql(alias: string): string {
+  return `((${alias}.push_enabled = 1 OR ${alias}.retired_at IS NOT NULL) AND ${shadowSql(alias)} = 0)`;
+}
+
+/** 排进队以后、真发之前再判一次：这一档现在还能不能发这个事件。 */
+export function maySendStrategyEvent(
+  st:
+    | {
+        push_enabled: number;
+        params_json: string | null;
+        retired_at: number | null;
+      }
+    | undefined,
+  event: "entry" | "settle" | null | undefined,
+): boolean {
+  if (!st || isShadowParams(st.params_json)) return false;
+  if (st.push_enabled === 1) return true;
+  return event === "settle" && st.retired_at != null;
+}

@@ -1916,6 +1916,8 @@ export interface FollowStrategyView {
   id: number;
   name: string;
   enabled: boolean;
+  /** 自动退役(R7):推送停了,纸面照记。 */
+  retired: boolean;
   params: {
     minWallets: number;
     minPerWalletUsd: number;
@@ -2109,6 +2111,8 @@ export function buildFollowView(
     enabled: number;
     params_json: string | null;
     created_at: number | null;
+    /** 自动退役的时刻(R7);老调用方可以不给。 */
+    retired_at?: number | null;
   }[],
   positions: FollowPositionRow[],
   taxByCid: TaxonomyByCid,
@@ -2143,6 +2147,7 @@ export function buildFollowView(
       id: s.id,
       name: s.name,
       enabled: !!s.enabled,
+      retired: s.retired_at != null,
       params: parseParamsView(s.params_json),
       metrics: computeStrategyMetrics(own, categoryByCid),
       fund,

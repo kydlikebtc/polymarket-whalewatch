@@ -39,6 +39,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — Strategies that do not beat their entry prices stop sending alerts
+
+- Once a day every strategy that sends alerts is checked: with 200 or more settled paper trades (last 30 days, or the
+  latest 200 if there were fewer) and no more wins than the entry prices implied, its alerts stop. It keeps recording in
+  the background, and signals it had already sent still get their settlement message.
+- `/record` marks such a strategy "Retired" with the numbers at that moment and lists it last. The strategy furthest
+  ahead of its entry prices, with at least 100 settled, is marked "Leading now" and comes first. `/follow` marks retired
+  ones too.
+- Operators get one message naming what was stopped, and can turn a strategy back on under Manage; it then needs 200 new
+  settlements before it is judged again.
+- API: `/api/record` gains `status` and `retired` per strategy; `/api/signals` keeps a retired strategy for 14 days so
+  its open signals can settle.
+
 ### 2026-12-24 — A second smart-money list, chosen by skill and run next to the current one
 
 - The current pool is picked mostly by profit, and 30 days of its alerts won exactly as often as their entry prices said

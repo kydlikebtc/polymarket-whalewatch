@@ -267,8 +267,16 @@ export default function SignalsSection({
                               ? "…"
                               : s.pushEnabled
                                 ? "推送中"
-                                : "已关"}
+                                : s.retiredAt != null
+                                  ? "已退役"
+                                  : "已关"}
                           </button>
+                        )}
+                        {s.retiredAt != null && (
+                          <div className="ds-hint">
+                            {timeText(s.retiredAt)} 自动撤下：满 200
+                            笔没赢过预期
+                          </div>
                         )}
                       </td>
                     </tr>

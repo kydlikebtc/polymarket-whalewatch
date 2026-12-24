@@ -527,6 +527,10 @@ export const DICT_DOCS: Record<string, string> = {
     "Counts only signals that were actually published, gives each tier's results over the last 30 days, the last 90 days and all time, and lets you verify them yourself.",
   "每个公开档位一张卡，近 30 天、近 90 天、全部各一行：发出条数、已结算条数、命中率对比市场同价位的基准、超额和纸面盈亏。不到 30 条只写几中几，不给百分数。点「已结算明细」展开最近 10 条。":
     "One card per public tier with a row each for the last 30 days, the last 90 days and all time: signals sent, signals settled, hit rate against the market baseline at the same prices, excess and paper P/L. Below 30 settled signals you get a count, not a percentage. Open 'Settled details' for the latest 10.",
+  "结算满 200 笔、赢的次数不高于买入价对应的预期的策略会自动停止推送，卡上标「已退役」和当时的读数，排到最后，后台继续记；推送中成绩超出预期最多的标「目前领先」，排在最前。":
+    "A strategy with 200 settled trades that has not won more often than its entry prices implied stops sending alerts by itself: its card says Retired with the reading at that time, moves to the end, and it is still recorded in the background. The one furthest ahead of its entry prices is marked Leading now and comes first.",
+  "标「已退役 · 不再推送」的档位，结算满 200 笔没有赢过买入价对应的预期，推送停了，这里照常记账。":
+    "A tier marked 'Retired · no alerts' settled 200 trades without beating its entry prices. Its alerts have stopped; the paper record here goes on.",
   "页面最下面的「提醒延迟」：最近 7 天从成交到提醒发出要多久，写中位数和 90 分位，名单外大额、聪明钱、合单分开，Discord 有意延后的频道单独一行。":
     "At the bottom, Alert latency: how long it took over the last 7 days from a trade to its alert being sent, as the median and 90th percentile, split into large trades by unlisted wallets, smart money and orders; Discord channels that are deliberately delayed get their own line.",
   "结算雷达列出已发信号里还没结算的市场走到了哪一步：即将结算，还是有争议。":
