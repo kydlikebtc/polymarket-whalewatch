@@ -2292,6 +2292,16 @@ returns itself in zh, looks up the dictionary in en, and falls back to Chinese f
 Dictionaries are sharded per page so translation work parallelizes; `dict/index.ts` is the single merge
 point.
 
+The server renders with the whole dictionary (`fullDict.ts`); the browser does not get it. In browser builds
+`scripts/i18n/client-dict-loader.cjs` (registered in `next.config.mjs` for webpack and Turbopack) looks up the
+Chinese literals of each module in the dictionary and appends their English to that module as a
+`registerText({…})` call into `registry.ts`, so a translation is split exactly the way the code is and is there
+before the first render. Only literals can be found: a file that shows Chinese coming from an API names the
+file holding it (`// @i18n-from ../lib/walletTags.ts`), and one that shows composed labels names their beginning
+(`// @i18n-prefix 🏅 分类榜·`). A line the loader missed is not shown untranslated for long: the first miss fetches the
+whole dictionary as a separate chunk and re-renders, and `next dev` prints
+`[i18n] not in this page's dictionary: …` in the console.
+
 ### M. Theme
 
 `lib/theme.ts` · `app/theme.tsx` · the token blocks of `app/globals.css`
@@ -2512,7 +2522,7 @@ The global tier, keyed by route alone, is the real ceiling. Representative budge
 `wallet-stats` 120/400, `market-card` 120/600, `scan`, `event`, `consensus` and `record` 60/300.
 
 Several read routes touch only local SQLite with zero upstream calls (`/api/alerts`, `/api/follow`,
-`/api/discovery`, `/api/holdings`, `/api/holdings/moves`, `/api/combos`, `/api/cycle-metrics`, `/api/whitelist`,
+`/api/discovery`, `/api/discovery/evidence`, `/api/holdings`, `/api/holdings/moves`, `/api/combos`, `/api/cycle-metrics`, `/api/whitelist`,
 `/api/health`, `/api/display-loops`, `/api/upstream/history`) and are
 deliberately ungated —
 `/api/record` in particular is left open on purpose, since a publicly verifiable track record that readers

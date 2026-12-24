@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "./db";
-import { buildDiscoveryView } from "./discoveryView";
+import {
+  buildDiscoveryView,
+  NO_SLOW_PARTS,
+  splitEvidence,
+} from "./discoveryView";
 import { recordEvidence, type CandidateEvidence } from "./discovery";
 
 const ev = (
@@ -146,5 +150,28 @@ describe("scorecard 接线(渠道效果记分卡)", () => {
     // 既有键不受影响。
     expect(Array.isArray(view.candidates)).toBe(true);
     expect(Array.isArray(view.members)).toBe(true);
+  });
+
+  it("splitEvidence:行里不再带证据,明细按地址单独给,没有证据的不列", () => {
+    const db = openDb(":memory:");
+    recordEvidence(
+      db,
+      [ev("0xcand", "echo", "0xm1", 100), ev("0xcand", "echo", "0xm2", 200)],
+      1_500,
+    );
+    db.prepare(
+      `INSERT INTO smart_wallets (address, source, is_whitelist, updated_at)
+       VALUES ('0xpool', 'leaderboard', 1, 1000)`,
+    ).run();
+    const view = buildDiscoveryView(db, 2_000, NO_SLOW_PARTS);
+    const { rows, evidence } = splitEvidence(view);
+    expect(JSON.stringify(rows)).not.toContain('"evidence"');
+    expect(rows.candidates[0]).toMatchObject({
+      address: "0xcand",
+      totalMarkets: 2,
+    });
+    expect(rows.counts).toEqual(view.counts);
+    expect(Object.keys(evidence)).toEqual(["0xcand"]);
+    expect(evidence["0xcand"]).toEqual(view.candidates[0].evidence);
   });
 });

@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import type { HeatCover } from "../../lib/heatmapRules";
+import { stripBackground, stripIndex, type StripCell } from "./heatStrip";
 
 // 品类 × 时间的热力格(热力图页 G7):一行一个品类(或二级品类),一列一个小时或一天,
 // 最右边是这一行的合计。数和字都是页面给的(./heatmapView.ts 排好、page.tsx 写好字),
@@ -36,8 +37,36 @@ export interface HeatGridLine {
   head: ReactNode;
   /** 读屏读的这一行的总结。 */
   summary: string;
-  cells: HeatGridCell[];
+  /** 一格一个元素;一行画成一条的(strip)不给。 */
+  cells?: HeatGridCell[];
+  /**
+   * 一行画成一条(./heatStrip.ts):列多、行也多的表用它,一行只有一个元素。悬停说明按指针
+   * 停在哪一格现写,不用先写好一万多句。
+   */
+  strip?: { cells: readonly StripCell[]; titleOf: (i: number) => string };
   total: string;
+}
+
+function StripRow({
+  cells,
+  titleOf,
+}: {
+  cells: readonly StripCell[];
+  titleOf: (i: number) => string;
+}) {
+  return (
+    <span
+      className="hgrid__strip"
+      aria-hidden
+      style={{ ["--strip" as string]: stripBackground(cells) }}
+      onMouseMove={(e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        const i = stripIndex(e.clientX - box.left, box.width, cells.length);
+        const title = i == null ? "" : titleOf(i);
+        if (e.currentTarget.title !== title) e.currentTarget.title = title;
+      }}
+    />
+  );
 }
 
 export function HeatGrid({
@@ -107,23 +136,26 @@ export function HeatGrid({
           <span className="hgrid__head" role="rowheader">
             {line.head}
           </span>
-          <span className="hgrid__cells" aria-hidden>
-            {line.cells.map((c, i) => {
-              const cs: CSSProperties & Record<"--ink", string> = {
-                "--ink": `${c.ink}%`,
-              };
-              return (
-                <span
-                  key={i}
-                  className="hgrid__cell"
-                  data-cover={c.cover}
-                  data-tone={c.tone}
-                  style={cs}
-                  title={c.title}
-                />
-              );
-            })}
-          </span>
+          {line.strip ? <StripRow {...line.strip} /> : null}
+          {line.cells ? (
+            <span className="hgrid__cells" aria-hidden>
+              {line.cells.map((c, i) => {
+                const cs: CSSProperties & Record<"--ink", string> = {
+                  "--ink": `${c.ink}%`,
+                };
+                return (
+                  <span
+                    key={i}
+                    className="hgrid__cell"
+                    data-cover={c.cover}
+                    data-tone={c.tone}
+                    style={cs}
+                    title={c.title}
+                  />
+                );
+              })}
+            </span>
+          ) : null}
           <span className="hgrid__total num" role="cell">
             {line.total}
           </span>

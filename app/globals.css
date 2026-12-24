@@ -2203,6 +2203,11 @@ html[lang="en"] .topbar__sep {
   font-size: var(--t-md);
 }
 
+/* 第一次取数时的占位:先占住大半屏,数据到了下面的内容不会从眼前跳走(下一轮优化 R12)。 */
+.load-hold {
+  min-height: 75vh;
+}
+
 /* page shell */
 .ds-main {
   max-width: var(--content-max);
@@ -5983,6 +5988,39 @@ button.heat__group-head:focus-visible {
 .hgrid__cell[data-cover="partial"] {
   box-shadow: inset 0 0 0 1px var(--ww-warn);
 }
+/* 一行画成一条(app/heatmap/heatStrip.ts):--strip 是页面给的渐变,没有读数的地方是透明的,露出
+   底下的斜纹。八档颜色和 --ink 是同一把尺子(3%–64%),取每一档的中间。 */
+.hgrid__strip {
+  grid-area: cells;
+  height: 22px;
+  min-width: 0;
+  background-image:
+    var(--strip),
+    repeating-linear-gradient(
+      135deg,
+      var(--ww-border) 0 1px,
+      transparent 1px 4px
+    );
+}
+.hgrid--funding {
+  --hs-z: color-mix(in srgb, var(--ww-text) 3%, var(--ww-surface));
+  --hs-u1: color-mix(in srgb, var(--ww-up) 4%, var(--ww-surface));
+  --hs-u2: color-mix(in srgb, var(--ww-up) 12%, var(--ww-surface));
+  --hs-u3: color-mix(in srgb, var(--ww-up) 20%, var(--ww-surface));
+  --hs-u4: color-mix(in srgb, var(--ww-up) 28%, var(--ww-surface));
+  --hs-u5: color-mix(in srgb, var(--ww-up) 36%, var(--ww-surface));
+  --hs-u6: color-mix(in srgb, var(--ww-up) 44%, var(--ww-surface));
+  --hs-u7: color-mix(in srgb, var(--ww-up) 52%, var(--ww-surface));
+  --hs-u8: color-mix(in srgb, var(--ww-up) 62%, var(--ww-surface));
+  --hs-d1: color-mix(in srgb, var(--ww-down) 4%, var(--ww-surface));
+  --hs-d2: color-mix(in srgb, var(--ww-down) 12%, var(--ww-surface));
+  --hs-d3: color-mix(in srgb, var(--ww-down) 20%, var(--ww-surface));
+  --hs-d4: color-mix(in srgb, var(--ww-down) 28%, var(--ww-surface));
+  --hs-d5: color-mix(in srgb, var(--ww-down) 36%, var(--ww-surface));
+  --hs-d6: color-mix(in srgb, var(--ww-down) 44%, var(--ww-surface));
+  --hs-d7: color-mix(in srgb, var(--ww-down) 52%, var(--ww-surface));
+  --hs-d8: color-mix(in srgb, var(--ww-down) 62%, var(--ww-surface));
+}
 .hgrid__swatch {
   display: inline-block;
   width: 18px;
@@ -6033,7 +6071,8 @@ button.heat__group-head:focus-visible {
   .hgrid__row + .hgrid__row {
     margin-top: var(--s-2);
   }
-  .hgrid__cell {
+  .hgrid__cell,
+  .hgrid__strip {
     height: 16px;
   }
 }
@@ -8382,11 +8421,9 @@ button.heat__group-head:focus-visible {
 .hgrid--funding .hgrid__row {
   grid-template-columns: 120px minmax(0, 1fr) 88px;
 }
-.hgrid--funding .hgrid__cells {
+/* 表头那一排字和下面整条的格子对齐:中间没有缝。 */
+.hgrid--funding .hgrid__axis {
   column-gap: 0;
-}
-.hgrid--funding .hgrid__cell {
-  border-radius: 0;
 }
 .hgrid--funding .hgrid__pick[aria-pressed="true"] {
   font-weight: 600;

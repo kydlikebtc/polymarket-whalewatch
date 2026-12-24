@@ -23,7 +23,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { formatAge, type AgeTone } from "./ageFormat";
 import { NAV, type NavEntry, type NavItem } from "./nav";
-import { iconTip } from "./glossary";
+import { iconTip } from "./iconTips";
 import { useLang } from "./i18n";
 import { useSession } from "./session";
 import { SearchEntry } from "./search/SearchEntry";

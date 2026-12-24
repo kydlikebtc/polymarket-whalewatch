@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createPromiseCache } from "./promiseCache";
+import { createPromiseCache, createStaleCache } from "./promiseCache";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -85,5 +85,51 @@ describe("createPromiseCache", () => {
     expect(p3).toBe(p2);
     await expect(p2).resolves.toBe("fresh");
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("createStaleCache", () => {
+  it("新鲜的直接给;过了新鲜期先给旧的、回头重算;太旧了才等", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const load = vi.fn(() => ++n);
+    const stale = createStaleCache<number>(1_000, 10_000);
+    expect(await stale("k", load)).toBe(1);
+    expect(await stale("k", load)).toBe(1);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    // 一起来的几个都拿旧的,只重算一次。
+    expect(await Promise.all([stale("k", load), stale("k", load)])).toEqual([
+      1, 1,
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(await stale("k", load)).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await stale("k", load)).toBe(3);
+  });
+
+  it("后台重算失败:旧的留着,下一次再试;第一次就失败要报错", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let bad = false;
+    const load = vi.fn(async () => {
+      if (bad) throw new Error("boom");
+      return "ok";
+    });
+    const stale = createStaleCache<string>(1_000, 10_000);
+    expect(await stale("k", load)).toBe("ok");
+    bad = true;
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(await stale("k", load)).toBe("ok");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(await stale("k", load)).toBe("ok");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(3);
+    await expect(stale("other", load)).rejects.toThrow("boom");
+    warn.mockRestore();
   });
 });

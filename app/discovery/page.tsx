@@ -28,6 +28,9 @@ import type { WinnersCategory, WinnersPeriod } from "../../lib/bigWinners";
 import WinnersSection from "./WinnersSection";
 import { marketUrl } from "../../lib/polymarketLinks";
 
+// 渠道成绩单的组名是接口给的,译文从那个文件登记(scripts/i18n/client-dict-loader.cjs):
+// @i18n-from ../../lib/channelScorecard.ts
+
 // -------------------------------------------------------------- read model
 
 interface EvidenceDetail {
@@ -56,7 +59,6 @@ interface CandidateRow {
   latestNote: string;
   status: "candidate" | "bot";
   tags: WalletTag[];
-  evidence: EvidenceDetail[];
 }
 interface MemberRow {
   address: string;
@@ -69,8 +71,9 @@ interface MemberRow {
   updatedAt: number | null;
   tags: WalletTag[];
   styleTags?: string[];
-  evidence: EvidenceDetail[];
 }
+/** 地址 → 证据明细(/api/discovery/evidence)。比行大得多,展开一行或者搜索时才取。 */
+type EvidenceMap = Record<string, EvidenceDetail[]>;
 
 // 交易风格标签译名(lib/walletFingerprint 的 ASCII 键;lib 中文常量不被
 // coverage 闸看见,页面逐键写死 —— scorecardLabel 同一原因)。
@@ -236,14 +239,17 @@ function EvidenceDetailRows({
   evidence,
   colSpan,
 }: {
-  evidence: EvidenceDetail[];
+  /** null = 还在取。 */
+  evidence: EvidenceDetail[] | null;
   colSpan: number;
 }) {
   const { t } = useLang();
   return (
     <tr>
       <td colSpan={colSpan} style={{ background: "var(--ww-surface-muted)" }}>
-        {evidence.length === 0 ? (
+        {evidence == null ? (
+          <div className="ds-empty">{t("加载中…")}</div>
+        ) : evidence.length === 0 ? (
           <div className="ds-empty">
             {t(
               "近 30 天无渠道证据 —— 经榜单播种入池（全局榜/分类榜），或证据已滚出 30 天窗口",
@@ -706,6 +712,8 @@ export default function DiscoveryPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [tagHelpOpen, setTagHelpOpen] = useState(false);
   const [density, setDensity] = useState<DailyDensity[] | null>(null);
+  const [evidence, setEvidence] = useState<EvidenceMap | null>(null);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -725,6 +733,36 @@ export default function DiscoveryPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 证据明细:第一次展开一行、或者第一次搜索(搜的里面有证据里的市场名)时才取;取过以后每次刷新
+  // 跟着重取,不然新进名单的钱包会显示成「没有证据」。
+  const [wantEvidence, setWantEvidence] = useState(false);
+  if (!wantEvidence && (expanded.size > 0 || query.trim() !== "")) {
+    setWantEvidence(true);
+  }
+  useEffect(() => {
+    if (!wantEvidence || data == null) return;
+    let live = true;
+    fetch("/api/discovery/evidence")
+      .then(async (r) => {
+        const j = (await r.json()) as { evidence?: EvidenceMap };
+        if (!r.ok || !j.evidence) throw new Error(`HTTP ${r.status}`);
+        return j.evidence;
+      })
+      .then((v) => {
+        if (!live) return;
+        setEvidence(v);
+        setEvidenceError(null);
+      })
+      .catch((e: unknown) => {
+        if (live) setEvidenceError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [wantEvidence, data]);
+  const evidenceOf = (address: string): EvidenceDetail[] | null =>
+    evidence == null ? null : (evidence[address] ?? []);
 
   // Signal-density trend (P0.9) — independent fetch so a metrics failure
   // never blocks the funnel view.
@@ -787,9 +825,11 @@ export default function DiscoveryPage() {
         if (!q) return true;
         if (r.address.includes(q)) return true;
         if (r.tags.some((t) => t.label.toLowerCase().includes(q))) return true;
-        return r.evidence.some((e) => e.note.toLowerCase().includes(q));
+        return (evidence?.[r.address] ?? []).some((e) =>
+          e.note.toLowerCase().includes(q),
+        );
       }),
-    [rows, activeTags, q],
+    [rows, activeTags, q, evidence],
   );
 
   const switchView = (v: View, presetTags?: string[]) => {
@@ -880,6 +920,12 @@ export default function DiscoveryPage() {
       {error && (
         <div style={{ marginBottom: "var(--s-4)" }}>
           <LoadError error={error} />
+        </div>
+      )}
+
+      {evidenceError && (
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError error={evidenceError} />
         </div>
       )}
 
@@ -1198,14 +1244,17 @@ export default function DiscoveryPage() {
                     </td>
                   </tr>
                   {expanded.has(c.address) && (
-                    <EvidenceDetailRows evidence={c.evidence} colSpan={5} />
+                    <EvidenceDetailRows
+                      evidence={evidenceOf(c.address)}
+                      colSpan={5}
+                    />
                   )}
                 </Fragment>
               ))}
               {loading && filtered.length === 0 && (
                 <tr>
                   <td colSpan={5}>
-                    <div className="ds-empty">{t("加载中…")}</div>
+                    <div className="ds-empty load-hold">{t("加载中…")}</div>
                   </td>
                 </tr>
               )}
@@ -1374,14 +1423,17 @@ export default function DiscoveryPage() {
                     </td>
                   </tr>
                   {expanded.has(a.address) && (
-                    <EvidenceDetailRows evidence={a.evidence} colSpan={7} />
+                    <EvidenceDetailRows
+                      evidence={evidenceOf(a.address)}
+                      colSpan={7}
+                    />
                   )}
                 </Fragment>
               ))}
               {loading && filtered.length === 0 && (
                 <tr>
                   <td colSpan={7}>
-                    <div className="ds-empty">{t("加载中…")}</div>
+                    <div className="ds-empty load-hold">{t("加载中…")}</div>
                   </td>
                 </tr>
               )}
