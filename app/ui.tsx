@@ -475,6 +475,7 @@ export function TopNav() {
 // crumb 只给真正的上级导航用(市场卡详情 → 市场卡),不是小标的替身。
 export function PageHead({
   title,
+  titleAs: Title = "h1",
   titleHint,
   aside,
   desc,
@@ -483,6 +484,8 @@ export function PageHead({
   children,
 }: {
   title: ReactNode;
+  // 首页没登录时第一屏那句介绍是 h1,「总览」让成 h2:一页只有一个 h1。
+  titleAs?: "h1" | "h2";
   // h1 的 title 属性(钱包档案:标题显示短地址,悬停给全地址)。
   titleHint?: string;
   aside?: ReactNode;
@@ -496,9 +499,9 @@ export function PageHead({
       <div className="page-head__main">
         {crumb ? <div className="page-head__crumb">{crumb}</div> : null}
         <div className="page-head__titlerow">
-          <h1 className="page-head__title" title={titleHint}>
+          <Title className="page-head__title" title={titleHint}>
             {title}
-          </h1>
+          </Title>
           {aside}
         </div>
         {desc ? <p className="page-head__desc">{desc}</p> : null}

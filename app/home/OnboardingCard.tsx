@@ -16,7 +16,8 @@ import {
 
 // 首页的三步引导(下一轮脑暴 W17,lib/onboarding.ts):加自选 → 建个人规则 → 接通推送。
 // 三步都做完、或者点了「不再显示」就不挂。登录了的账户,挂出来、本机有自选、点了不再显示
-// 各记一次(/api/me/onboarding,/manage 的激活率读它);没登录的访客什么都不记。
+// 各记一次(/api/me/onboarding,/manage 的激活率读它)。没登录的访客不挂(Dashboard.tsx;下一轮
+// 优化 R11):他们先看第一屏那句介绍和 Telegram 按钮。
 
 function readLocal(): OnboardingLocal {
   try {

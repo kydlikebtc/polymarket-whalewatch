@@ -55,8 +55,10 @@ export const DICT_GUIDE: Record<string, string> = {
   // -------- 总览(首页仪表盘)
   "首页仪表盘——一屏看完 Polymarket 现在什么在动。":
     "The home dashboard: one screen for what is moving on Polymarket right now.",
-  "最上面一条六格指标：全站未平仓量和它 24 小时的变化、24 小时成交合计、大单成交、聪明钱 24 小时净变动、24 小时涨跌家数、未来 24 小时要截止或开赛的市场数。":
-    "A strip of six figures on top: site-wide open interest and its 24-hour change, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, how many markets are up and down over 24 hours, and how many markets end or start in the next 24 hours.",
+  "没登录时最上面一屏是三样：一句话说这个网站做什么、过去 24 小时最大的一笔鲸鱼下注、一个去 Telegram 频道收提醒的按钮。登录以后只留那一笔下注，三步引导也只在登录以后出现。":
+    "Before you sign in, the first screen has three things: one sentence on what this site does, the biggest whale bet of the past 24 hours, and a button to the Telegram channel for alerts. Once you are signed in only the bet stays, and the three-step guide appears only then.",
+  "再往下一条六格指标：全站未平仓量和它 24 小时的变化、24 小时成交合计、大单成交、聪明钱 24 小时净变动、24 小时涨跌家数、未来 24 小时要截止或开赛的市场数。":
+    "Below it, a strip of six figures: site-wide open interest and its 24-hour change, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, how many markets are up and down over 24 hours, and how many markets end or start in the next 24 hours.",
   "除了涨跌家数，每格下面有一条近 24 小时的小走势：未平仓量每 10 分钟一个读数，24 小时成交合计是每个整点拍下的合计，大单成交和聪明钱净变动每个整点小时一根柱，未来 24 小时是往后每小时要截止或开赛的市场数。鼠标移上去、点一下或者用方向键看某一小时的读数。":
     "Under every figure except up/down there is a small 24-hour trend: open interest has a reading every 10 minutes, total 24-hour volume is the total captured at each clock hour, large trades and the smart-money net change have one bar per clock hour, and the next-24-hours figure counts the markets ending or starting in each hour ahead. Hover, tap or use the arrow keys to read one hour.",
   "指标条下面是全站走势：全站未平仓量（线）、成交（灰柱）和大单净买入（单笔 $2,000 以上的主动买入减主动卖出，绿柱是买得多、红柱是卖得多）上下三格，共用一条时间轴。可以看近 24 小时、近 7 天（一小时一段）和近 30 天（一天一段，按这台设备的时区分日子）。成交只算成交最大的 1,000 个市场，比 Polymarket 全站的小；浅色的柱是下限：那一段还没走完，或者有小时没读全。":
@@ -81,6 +83,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Panels with a chart have a few small buttons at the far right of their title bar: download PNG (with a WhaleWatch credit, the address and the export time under the chart, ready to share), full screen (click again or press Esc to leave), and for charts with an embed card (open interest, site-wide) copy embed code. Every chart on the site works the same way.",
   "原来的首页（大单扫描器）搬到了「大单流」：带着筛选参数的老链接会自动转过去，打开的还是同一张表。":
     "The former home page (the large-trade scanner) moved to Large trades: old links that carry filter parameters are forwarded automatically and open the same table.",
+  "最大的一笔下注：一笔是一张合单（同一钱包、同一结果的连续买入），只在合计 $10,000 以上、均价 5¢ 到 95¢ 之间的买入里挑，不算做市商，也不算同一个市场里另一边买了一半以上、或者已经卖掉一半以上的。盈亏是股数 × 现价减成本，按还拿着算，不含手续费；现价来自行情快照（超过 1 小时的不用），结算了就按结算价，两样都没有写「—」。":
+    "Biggest bet: a bet is one order (consecutive buys of the same outcome by the same wallet), chosen only among buys of $10,000 or more in total at an average price between 5¢ and 95¢. Market makers are left out, and so is any wallet that bought at least half as much of the other side of the same market or has already sold half or more. The gain or loss is shares × current price minus cost, as if still held, before fees. The current price comes from the market snapshot (not used when older than 1 hour); a settled market uses the settlement price; with neither, it shows “—”.",
   "口径：全站未平仓量是 Polymarket 给的全站读数；别的合计只算最近一轮行情快照里成交最大的 1,000 个市场，当天已经收盘的市场不在里面，所以比 Polymarket 全站的数小。":
     "Basis: site-wide open interest is Polymarket's own site-wide reading. The other totals cover only the 1,000 largest markets by volume in the latest snapshot round, and markets that already closed today are not included, so they are smaller than Polymarket's site-wide figures.",
   "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点。5 分钟和 30 分钟的涨跌是本站两轮快照的价格相减，那一轮没拍到就没有数；1 小时和 24 小时是 Polymarket 给的数。":
@@ -1086,7 +1090,7 @@ export const DICT_GUIDE: Record<string, string> = {
   "登录后可以点「保存这组筛选」，把预设和筛选条存下来（每人最多 10 条），在个人页「保存的筛选」里打开、改名、删除。「聪明钱在买」和「临近结算的高年化」两个预设还能一键预填成监控规则（大额成交加聪明钱共识、1 小时下跌），检查后保存才生效。":
     "Signed in, press “Save this screen” to keep the preset and the filter bar (up to 10 per person); open, rename or delete them under Saved screens on your account page. The “smart money buying” and “high yield near resolution” presets can also prefill a monitoring rule in one click (large trades plus smart consensus, and 1h drops); it takes effect only after you review and save it.",
   "除了临近结算那一张，只列现价在 5¢ 到 95¢ 之间的市场：走到两头的多半已经有结果了。「聪明钱在买」还去掉现价比聪明钱均价低 10¢ 以上的，那多半是这一边快输掉了。最近几轮行情快照没见到的市场也不列。":
-    "Except in the near-resolution table, only markets priced between 5¢ and 95¢ are listed: those at either end have mostly been decided. \"Smart money buying\" also drops markets priced more than 10¢ below the smart-money average, where that side is mostly about to lose. Markets missing from the latest snapshots are left out too.",
+    'Except in the near-resolution table, only markets priced between 5¢ and 95¢ are listed: those at either end have mostly been decided. "Smart money buying" also drops markets priced more than 10¢ below the smart-money average, where that side is mostly about to lose. Markets missing from the latest snapshots are left out too.',
   "「池外持有人」是前 100 名持有人里不在聪明钱池子里的钱包，不等于散户。持有人接口只给前 100 名，所以是下限；这一份由结算风险分那条循环读退出深度时顺手记下，未平仓量前 500 的市场大约 6 小时读一次。":
     "“Holders outside the pool” are top-100 holders not in the smart-money pool, which is not the same as retail. The holder API lists only the top 100, so it is a lower bound; the settlement-risk loop records it while reading exit depth, about once every 6 hours for the top 500 markets by open interest.",
   "聪明钱的均价和净持仓来自每小时一张的持仓快照，旧过 3 小时就不用；两边仓位差不多大的对冲钱包不算在任何一边。":
@@ -1231,7 +1235,7 @@ export const DICT_GUIDE: Record<string, string> = {
   "地址一样不等于是同一个人。全部是研究读数，不是信号：不发告警、不进战绩，不进数据接口和 CSV。":
     "The same address is not proof of the same person. All research readings, not signals: no alerts, not in the track record, not in the data API or CSV.",
   "预测盘和永续互相挂链接：BTC、ETH、SOL、原油、黄金、标普和 Pre-IPO 公司的预测盘事件页上有一条「同一标的的永续」（价格和资金费率），永续品种页上有一条「相关的预测盘事件」。按标题关键词配对，管理员可以手工加、删；没有配对时不显示。":
-    "Prediction-market and perpetual pages link to each other: event pages for BTC, ETH, SOL, oil, gold, the S&P and Pre-IPO companies carry a \"Perpetuals on the same asset\" strip (price and funding rate), and perp instrument pages carry \"Related prediction-market events\". Pairs come from keywords in the title; admins can add or remove pairs by hand; nothing shows when there is no pair.",
+    'Prediction-market and perpetual pages link to each other: event pages for BTC, ETH, SOL, oil, gold, the S&P and Pre-IPO companies carry a "Perpetuals on the same asset" strip (price and funding rate), and perp instrument pages carry "Related prediction-market events". Pairs come from keywords in the title; admins can add or remove pairs by hand; nothing shows when there is no pair.',
   // 阶梯盘（Y12，T35）
   "「阶梯倒挂」（加总表下面）：同一个问题问了几个门槛的事件（「会不会涨到 X」），按逻辑更该贵的那格，卖一反而低于更该便宜的那格的买一，买前一格、卖后一格，扣过两边吃单手续费每股还剩多少。一条阶梯一行，写差额最大的那一对和一共几对；表空着是常态。":
     "“Ladder inversions” (below the sums table): in events that ask one question at several levels (“will it rise to X”), the rung that should cost more is offered below the bid of a rung that should cost less, so buying one and selling the other leaves money per share after taker fees on both legs. One row per ladder, with the widest pair and how many pairs there are; an empty table is normal.",
@@ -1247,7 +1251,7 @@ export const DICT_GUIDE: Record<string, string> = {
   "新盘表：一行一个新盘，新的在前：市场和所属事件、上线多久（结算了的标结果）、上线后最早的三笔大单（几分钟后、买卖、结果、金额、价格，聪明钱和新钱包带标记）、新钱包 / 钱包数、第一小时的价格小图和起止价、现价、24 小时成交。":
     "The new-markets table, one row per new market, newest first: the market and its event, how long ago it went live (settled ones show the result), the earliest three big trades after launch (minutes after, buy or sell, outcome, size, price, with smart money and new wallets tagged), new wallets / wallets, a small first-hour price chart with start and end prices, the current price and 24h volume.",
   "选时间窗（24 小时 / 6 小时）；「只看有大单的」只留下上线 24 小时内出现过大单的新盘。筛选写在地址里，页面每 60 秒自己刷新。":
-    "Pick a window (24 hours / 6 hours); \"With big trades only\" keeps the new markets that had a big trade within 24 hours of launch. The filters go into the address, and the page refreshes itself every 60 seconds.",
+    'Pick a window (24 hours / 6 hours); "With big trades only" keeps the new markets that had a big trade within 24 hours of launch. The filters go into the address, and the page refreshes itself every 60 seconds.',
   "点市场名打开市场卡，点事件名打开事件页。想在新盘一出现大单就收到通知：在个人页「监控规则」里打开「新盘首批大单提醒」，设单笔最低金额（默认 $10,000）。付费档可用，站点开关默认关。":
     "Click a market for its market card and an event for the event page. To be told when a new market gets a big trade, switch on the new-market alert under Monitoring on your account page and set a minimum per trade ($10,000 by default). Paid tier only, and the site switch starts off.",
   "新盘来自 Polymarket 市场实时推送里的 new_market 事件，上线时刻是本站收到的时刻；本站没连着的那段时间上线的市场不在这里。5 分钟、15 分钟、整点、4 小时这类短周期涨跌盘一天上千个，只计数不列。":

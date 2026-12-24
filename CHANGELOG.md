@@ -39,6 +39,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — A first screen that says what this is
+
+- The home page opened with a sign-up guide and a strip of figures, and nowhere said what the site does. Visitors who are
+  not signed in now see three things first: one sentence, the biggest whale bet of the past 24 hours, and a button to the
+  public Telegram channel.
+- The bet says who, what they bought, how much and whether it is up or down now, or how it settled. A bet is one order
+  (consecutive buys of the same outcome by the same wallet) of $10,000 or more at an average price between 5¢ and 95¢.
+  Market makers are left out, and so is a wallet that also bought the other side or has already sold half. The gain or
+  loss is shares × price now minus cost, as if still held, before fees; without a price it shows "—".
+- It is rendered on the server, so it is in the first response and does not wait for scripts.
+- Signed-in visitors keep the bet only. The three-step guide now appears after signing in, not before.
+
 ### 2026-12-24 — Switches that open and close themselves
 
 - Features that ship switched off waited for someone to read the numbers, and most never got turned on. The engine now
