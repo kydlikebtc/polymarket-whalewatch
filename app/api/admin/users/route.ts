@@ -18,6 +18,7 @@ import {
   setFreePlanKinds,
 } from "../../../../lib/freePlanKinds";
 import { DEFAULT_TG_KINDS, type TgKinds } from "../../../../lib/tgTargets";
+import { listUserEmails } from "../../../../lib/userIdentities";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,8 +74,10 @@ export async function GET(req: Request) {
     }
     // 名下 key 数:运营看「这个 dev 消费者还在用吗」的第一眼指标。
     const keys = listApiKeys(db);
+    const emails = listUserEmails(db);
     const users = listUsers(db).map((u) => ({
       ...u,
+      email: emails.get(u.id) ?? null,
       keyCount: keys.filter((k) => k.ownerUserId === u.id && !k.revokedAt)
         .length,
       // 最近一次授予/到期:运营看「这人上次是怎么变成这档的」。note 可能含

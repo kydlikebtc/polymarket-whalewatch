@@ -49,6 +49,7 @@
   .connection-membership { grid-template-columns: 1fr; gap: 18px; }
   .connection-membership__scope { border-left: 0; padding-left: 0; }
 }
+.connection-icon--email { color: var(--ww-link); }
 /* 浏览器推送(下一轮脑暴 W14,WebPushCard.tsx)。 */
 .connection-icon--push { color: var(--ww-link); }
 .push-devices { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }

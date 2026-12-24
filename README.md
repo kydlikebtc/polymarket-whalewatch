@@ -289,6 +289,7 @@ Each is off until its keys are set. All of them are documented in [`.env.example
 | ------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Telegram channel, bot, sign-in        | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_BOT_USERNAME` | `npx tsx scripts/test-telegram.ts` sends a test            |
 | Discord bot, roles, sign-in           | `DISCORD_*`                                                          | [docs/discord-setup.md](docs/discord-setup.md)             |
+| Sign-in with an email code            | `RESEND_API_KEY`, `EMAIL_FROM`                                       | [docs/membership-services.md](docs/membership-services.md) |
 | Membership billing                    | `STRIPE_*`, `BILLING_MANUAL_ENABLED`                                 | [docs/membership-services.md](docs/membership-services.md) |
 | Browser push                          | `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`                        | `npm run web-push-keys` prints a key pair                  |
 | Auto-posting to X                     | `X_API_KEY`, `X_API_SECRET`, `X_MONTHLY_BUDGET_USD`                  | posting accounts are authorized in `/manage`               |

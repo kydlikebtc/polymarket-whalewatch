@@ -5,7 +5,9 @@ import { getUser, upsertUserByTgChat } from "./users";
 import {
   getDiscordIdentity,
   getUserByDiscordId,
+  getUserEmail,
   linkDiscordIdentity,
+  linkEmailIdentity,
   loginWithDiscordIdentity,
   syncTelegramIdentity,
   unlinkDiscordIdentity,
@@ -112,5 +114,19 @@ describe("identity deletion integrity", () => {
     expect(db.prepare("SELECT id,user_id FROM user_identities").get()).toEqual({id:17,user_id:user.id});
     db.prepare("DELETE FROM users WHERE id=?").run(user.id);
     expect(db.prepare("SELECT count(*) AS n FROM user_identities").get()).toEqual({n:0});
+  });
+
+  it("widens an existing table for email sign-in without touching the rows in it", () => {
+    const db = fresh();
+    const user = upsertUserByTgChat(db,{chatId:"123"},100);
+    db.exec(`DROP TABLE user_identities;
+      CREATE TABLE user_identities(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL CHECK (provider IN ('telegram', 'discord')),provider_user_id TEXT NOT NULL,username TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider));`);
+    db.prepare("INSERT INTO user_identities(id,user_id,provider,provider_user_id,username,created_at,updated_at) VALUES(17,?,'telegram','123','t',100,200)").run(user.id);
+    expect(() => linkEmailIdentity(db, user.id, "a@mail.example", 300)).toThrow(/CHECK/);
+    initializeIdentitySchema(db);
+    expect(db.prepare("SELECT * FROM user_identities").all()).toEqual([{id:17,user_id:user.id,provider:"telegram",provider_user_id:"123",username:"t",created_at:100,updated_at:200}]);
+    linkEmailIdentity(db, user.id, "a@mail.example", 300);
+    initializeIdentitySchema(db);
+    expect(getUserEmail(db, user.id)).toBe("a@mail.example");
   });
 });

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useLang } from "../i18n";
 import PlatformIcon from "../PlatformIcon";
 import WebPushCard from "./WebPushCard";
+import EmailCodeForm from "../login/EmailCodeForm";
 import { accountErrorMessage } from "../../lib/accountMessages";
 import "./connections.css";
 
@@ -13,6 +14,7 @@ type Connections = {
   account: { id: number; plan: string; planUntil: number | null };
   telegram: { connected: boolean; username?: string | null; providerUserId?: string };
   discord: { connected: boolean; username?: string | null; providerUserId?: string; canDisconnect?: boolean; roleSync?: { status: string; lastSyncedAt: number | null } };
+  email: { available: boolean; address: string | null; canDisconnect: boolean };
   discordOAuth: { configured: boolean };
   telegramConnectUrl: string | null;
   communityUrl: string | null;
@@ -38,6 +40,7 @@ export default function ConnectionsPanel() {
   const [loading, setLoading] = useState(true);
   const [code, setCode] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [confirmEmail, setConfirmEmail] = useState(false);
   const requestVersion = useRef(0);
 
   const load = useCallback(async () => {
@@ -67,7 +70,7 @@ export default function ConnectionsPanel() {
     event.preventDefault();
     await act(async () => {
       const result = await request<{ telegram: Connections["telegram"] }>({ provider: "telegram", action: "link", code: code.trim() });
-      setConnections(current => current ? { ...current, telegram: result.telegram, discord: { ...current.discord, canDisconnect: true } } : current);
+      setConnections(current => current ? { ...current, telegram: result.telegram, discord: { ...current.discord, canDisconnect: true }, email: { ...current.email, canDisconnect: current.email.address != null } } : current);
       setCode("");
       setNotice("telegram_linked");
       router.refresh();
@@ -79,6 +82,21 @@ export default function ConnectionsPanel() {
       setConnections(current => current ? { ...current, discord: { connected: false } } : current);
       setConfirmDisconnect(false);
       setNotice("disconnected");
+      router.refresh();
+    });
+  }
+  // 绑定和解绑都会改变另外几种方式能不能解绑,所以整份重读,不在本地拼。
+  async function emailLinked() {
+    await act(load);
+    setNotice("email_linked");
+    router.refresh();
+  }
+  async function disconnectEmail() {
+    await act(async () => {
+      await request({ provider: "email", action: "disconnect" });
+      setConfirmEmail(false);
+      await load();
+      setNotice("email_removed");
       router.refresh();
     });
   }
@@ -99,8 +117,11 @@ export default function ConnectionsPanel() {
     </header>
 
     {error && <div className="connection-feedback connection-feedback--error" role="alert"><p>{accountErrorMessage(error, lang)}</p>{["未登录", "session_changed", "login_required"].includes(error) && <Link href="/login">{text("重新登录", "Sign in again")}</Link>}</div>}
-    {(["discord_linked", "telegram_linked"].includes(notice) && connections?.discord.connected && connections.telegram.connected) && <div className="connection-feedback" role="status">{text("绑定成功。现在可以用 Telegram 或 Discord 登录同一账户，原有会员与订阅保持不变。", "Account linked. You can now sign in with Telegram or Discord. Your membership and subscriptions stay with this account.")}</div>}
-    {notice === "disconnected" && <div className="connection-feedback" role="status">{text("Discord 已解除绑定，频道会员角色已撤回。网站会员仍保留，可继续使用 Telegram 登录。", "Discord is disconnected and member roles were removed. Your website membership is retained; sign in with Telegram.")}</div>}
+    {((notice === "discord_linked" && connections?.discord.connected) || (notice === "telegram_linked" && connections?.telegram.connected)) && <div className="connection-feedback" role="status">{text("绑定成功。之后用哪种方式登录都是同一个账户，原有会员与订阅保持不变。", "Account linked. Any of your sign-in methods now opens this account. Your membership and subscriptions stay with it.")}</div>}
+    {notice === "disconnected" && <div className="connection-feedback" role="status">{text("Discord 已解除绑定，频道会员角色已撤回。网站会员仍保留，可继续用别的方式登录。", "Discord is disconnected and member roles were removed. Your website membership is retained; sign in with your other method.")}</div>}
+
+    {notice === "email_linked" && connections?.email.address && <div className="connection-feedback" role="status">{text("邮箱绑定成功。之后可以用它收验证码登录同一账户。", "Email linked. You can now sign in to this account with a code sent to it.")}</div>}
+    {notice === "email_removed" && <div className="connection-feedback" role="status">{text("邮箱已解除绑定。", "The email was removed from this account.")}</div>}
 
     {!connections && loading && <div className="connection-loading" role="status">{text("正在读取账户与会员信息…", "Loading your account and membership…")}</div>}
     {connections && <>
@@ -130,15 +151,28 @@ export default function ConnectionsPanel() {
             <p className="connection-identity">{connections.discord.username || connections.discord.providerUserId}</p>
             <p className="connection-copy">{text("可用于登录，会员频道权限按当前账户自动同步。", "Use Discord to sign in. Member channel access follows this account.")}</p>
             <div className="connection-note"><strong>{text("社区访问", "Community access")}</strong><p>{roleMessage}</p>{connections.discord.roleSync?.lastSyncedAt && <p>{text("最近同步：", "Last synced: ")}{date(connections.discord.roleSync.lastSyncedAt)}</p>}{connections.communityUrl && <a href={connections.communityUrl} target="_blank" rel="noreferrer">{text("打开官方 Discord", "Open the official Discord")} ↗</a>}</div>
-            {confirmDisconnect ? <div className="connection-confirm"><p>{text("解除后将撤回 Discord 会员角色。网站会员保留，你仍可通过 Telegram 登录。", "Disconnecting removes Discord member roles. Your website membership remains, and you can sign in with Telegram.")}</p><div className="connection-actions"><button className="ds-btn ds-btn--sm" disabled={busy} onClick={() => void disconnectDiscord()}>{text("确认解除绑定", "Confirm disconnect")}</button><button className="ds-btn ds-btn--sm" disabled={busy} onClick={() => setConfirmDisconnect(false)}>{text("取消", "Cancel")}</button></div></div>
+            {confirmDisconnect ? <div className="connection-confirm"><p>{text("解除后将撤回 Discord 会员角色。网站会员保留，你仍可用别的方式登录。", "Disconnecting removes Discord member roles. Your website membership remains, and you can sign in with your other method.")}</p><div className="connection-actions"><button className="ds-btn ds-btn--sm" disabled={busy} onClick={() => void disconnectDiscord()}>{text("确认解除绑定", "Confirm disconnect")}</button><button className="ds-btn ds-btn--sm" disabled={busy} onClick={() => setConfirmDisconnect(false)}>{text("取消", "Cancel")}</button></div></div>
               : <button className="connection-disconnect" disabled={busy || !connections.discord.canDisconnect} onClick={() => setConfirmDisconnect(true)}>{text("解除 Discord 绑定", "Disconnect Discord")}</button>}
-            {!connections.discord.canDisconnect && <p className="connection-copy">{text("这是你唯一的登录方式。先绑定 Telegram 后，才可解除 Discord。", "This is your only sign-in method. Link Telegram before disconnecting Discord.")}</p>}
+            {!connections.discord.canDisconnect && <p className="connection-copy">{text("这是你唯一的登录方式。先绑定另一种，才可解除 Discord。", "This is your only sign-in method. Link another one before disconnecting Discord.")}</p>}
           </> : <>
             <p className="connection-copy">{text("绑定后可使用 Discord 登录，并在加入服务器后同步会员频道权限。", "Link Discord to sign in and sync member channel access after joining the server.")}</p>
             <button className="ds-btn ds-btn--primary" disabled={busy || !connections.discordOAuth.configured} onClick={() => void act(async () => { const result = await request<{ authorizationUrl: string }>({ provider: "discord", action: "link" }); window.location.assign(result.authorizationUrl); })}>{busy ? text("处理中…", "Working…") : connections.discordOAuth.configured ? text("授权并绑定 Discord", "Authorize and link Discord") : text("Discord 绑定暂未开放", "Discord linking coming soon")}</button>
             <p className="connection-copy">{text("授权完成后自动返回。仅读取 Discord 账号身份。", "You will return here after authorization. Only your Discord account identity is requested.")}</p>
           </>}
         </article>
+        {(connections.email.available || connections.email.address) && <article className="connection-card" aria-labelledby="email-connection">
+          <header><span className="connection-icon connection-icon--email"><PlatformIcon provider="email" /></span><h3 id="email-connection">{text("邮箱", "Email")}</h3><span className={`connection-badge${connections.email.address ? " connection-badge--linked" : ""}`}>{connections.email.address ? text("已绑定", "Linked") : text("未绑定", "Not linked")}</span></header>
+          {connections.email.address ? <>
+            <p className="connection-identity">{connections.email.address}</p>
+            <p className="connection-copy">{connections.email.available ? text("可用验证码登录。提醒不会发到邮箱，请在上面的平台或浏览器推送里接收。", "Sign in with a code sent to this address. Alerts are not sent by email; receive them on the platforms above or as browser push.") : text("邮箱登录暂未开放，请用别的方式登录。", "Email sign-in is not available right now. Use your other method.")}</p>
+            {confirmEmail ? <div className="connection-confirm"><p>{text("解除后不能再用这个邮箱登录。会员和订阅不受影响。", "You will no longer be able to sign in with this email. Your membership and subscriptions are not affected.")}</p><div className="connection-actions"><button className="ds-btn ds-btn--sm" disabled={busy} onClick={() => void disconnectEmail()}>{text("确认解除绑定", "Confirm removal")}</button><button className="ds-btn ds-btn--sm" disabled={busy} onClick={() => setConfirmEmail(false)}>{text("取消", "Cancel")}</button></div></div>
+              : <button className="connection-disconnect" disabled={busy || !connections.email.canDisconnect} onClick={() => setConfirmEmail(true)}>{text("解除邮箱绑定", "Remove this email")}</button>}
+            {!connections.email.canDisconnect && <p className="connection-copy">{text("这是你唯一的登录方式。先绑定另一种，才可解除邮箱。", "This is your only sign-in method. Link another one before removing the email.")}</p>}
+          </> : <>
+            <p className="connection-copy">{text("绑定后可以用验证码登录，Telegram 或 Discord 用不了的时候也进得来。", "Link an email to sign in with a code, also when Telegram or Discord is unavailable.")}</p>
+            <EmailCodeForm mode="link" onDone={() => void emailLinked()} />
+          </>}
+        </article>}
         <WebPushCard />
       </div>
       <p className="connection-footnote">{text("同一个平台账号只能绑定一个 WhaleWatch 账户。若你已经分别注册了两个账户，请先联系管理员核对归属，再处理合并。", "Each platform identity can belong to one WhaleWatch account. If you already have two separate accounts, contact an administrator to verify ownership before merging.")}</p>

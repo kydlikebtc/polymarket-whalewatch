@@ -59,6 +59,17 @@ License: AGPL-3.0. The API examples and the MCP server are MIT.
 
 ## Batches
 
+### 2026-12-24 — Sign in with an email code
+
+- People without Telegram or Discord can sign in: enter an email address, get six digits, type them in. The first
+  sign-in creates a free account, like the other two ways. The option appears once the site has `RESEND_API_KEY` and
+  `EMAIL_FROM`; until then the sign-in page looks as before.
+- A code works for ten minutes, once, for five tries, and only in the browser that asked for it. One address gets an
+  email a minute and five an hour, and the whole site stops at `EMAIL_DAILY_LIMIT` in 24 hours (90 by default).
+- An email can also be linked to an existing account under My account → Connections. Discord can now be disconnected when
+  an email is linked; before, only Telegram counted as another way in.
+- Email is for signing in only. No alerts are sent to it. The operator sees it in the subscriber table on `/manage`.
+
 ### 2026-12-24 — One whale story a day
 
 - Once a day, after 01:00 UTC, the engine looks for one large buy worth telling in the last 24 hours. It reads the fills
