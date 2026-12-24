@@ -4,6 +4,7 @@ import {
   getAiExplain,
 } from "./aiExplain";
 import { getApiBusinessOpen, getApiFreeKeysOpen } from "./apiPlanStore";
+import { AUTO_RULES, isAutoSwitch } from "./autoSwitchRules";
 import { abilityGate } from "./abilityGate";
 import { compareAbility, getAbilityLive } from "./abilityList";
 import type { DB } from "./db";
@@ -67,6 +68,7 @@ import {
   positionExitGateText,
   readPositionExitStatus,
 } from "./myPositions";
+import { gradeRows } from "./signalRecord";
 import { listTargets } from "./tgTargets";
 import { webPushConfig } from "./webPush";
 import { readLeadsSummary } from "./winnerLeads";
@@ -80,7 +82,8 @@ import { readLeadsSummary } from "./winnerLeads";
 //
 // 规矩：
 // - 读数全部复用现有函数（管理页各张卡片用的同一批），不写新统计，不调上游。
-// - 只读不写开关：开关只能运营者在管理页上翻。
+// - 只读不写开关：自动开、自动关在 lib/autoSwitch.ts（R10），它读这里存下的结论；其余的由运营者在
+//   管理页上翻。
 // - 每个读数单独包错误处理：一个读不到（抛错、或者读得太久）不影响其余，那一行写「读不到」和原因。
 //   better-sqlite3 是同步的，打断不了，所以「限时 20 秒」是事后判：读了超过 20 秒的那一行结果作废，
 //   写「读不到：读了 N 秒，超过 20 秒上限」。
@@ -412,6 +415,60 @@ function readAbilityGate(ctx: GateCtx): GateResult {
       lo: c.lo,
       hi: c.hi,
     },
+  };
+}
+
+/** 「分段优选」开推送的门槛（R10）：纸面跟单满这么多笔，赢的次数比买入价该赢的多这么多个标准差。 */
+export const SEGMENT_PUSH_RULES = { minSettled: 100, minZ: 2 } as const;
+
+/** 「分段优选」那一档；库里没有是 null。 */
+export function segmentStrategy(db: DB): { id: number; push: boolean } | null {
+  const row = db
+    .prepare(
+      `SELECT id, push_enabled AS push FROM follow_strategies
+        WHERE json_valid(params_json) AND json_extract(params_json, '$.source') = 'segment'
+        ORDER BY id LIMIT 1`,
+    )
+    .get() as { id: number; push: number } | undefined;
+  return row ? { id: row.id, push: row.push === 1 } : null;
+}
+
+function readSegmentPush(ctx: GateCtx): GateResult {
+  const st = segmentStrategy(ctx.db);
+  if (!st)
+    return {
+      verdict: "na",
+      state: "off",
+      text: "库里没有「分段优选」这一档",
+      reading: {},
+    };
+  const rows = ctx.db
+    .prepare(
+      `SELECT entry_price AS price, realized_pnl AS pnl FROM follow_positions
+        WHERE strategy_id = ? AND status = 'settled' AND entry_price IS NOT NULL
+          AND realized_pnl IS NOT NULL AND realized_pnl != 0`,
+    )
+    .all(st.id) as { price: number; pnl: number }[];
+  const r = gradeRows(
+    rows.map((x) => ({ won: x.pnl > 0 ? 1 : 0, price: x.price, side: "BUY" })),
+  );
+  const state: GateState = st.push ? "on" : "off";
+  const z = r.sd > 0 ? r.excess / r.sd : null;
+  const reading = { settled: r.settled, wins: r.wins, implied: r.implied, z };
+  const facts = `纸面跟单结算 ${r.settled} 笔赢 ${r.wins}`;
+  if (r.settled < SEGMENT_PUSH_RULES.minSettled)
+    return {
+      verdict: "thin",
+      state,
+      text: `${facts}，至少要 ${SEGMENT_PUSH_RULES.minSettled} 笔`,
+      reading,
+    };
+  const full = `${facts}，买入价该赢 ${r.implied.toFixed(1)}（${z == null ? "—" : `${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(1)}`} 个标准差）`;
+  return {
+    verdict: z != null && z >= SEGMENT_PUSH_RULES.minZ ? "ready" : "wait",
+    state,
+    text: full,
+    reading,
   };
 }
 
@@ -905,6 +962,17 @@ export const GATES: readonly GateSpec[] = [
     read: readAbilityGate,
   },
   {
+    id: "segment_push",
+    kind: "switch",
+    label: "分段优选推送",
+    changes: "「分段优选」这一档的信号和别的策略一样对外推送",
+    basis:
+      "纸面跟单满 100 笔结算，赢的次数比买入价该赢的多 2 个标准差以上；之后和别的档一样，满 200 笔没赢过预期就退役",
+    where: { tab: "lines", sub: "signals", label: "对外产出 → 策略信号" },
+    manual: false,
+    read: readSegmentPush,
+  },
+  {
     id: "settle_risk_public",
     kind: "switch",
     label: "结算风险分公开",
@@ -924,7 +992,7 @@ export const GATES: readonly GateSpec[] = [
     label: "聪明钱减仓提醒",
     changes:
       "个人页「我的持仓」可以开「聪明钱减仓」提醒，开了的用户的钱包每小时读一次持仓",
-    basis: "运营者决定：每小时最多 200 个钱包的上游读数扛得住",
+    basis: "每小时最多读 200 个钱包，上限在代码里；按时在跑就行",
     where: {
       tab: "wf",
       sub: "signal-health",
@@ -939,7 +1007,7 @@ export const GATES: readonly GateSpec[] = [
     label: "永续资金费率提醒",
     changes:
       "个人页「监控规则」可以开永续资金费率提醒：某个品种每期费率的绝对值超过用户设的门槛就通知，同一品种 6 小时一次",
-    basis: "运营者决定：只读本站的永续行情，不多打上游",
+    basis: "只读本站的永续行情，不多打上游；按时在跑就行",
     where: {
       tab: "wf",
       sub: "signal-health",
@@ -971,7 +1039,7 @@ export const GATES: readonly GateSpec[] = [
     changes:
       "永续爆仓（上游标出的那部分）一串合计 ≥ $250k 或 5 分钟合计 ≥ $1M 时推给勾了这一类的 Telegram 目标和 Discord 路由，个人页「监控规则」可以开永续爆仓提醒；两个金额在管理页改",
     basis:
-      "生产上攒满 7 天成交流水，运营者看过管理页的试算（按现在的门槛近 7 天会发几条、最大的几串）再开",
+      "生产上攒满 7 天成交流水，按现在的门槛试算近 7 天会发的条数不多不少（1 到 140 条）",
     where: {
       tab: "wf",
       sub: "signal-health",
@@ -986,7 +1054,7 @@ export const GATES: readonly GateSpec[] = [
     label: "阶梯倒挂提醒",
     changes:
       "个人页「监控规则」可以开阶梯倒挂提醒：门槛阶梯里盘口倒挂、扣费后每股差额超过用户设的值就通知，同一条阶梯 3 小时一次",
-    basis: "运营者决定：只读本站每 10 分钟的阶梯读数，不多打上游",
+    basis: "只读本站每 10 分钟的阶梯读数，不多打上游；按时在跑就行",
     where: {
       tab: "wf",
       sub: "signal-health",
@@ -1002,7 +1070,7 @@ export const GATES: readonly GateSpec[] = [
     changes:
       "个人页「监控规则」可以开新盘首批大单提醒：新盘上线 24 小时内出现够用户门槛的大单就通知，同一个新盘一人一次",
     basis:
-      "运营者决定：只读本站的大单告警和新盘表，不多打上游；新盘来自市场 WebSocket（按文档，运行器探针确认字段）",
+      "只读本站的大单告警和新盘表，不多打上游；按时在跑就行。新盘来自市场 WebSocket（按文档，运行器探针确认字段）",
     where: {
       tab: "wf",
       sub: "signal-health",
@@ -1482,7 +1550,9 @@ export function renderReadyMessage(
     `读数：${esc(row.text)}`,
     g ? `依据：${esc(g.basis)}` : "",
     g
-      ? `去管理页「${esc(g.where.label)}」${g.kind === "decision" ? "看读数" : "翻开关"}。这条只是读数，不碰任何开关。`
+      ? isAutoSwitch(g.id)
+        ? `连续 ${AUTO_RULES.streakDays} 天达标就自动打开，不用你动手。不想让它自己开，去管理页「开关总表」点「只手动」。`
+        : `去管理页「${esc(g.where.label)}」${g.kind === "decision" ? "看读数" : "翻开关"}。这条只是读数，不碰任何开关。`
       : "",
   ]
     .filter(Boolean)

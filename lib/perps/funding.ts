@@ -190,8 +190,18 @@ export function getPerpsFundingAlerts(db: DB): boolean {
   }
 }
 
-export function setPerpsFundingAlerts(db: DB, on: boolean): void {
-  logSwitch(db, PERPS_FUNDING_KEY, onOff(getPerpsFundingAlerts(db)), onOff(on));
+export function setPerpsFundingAlerts(
+  db: DB,
+  on: boolean,
+  actor?: string,
+): void {
+  logSwitch(
+    db,
+    PERPS_FUNDING_KEY,
+    onOff(getPerpsFundingAlerts(db)),
+    onOff(on),
+    actor,
+  );
   db.prepare(
     "INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(PERPS_FUNDING_KEY, on ? "1" : "0");

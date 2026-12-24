@@ -46,8 +46,14 @@ export function getLadderAlerts(db: DB): boolean {
   }
 }
 
-export function setLadderAlerts(db: DB, on: boolean): void {
-  logSwitch(db, LADDER_ALERTS_KEY, onOff(getLadderAlerts(db)), onOff(on));
+export function setLadderAlerts(db: DB, on: boolean, actor?: string): void {
+  logSwitch(
+    db,
+    LADDER_ALERTS_KEY,
+    onOff(getLadderAlerts(db)),
+    onOff(on),
+    actor,
+  );
   db.prepare(
     "INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(LADDER_ALERTS_KEY, on ? "1" : "0");

@@ -18,6 +18,8 @@ export interface SwitchChange {
 
 /** 写入函数没传操作人时记这个：管理接口只有一种身份（管理令牌）。 */
 export const DEFAULT_ACTOR = "管理员";
+/** 引擎自己改的（策略退役、自动开关）。 */
+export const AUTO_ACTOR = "自动";
 
 export function initializeSwitchLogSchema(db: DB): void {
   db.exec(`

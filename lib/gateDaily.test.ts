@@ -263,9 +263,9 @@ beforeEach(() => {
 });
 
 describe("清单", () => {
-  it("27 个开关和决定加一行研究读数，编号唯一", () => {
-    expect(GATES).toHaveLength(28);
-    expect(GATES.filter((g) => g.kind !== "research")).toHaveLength(27);
+  it("28 个开关和决定加一行研究读数，编号唯一", () => {
+    expect(GATES).toHaveLength(29);
+    expect(GATES.filter((g) => g.kind !== "research")).toHaveLength(28);
     expect(new Set(GATES.map((g) => g.id)).size).toBe(GATES.length);
   });
 });
@@ -452,13 +452,13 @@ describe("一天一次、存表、消息", () => {
   it("同一天重跑不重算；消息不超过 Telegram 的 4,096 字", () => {
     const db = openDb(":memory:");
     const run = maybeComputeGateDaily(db, DAY0 + 600, {});
-    expect(run?.rows).toHaveLength(28);
+    expect(run?.rows).toHaveLength(29);
     expect(maybeComputeGateDaily(db, DAY0 + 3_600, {})).toBeNull();
     const stored = readGateDaily(db);
     expect(stored?.day).toBe("2026-12-17");
     expect(stored?.rows.map((r) => r.id)).toEqual(GATES.map((g) => g.id));
     const section = renderGateSection(stored);
-    expect(section.split("\n")).toHaveLength(29);
+    expect(section.split("\n")).toHaveLength(30);
     expect(section.length).toBeLessThan(4_096);
     expect(section).toContain("合单推送：可以开");
     expect(section).toContain("对冲腿那一行：读数齐了");
@@ -485,7 +485,9 @@ describe("一天一次、存表、消息", () => {
     await maybeGateDaily(db, send, DAY0 + 86_400 + 600);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("可以开了：合单推送");
-    expect(sent[0]).toContain("下游管线 → 合单引擎");
+    // 归自动管的开关（R10）：说清会自己打开，和怎么拦下。
+    expect(sent[0]).toContain("连续 3 天达标就自动打开");
+    expect(sent[0]).toContain("只手动");
 
     await maybeGateDaily(db, send, DAY0 + 2 * 86_400 + 600);
     expect(sent).toHaveLength(1);
