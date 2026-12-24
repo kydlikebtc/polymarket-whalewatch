@@ -61,8 +61,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Under every figure except up/down there is a small 24-hour trend: open interest has a reading every 10 minutes, total 24-hour volume is the total captured at each clock hour, large trades and the smart-money net change have one bar per clock hour, and the next-24-hours figure counts the markets ending or starting in each hour ahead. Hover, tap or use the arrow keys to read one hour.",
   "指标条下面是全站走势：全站未平仓量（线）、成交（灰柱）和大单净买入（单笔 $2,000 以上的主动买入减主动卖出，绿柱是买得多、红柱是卖得多）上下三格，共用一条时间轴。可以看近 24 小时、近 7 天（一小时一段）和近 30 天（一天一段，按这台设备的时区分日子）。成交只算成交最大的 1,000 个市场，比 Polymarket 全站的小；浅色的柱是下限：那一段还没走完，或者有小时没读全。":
     "Below the strip is the site-wide trend: site-wide open interest (a line), volume (grey bars) and large-trade net buying (taker buys minus taker sells on fills of $2,000 or more; green bars mean more buying, red more selling) stacked in three panes on one time axis. It shows 24 hours or 7 days (one slot per hour) or 30 days (one slot per day, split by this device's time zone). Volume only counts the 1,000 markets with the most volume, so it is smaller than Polymarket's site-wide figure; pale bars are lower bounds: the slot isn't over yet, or some hours weren't fully read.",
-  "异动榜：价格变得最多的 10 个市场，时间窗跟着筛选条走（1 小时、4 小时、24 小时、7 日），另有 5 分钟和 30 分钟两档；同一栏可以切到放量榜，看 24 小时成交是 7 日日均几倍的市场。品类资金分布：每个品类的 24 小时成交、占比，和 24 小时前那个整点比变了多少。":
-    "Movers: the 10 markets whose price changed most. The window follows the filter bar (1 hour, 4 hours, 24 hours, 7 days), with two shorter ones of its own (5 and 30 minutes). The same panel switches to Volume surge, the markets whose 24-hour volume is several times their 7-day daily average. Money by category: each category's 24-hour volume, its share, and how much it changed against the clock hour 24 hours earlier.",
+  "异动榜：价格变得最多的 10 个市场（只排现价在 5¢ 到 95¢ 之间的，走到两头的多半已经有结果了；同一场比赛、同一个事件只列一个），时间窗跟着筛选条走（1 小时、4 小时、24 小时、7 日），另有 5 分钟和 30 分钟两档；同一栏可以切到放量榜，看 24 小时成交是 7 日日均几倍的市场。品类资金分布：每个品类的 24 小时成交、占比，和 24 小时前那个整点比变了多少。":
+    "Movers: the 10 markets whose price changed most, counting only markets priced between 5¢ and 95¢ (those at either end have mostly been decided) and one per game or event. The window follows the filter bar (1 hour, 4 hours, 24 hours, 7 days), with two shorter ones of its own (5 and 30 minutes). The same panel switches to Volume surge, the markets whose 24-hour volume is several times their 7-day daily average. Money by category: each category's 24-hour volume, its share, and how much it changed against the clock hour 24 hours earlier.",
   "异动榜每行的涨跌下面有一根以 0 为轴的条（往右绿是涨、往左红是跌，榜上变得最多的那个最长），名字右边是近 24 小时的价格小走势（每个整点的收盘加现价，不管选哪个时间窗都是这 24 小时；「只看自选」时不画）。放量榜的倍数下面是一根灰条，满格是 7.0×。品类资金分布每行多一条近 7 天的 24 小时成交小走势。":
     "Each Movers row has a bar under its change, centred on 0 (green to the right is up, red to the left is down; the biggest move in the list is the longest), and a small 24-hour price trend right of the name (the close of each clock hour plus the current price, the same 24 hours whatever the window; not drawn with “Watchlist only”). Surge has a grey bar under each multiple, full at 7.0×. Money by category gains a small 7-day trend of each category's 24-hour volume.",
   "鲸鱼动作流：大单、聪明钱共识、池内钱包的持仓变动、组合单、拆单累计过档、大赢家并成一条时间线，可以按种类筛；往回看多久、金额多少起跟着筛选条走。":
@@ -639,8 +639,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "“—” means no reading, not zero: the upstream did not provide it; the market is outside the top 500, so it has no open interest; it entered the table less than one full clock hour ago; the holdings snapshot is older than 3 hours. Trend lines are not drawn for the time before this site started recording.",
   "大单净流只看得到单笔 $2,000 以上的主动成交，更小的成交不在里面；正数是净流向价格列那个结果，不等于价格会往那边走。聪明钱只覆盖本站的聪明钱池，两边仓位差不多大的对冲钱包不计。":
     "Net flow only sees taker fills of $2,000 or more; smaller fills are not in it. A positive number is net flow toward the outcome in the price column, which does not mean the price will move that way. Smart money covers only this site's smart-money pool, and hedged wallets with similar positions on both sides are left out.",
-  "量比是 24 小时成交除以 7 日日均（7 日成交 ÷ 7），最大 7 倍。24 小时成交不到 $10,000 的和上线不满 7 天的市场，倍数说明不了什么或者是虚高的：灰字显示，不参与排序，也不上首页的放量榜。":
-    "The volume ratio is 24-hour volume divided by the 7-day daily average (7-day volume ÷ 7), at most 7 times. For markets with under $10,000 of 24-hour volume or listed for less than 7 days the multiple says little or is inflated: it is shown in grey, left out of sorting and kept off the Volume surge list on the home page.",
+  "量比是 24 小时成交除以 7 日日均（7 日成交 ÷ 7），最大 7 倍。24 小时成交不到 $10,000 的和上线不满 7 天的市场，倍数说明不了什么或者是虚高的：灰字显示，不参与排序，也不上首页的放量榜。首页的放量榜另外只列现价在 5¢ 到 95¢ 之间的市场，同一个事件一个。":
+    "The volume ratio is 24-hour volume divided by the 7-day daily average (7-day volume ÷ 7), at most 7 times. For markets with under $10,000 of 24-hour volume or listed for less than 7 days the multiple says little or is inflated: it is shown in grey, left out of sorting and kept off the Volume surge list on the home page. The Volume surge list on the home page also shows only markets priced between 5¢ and 95¢, one per event.",
   "负风险盘（一个事件下几个互斥的结果）的未平仓量读数会跟着价格动：灰字显示，不参与排序，也不计入合计。这类市场看事件的未平仓量。":
     "A negative-risk market (one of several mutually exclusive outcomes of an event) has an open-interest reading that moves with price: it is shown in grey, left out of sorting and not counted in the totals. For these markets, read the event's open interest.",
   "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不改任何钱包的评分。":
@@ -1065,22 +1065,24 @@ export const DICT_GUIDE: Record<string, string> = {
   // -------- 机会榜(/opportunities,2026-12-17,Y23)。页面上的字在 opportunities 分片。
   "今天看什么：四个预设各一张表，都是本站已有读数的组合。":
     "What to look at today: four presets, one table each, all built from readings the site already has.",
-  "聪明钱在买，价格还没走远：最近 24 个整点小时里，池内钱包单笔 ≥ $2,000 的主动成交净流向一边，而这一边的现价比聪明钱持仓快照里的均价高出不到 3¢。按净买入额排。":
-    "Smart money buying, price hasn't run: over the last 24 complete hours, taker fills of $2,000 or more by pool wallets net toward one side, and that side's price is less than 3¢ above the smart-money average in the holdings snapshot. Sorted by net buying.",
+  "聪明钱在买，价格还没走远：最近 24 个整点小时里，池内钱包单笔 ≥ $2,000 的主动成交净流向一边，而这一边的现价比聪明钱持仓快照里的均价高不到 3¢、低不过 10¢。按净买入额排。":
+    "Smart money buying, price hasn't run: over the last 24 complete hours, taker fills of $2,000 or more by pool wallets net toward one side, and that side's price is less than 3¢ above and no more than 10¢ below the smart-money average in the holdings snapshot. Sorted by net buying.",
   "聪明钱和池外持有人方向相反：聪明钱持仓快照两边市值的差，和前 100 名持有人里不在池子里的钱包两边市值的差，押在相反的两边。按聪明钱净持仓排。":
     "Smart money vs holders outside the pool: the difference between the two sides' value in the smart-money holdings snapshot, and the same difference for top-100 holders not in the pool, point to opposite sides. Sorted by smart money's net position.",
   "临近结算的高年化：尾盘年化页的同一张表（领先一边到 90¢，按卖一买进拿到结算），按年化从高到低。":
     "High yield near resolution: the same table as the endgame yield page (leading side at 90¢ or more, buying at the ask and holding to resolution), highest annual rate first.",
   "可跟的提醒最多：过去 24 小时大额、聪明钱买入提醒的跟单结论里，「可跟」最多的市场。":
     "Most followable alerts: markets with the most Follow checks among large and smart-money buy alerts over the last 24 hours.",
-  "在页面上方切换四个预设，每个按钮上写着筛完以后有几个市场；选的预设写在地址里。":
-    "Switch between the four presets at the top; each button shows how many markets are left after filtering. The chosen preset is kept in the URL.",
+  "在页面上方切换四个预设，每个按钮上写着筛完以后有几行；选的预设写在地址里。同一场比赛、同一个事件只列最靠前的一个市场，名字下面写着「同场还有几个」，点开是这个事件的全部市场。":
+    "Switch between the four presets at the top; each button shows how many rows are left after filtering. The chosen preset is kept in the URL. One game or event lists only its strongest market; the line under the name says how many more there are and opens the event with all its markets.",
   "顶栏下面的筛选条读品类、最小金额和只看自选。最小金额只管前两张表的金额（聪明钱净买入、净持仓）；时间窗这一页没有。":
     "The filter bar under the top bar applies category, minimum amount and watchlist only. The minimum amount applies only to the first two tables (smart money net buying and net position); this page has no time window.",
   "点市场名在新标签页打开市场卡，下单前看一眼那里的读数条。页面每 60 秒自己刷新。":
     "Click a market to open its card in a new tab and check the readings strip before trading. The page refreshes itself every 60 seconds.",
   "登录后可以点「保存这组筛选」，把预设和筛选条存下来（每人最多 10 条），在个人页「保存的筛选」里打开、改名、删除。「聪明钱在买」和「临近结算的高年化」两个预设还能一键预填成监控规则（大额成交加聪明钱共识、1 小时下跌），检查后保存才生效。":
     "Signed in, press “Save this screen” to keep the preset and the filter bar (up to 10 per person); open, rename or delete them under Saved screens on your account page. The “smart money buying” and “high yield near resolution” presets can also prefill a monitoring rule in one click (large trades plus smart consensus, and 1h drops); it takes effect only after you review and save it.",
+  "除了临近结算那一张，只列现价在 5¢ 到 95¢ 之间的市场：走到两头的多半已经有结果了。「聪明钱在买」还去掉现价比聪明钱均价低 10¢ 以上的，那多半是这一边快输掉了。最近几轮行情快照没见到的市场也不列。":
+    "Except in the near-resolution table, only markets priced between 5¢ and 95¢ are listed: those at either end have mostly been decided. \"Smart money buying\" also drops markets priced more than 10¢ below the smart-money average, where that side is mostly about to lose. Markets missing from the latest snapshots are left out too.",
   "「池外持有人」是前 100 名持有人里不在聪明钱池子里的钱包，不等于散户。持有人接口只给前 100 名，所以是下限；这一份由结算风险分那条循环读退出深度时顺手记下，未平仓量前 500 的市场大约 6 小时读一次。":
     "“Holders outside the pool” are top-100 holders not in the smart-money pool, which is not the same as retail. The holder API lists only the top 100, so it is a lower bound; the settlement-risk loop records it while reading exit depth, about once every 6 hours for the top 500 markets by open interest.",
   "聪明钱的均价和净持仓来自每小时一张的持仓快照，旧过 3 小时就不用；两边仓位差不多大的对冲钱包不算在任何一边。":

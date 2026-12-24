@@ -536,16 +536,37 @@ describe("event categories", () => {
         [
           // 一级已是 Esports,二级不再重复取 Esports → ''
           event("ev-es", ["Esports", "Weekly"]),
-          // 回退一级 = labels[0](既有行为不变),无二级命中
+          // 没有一级标签:按对照表归(原始标签带出来);对照表里也没有的归「其他」
           event("ev-x", ["Chess", "Board Games"]),
+          event("ev-iran", ["Earn 4%", "Iran Regime", "Geopolitics"]),
+          event("ev-new", ["Something New"]),
         ],
         "events",
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const out = await fetchEventCategories(["ev-es", "ev-x"]);
+    const out = await fetchEventCategories([
+      "ev-es",
+      "ev-x",
+      "ev-iran",
+      "ev-new",
+    ]);
     expect(out["ev-es"]).toEqual({ category: "Esports", subcategory: "" });
-    expect(out["ev-x"]).toEqual({ category: "Chess", subcategory: "" });
+    expect(out["ev-x"]).toEqual({
+      category: "Sports",
+      subcategory: "",
+      raw: "Chess",
+    });
+    expect(out["ev-iran"]).toEqual({
+      category: "World",
+      subcategory: "Geopolitics",
+      raw: "Iran Regime",
+    });
+    expect(out["ev-new"]).toEqual({
+      category: "",
+      subcategory: "",
+      raw: "Something New",
+    });
   });
 
   it("getEventCategories 缓存已知结果(含 known-none)且不重复抓取", async () => {

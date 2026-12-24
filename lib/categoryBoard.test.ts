@@ -536,6 +536,11 @@ describe("categoryPageOf", () => {
     expect(categoryPageOf(src, "pop-culture").detail?.key).toBe("Pop Culture");
     expect(categoryPageOf(src, "other").detail?.key).toBe("other");
     expect(categoryPageOf(src, "weather").detail).toBeNull();
+    // 归并之前的旧地址:打开它现在归到的品类;那个品类也没有就还是 null。
+    market(db, 3, { category: "World" });
+    const later = readCategorySource(db, NOW);
+    expect(categoryPageOf(later, "iran-regime").detail?.key).toBe("World");
+    expect(categoryPageOf(src, "iran-regime").detail).toBeNull();
     // 品类表照样带着。
     expect(keys(categoryPageOf(src, "weather").rows)).toEqual([
       "Pop Culture",

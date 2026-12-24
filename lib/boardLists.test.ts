@@ -171,6 +171,27 @@ describe("异动榜", () => {
     });
   });
 
+  it("现价走到 5¢ 以下或 95¢ 以上的不排,同一场比赛只留变得最多的一个", () => {
+    const pool = [
+      row({ conditionId: "0xwon", ch24h: 0.93, price: 0.9995 }),
+      row({ conditionId: "0xlost", ch24h: -0.6, price: 0.04 }),
+      row({ conditionId: "0xlow", ch24h: -0.3, price: 0.05 }),
+      row({ conditionId: "0xhigh", ch24h: 0.2, price: 0.95 }),
+      row({ conditionId: "0xml", ch24h: 0.1, eventSlug: "nba-a-b-2026-12-24" }),
+      row({
+        conditionId: "0xou",
+        ch24h: -0.4,
+        eventSlug: "nba-a-b-2026-12-24",
+      }),
+      row({
+        conditionId: "0xprop",
+        ch24h: 0.35,
+        eventSlug: "nba-a-b-2026-12-24-more-markets",
+      }),
+    ];
+    expect(ids(rankMovers(pool, "24h"))).toEqual(["0xou", "0xlow", "0xhigh"]);
+  });
+
   it("变化一样大:成交大的在前,再按市场 id", () => {
     const pool = [
       row({ conditionId: "0xc", ch7d: 0.1, vol24: 2000 }),
@@ -326,6 +347,20 @@ describe("放量榜", () => {
     expect(out).toHaveLength(SURGE_ROWS);
     expect(out[0].vol24).toBe(20_000 + (SURGE_ROWS + 3) * 1000);
     expect(rankSurge(many, 2)).toHaveLength(2);
+  });
+
+  it("现价走到两头的不排,同一个事件只留倍数最大的一个", () => {
+    const pool = [
+      row({
+        conditionId: "0xdead",
+        vol24: 70_000,
+        vol1w: 70_000,
+        price: 0.0005,
+      }),
+      row({ conditionId: "0xa", vol24: 40_000, vol1w: 70_000, eventSlug: "e" }),
+      row({ conditionId: "0xb", vol24: 50_000, vol1w: 70_000, eventSlug: "e" }),
+    ];
+    expect(ids(rankSurge(pool))).toEqual(["0xb"]);
   });
 
   it("倍数一样:成交大的在前", () => {

@@ -102,10 +102,10 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "This site has no snapshot round from {win} ago, so this window has no figures right now. Pick another window, or wait for the next round.",
   "排序已经算上全部 {n} 行": "Sorting already covers all {n} rows",
   "表里现在没有可以排的市场。": "There is no market to rank right now.",
-  "这个时间窗里没有市场的价格变动超过 0.5¢。":
-    "No market moved more than 0.5¢ in this window.",
-  "涨跌是价格差：+4.2¢ 就是概率涨了 4.2 个百分点。只排 24h 成交 $1k 以上、不是短周期盘的市场，每个时间窗列变得最多的 {n} 个。":
-    "Change is a price difference: +4.2¢ means the probability rose 4.2 points. Only markets with 24h volume of $1k or more that are not short-window are ranked, and each window lists the {n} biggest moves.",
+  "这个时间窗里，现价在 5¢ 到 95¢ 之间的市场没有一个变动超过 0.5¢。":
+    "No market priced between 5¢ and 95¢ moved more than 0.5¢ in this window.",
+  "涨跌是价格差：+4.2¢ 就是概率涨了 4.2 个百分点。只排 24h 成交 $1k 以上、现价在 5¢ 到 95¢ 之间、不是短周期盘的市场，每个时间窗列变得最多的 {n} 个。走到两头的多半已经有结果了，不列；同一场比赛、同一个事件只列变得最多的那个市场。":
+    "Change is a price difference: +4.2¢ means the probability rose 4.2 points. Only markets with 24h volume of $1k or more, priced between 5¢ and 95¢ and not short-window are ranked, and each window lists the {n} biggest moves. Markets at either end have mostly been decided and are left out; one game or event shows only its biggest mover.",
   "时间窗跟着顶上的筛选条走。5 分和 30 分是这一栏自己的，比筛选条上最短的还短；筛选条上的时间窗一换，这一栏就回到跟着它走。":
     "The window follows the filter bar at the top. 5m and 30m belong to this panel only, shorter than the shortest window on the bar. Change the window on the bar and this panel follows it again.",
   "5 分钟、30 分钟、4 小时是本站两轮快照的价格相减，1 小时、24 小时、7 天是 Polymarket 给的数。":
@@ -124,12 +124,12 @@ export const DICT_OVERVIEW: Record<string, string> = {
   "7 日日均 {usd}": "7d daily avg {usd}",
   "24h 成交是 7 日日均的 {x} 倍":
     "24h volume is {x} times the 7-day daily average",
-  "现在没有市场的 24h 成交超过自己的 7 日日均（只排 24h 成交 {usd} 以上、上线满 7 天的）。":
-    "No market's 24h volume is above its own 7-day daily average right now (only markets with 24h volume of {usd} or more that have been listed for 7 days are ranked).",
+  "现在没有市场的 24h 成交超过自己的 7 日日均（只排 24h 成交 {usd} 以上、上线满 7 天、现价在 5¢ 到 95¢ 之间的）。":
+    "No market's 24h volume is above its own 7-day daily average right now (only markets with 24h volume of {usd} or more, listed for 7 days and priced between 5¢ and 95¢ are ranked).",
   "倍数 = 24h 成交 ÷ 7 日日均（7 日成交 ÷ 7）。3.0× 就是这 24 小时的成交是平时一天的三倍。成交是 Polymarket 给的数。":
     "Multiple = 24h volume ÷ 7-day daily average (7-day volume ÷ 7). 3.0× means the last 24 hours traded three times a normal day. Volume figures are Polymarket's own.",
-  "只排 24h 成交 {usd} 以上、倍数大于 1、不是短周期盘的市场，列倍数最大的 {n} 个。上线不满 7 天的不排：它的 7 日成交几乎就是全部成交，除以 7 得出的日均偏小，倍数是虚高的。":
-    "Only markets with 24h volume of {usd} or more and a multiple above 1 that are not short-window are ranked, and the {n} largest multiples are listed. Markets listed for less than 7 days are left out: their 7-day volume is nearly all their volume, so dividing by 7 gives a daily average that is too small and a multiple that is too high.",
+  "只排 24h 成交 {usd} 以上、倍数大于 1、现价在 5¢ 到 95¢ 之间、不是短周期盘的市场，列倍数最大的 {n} 个，同一个事件只列一个。上线不满 7 天的不排：它的 7 日成交几乎就是全部成交，除以 7 得出的日均偏小，倍数是虚高的。":
+    "Only markets with 24h volume of {usd} or more, a multiple above 1 and a price between 5¢ and 95¢ that are not short-window are ranked; the {n} largest multiples are listed, one per event. Markets listed for less than 7 days are left out: their 7-day volume is nearly all their volume, so dividing by 7 gives a daily average that is too small and a multiple that is too high.",
   "最大是 7.0×：7 天的成交全在这 24 小时里。放量榜不跟筛选条上的时间窗和最小金额走，只跟品类和自选走。":
     "The maximum is 7.0×: all of the 7-day volume fell in the last 24 hours. Volume surge does not follow the window or minimum size on the filter bar, only the category and the watchlist.",
 

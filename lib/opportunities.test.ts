@@ -96,6 +96,26 @@ describe("流向两边", () => {
 });
 
 describe("预设 1:聪明钱在买,价格还没走远", () => {
+  it("现价低于均价 10¢ 以上的、现价不在 5¢ 到 95¢ 之间的不列", () => {
+    wholeHours();
+    market(1, { price: 0.42 }); // 均价 0.50 → 低 8¢,列
+    market(2, { price: 0.35 }); // 低 15¢,不列
+    market(3, { price: 0.04 }); // 均价 0.05 → 低 1¢,但现价不到 5¢,不列
+    market(4, { price: 0.03 }); // 押第二个结果:现价 97¢,不列
+    smartFlow(1, [40_000, 0, 0, 0]);
+    smartFlow(2, [90_000, 0, 0, 0]);
+    smartFlow(3, [50_000, 0, 0, 0]);
+    smartFlow(4, [0, 0, 60_000, 0]);
+    position("0xa", 1, 0, 10_000, 5_000, 4_200);
+    position("0xb", 2, 0, 10_000, 5_000, 3_500);
+    position("0xc", 3, 0, 10_000, 500, 400);
+    position("0xd", 4, 1, 10_000, 9_600, 9_700);
+    const b = readOpportunities(db, NOW);
+    expect(b.smartBuying.map((r) => [r.conditionId, r.gapCents])).toEqual([
+      [cid(1), -8],
+    ]);
+  });
+
   it("净买入为正、现价离均价不超过 3¢ 的才列;按净买入排", () => {
     wholeHours();
     market(1, { price: 0.52 }); // 均价 0.50 → 高 2¢,列
@@ -147,6 +167,9 @@ describe("预设 2:聪明钱和池外持有人方向相反", () => {
 
   it("两边净额都 ≥ $1,000、方向相反才列;读数太旧的不算", () => {
     for (const n of [1, 2, 3, 4]) market(n);
+    market(5, { price: 0.97 }); // 现价走到头了 → 不列
+    position("0xa", 5, 0, 10_000, 5_000, 9_700);
+    outside(5, 1_000, 9_000);
     position("0xa", 1, 0, 10_000, 5_000, 5_000); // 聪明钱押 Yes
     position("0xa", 2, 0, 10_000, 5_000, 5_000);
     position("0xa", 3, 0, 10_000, 5_000, 5_000);
@@ -156,7 +179,7 @@ describe("预设 2:聪明钱和池外持有人方向相反", () => {
     outside(3, 1_000, 1_500); // 池外净额不到 $1,000 → 不列
     outside(4, 50_000, 0, NOW - 9 * H); // 太旧 → 不算
     const b = readOpportunities(db, NOW);
-    expect(b.outside.markets).toBe(3);
+    expect(b.outside.markets).toBe(4);
     expect(b.smartVsOutside).toHaveLength(1);
     expect(b.smartVsOutside[0]).toMatchObject({
       conditionId: cid(1),
@@ -212,8 +235,14 @@ describe("预设 4:可跟的提醒最多", () => {
     market(1);
     verdict(1, "follow", NOW - 100, 1);
     verdict(1, "pricey", NOW - 200, 2);
-    verdict(2, "follow", NOW - 300, 1); // 不在快照里:标题从 series_market 拿不到也照列
+    market(2);
+    verdict(2, "follow", NOW - 300, 1);
     verdict(2, "follow", NOW - 400, 2);
+    market(5, { price: 0.0005 }); // 已经走到头 → 不列
+    verdict(5, "follow", NOW - 100, 1);
+    market(6, { seen_at: NOW - 4 * H }); // 最近几轮快照都没见到它 → 不列
+    verdict(6, "follow", NOW - 100, 1);
+    verdict(7, "follow", NOW - 100, 1); // 不在快照里:没有现价,不列
     verdict(3, "avoid", NOW - 100, 1);
     verdict(4, "follow", NOW - 25 * H, 1); // 太早
     const b = readOpportunities(db, NOW);
@@ -237,6 +266,8 @@ describe("阶梯倒挂那一栏(T35)", () => {
              vwap, created_at) VALUES (?, 1, 'large', ?, 'tok', 'follow', '[]', 0.5, ?)`,
         )
         .run(`l${n}-${i}`, cid(n), NOW - 100);
+    market(1);
+    market(9);
     verdict(1, 1);
     verdict(9, 1);
     const rung = (n: number, x: number, bid: number, ask: number) => ({
@@ -270,9 +301,9 @@ describe("阶梯倒挂那一栏(T35)", () => {
     const one = b.follow.find((r) => r.conditionId === cid(1));
     expect(one?.ladder?.eventSlug).toBe("hit");
     expect(one?.ladder?.edge).toBeCloseTo(0.03, 9);
-    expect(b.follow.find((r) => r.conditionId === cid(9))).not.toHaveProperty(
-      "ladder",
-    );
+    const other = b.follow.find((r) => r.conditionId === cid(9));
+    expect(other).toBeDefined();
+    expect(other).not.toHaveProperty("ladder");
   });
 });
 

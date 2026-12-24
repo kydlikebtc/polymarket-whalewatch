@@ -1,3 +1,4 @@
+import { categoryListed } from "./categoryTaxonomy";
 import type { Verdict } from "./followVerdictLabels";
 import { z } from "zod";
 import type { DB } from "./db";
@@ -184,7 +185,7 @@ export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
   if (rule.followableOnly && event.kind === "large" && event.followable !== true) return false;
   // 只收可跟(T10):事件上标的结论是可跟才算;没标(没有规则要它、或者结论还没下)当不是。
   if (rule.verdictFollowOnly && event.kind === "large" && event.verdict !== "follow") return false;
-  if (rule.categories.length && (!event.category || !rule.categories.includes(event.category))) return false;
+  if (rule.categories.length && !categoryListed(rule.categories, event.category)) return false;
   if (rule.minUsd > 0 && (event.usd == null || event.usd < rule.minUsd)) return false;
   if (rule.minWallets > 0 && (event.walletCount == null || event.walletCount < rule.minWallets)) return false;
   if (rule.conditionId) {

@@ -16,8 +16,8 @@ export const DICT_OPPORTUNITIES: Record<string, string> = {
   "聪明钱持仓快照里这一边的均价：成本合计 ÷ 股数合计（按股数加权）。":
     "Average price on this side in the smart-money holdings snapshot: total cost ÷ total shares (share-weighted).",
   离均价: "vs avg",
-  "现价减聪明钱均价。只列不超过 +3¢ 的：价格还没走远；负数是现价比它们的均价还便宜。":
-    "Current price minus the smart-money average. Only markets at +3¢ or less are listed, so the price has not run; negative means the price is below their average.",
+  "现价减聪明钱均价。只列 −10¢ 到 +3¢ 之间的：价格还没走远；负数是现价比它们的均价还便宜，低得更多的多半是这一边快输掉了，不列。":
+    "Current price minus the smart-money average. Only markets between −10¢ and +3¢ are listed, so the price has not run; negative means the price is below their average. A side further below than that is mostly about to lose and is left out.",
   池内持有: "Held in pool",
   "聪明钱持仓快照里押这一边的池内钱包数和市值。":
     "Pool wallets on this side in the holdings snapshot, and their value.",
@@ -67,10 +67,10 @@ export const DICT_OPPORTUNITIES: Record<string, string> = {
   "现在没有领先一边到 90¢、算得出年化的市场。":
     "No market right now with the leading side at 90¢ or more and an annual rate that can be computed.",
   可跟的提醒最多: "Most followable alerts",
-  "过去 24 小时没有「可跟」的结论。追价门槛定下来之前，结论都是不评。":
-    "No Follow checks in the last 24 hours. Until the chase thresholds are set, every check is No call.",
-  "聪明钱最近 24 小时在净买入一边，现价比它们的持仓均价高出不到 3¢。按净买入额排。":
-    "Smart money has been net buying one side over the last 24 hours, and the price is less than 3¢ above their average. Sorted by net buying.",
+  "过去 24 小时没有「可跟」结论、价格又在 5¢ 到 95¢ 之间的市场。追价门槛定下来之前，结论都是不评。":
+    "No market priced between 5¢ and 95¢ had a Follow check in the last 24 hours. Until the chase thresholds are set, every check is No call.",
+  "聪明钱最近 24 小时在净买入一边，现价比它们的持仓均价高不到 3¢、低不过 10¢。按净买入额排。":
+    "Smart money has been net buying one side over the last 24 hours, and the price is less than 3¢ above and no more than 10¢ below their average. Sorted by net buying.",
   "聪明钱的净持仓和前 100 名持有人里池外钱包的净持仓押在相反的两边。按聪明钱净持仓排。池外持有人只算前 100 名，是下限。":
     "Smart money's net position and that of top-100 holders outside the pool are on opposite sides. Sorted by smart money's net position. Holders outside the pool count only the top 100, so that figure is a lower bound.",
   "领先一边到了 90¢，按卖一买进拿到结算的年化，从高到低；结算风险为高的已去掉（这一轮去掉 {n} 个）。":
@@ -79,8 +79,8 @@ export const DICT_OPPORTUNITIES: Record<string, string> = {
     "The leading side is at 90¢ or more: the annual rate from buying at the ask and holding to resolution, highest first. Same calculation as the endgame yield page.",
   "过去 24 小时跟单结论里「可跟」最多的市场。结论只是读数：追价多少、钱包跟不跟得上。":
     "Markets with the most Follow checks over the last 24 hours. A check is a reading only: how much the price has moved and whether the wallet can be followed.",
-  "品类：四张表都只列这个品类的市场。品类下拉里的数是四张表里出现过的市场个数。":
-    "Category: all four tables list only this category's markets. The count in the category menu is the number of markets across the four tables.",
+  "品类：四张表都只列这个品类的市场。品类下拉里的数是四张表里出现过的市场个数（归并到一场之前）。":
+    "Category: all four tables list only this category's markets. The count in the category menu is the number of markets across the four tables, before they are merged into one row per game.",
   "最小金额：只管前两张表，聪明钱净买入或净持仓不到这个数的不列；后两张表不看金额。":
     "Minimum amount: applies to the first two tables only (smart money net buying or net position below it is not listed); the last two tables ignore it.",
   "时间窗这一页没有：前两张和最后一张表固定看最近 24 小时。":
@@ -109,4 +109,10 @@ export const DICT_OPPORTUNITIES: Record<string, string> = {
   在个人页查看: "View on your account page",
   "已存满 {n} 条。": "All {n} slots used.",
   去个人页管理: "Manage on your account page",
+  "只列还没有结果的市场：除了临近结算那一张，现价都在 5¢ 到 95¢ 之间。同一场比赛、同一个事件只列最靠前的一行。":
+    "Only undecided markets are listed: except in the near-resolution table, prices are between 5¢ and 95¢. One game or event gets one row, its strongest.",
+  "同一场比赛、同一个事件只列最靠前的一个市场。点开看这个事件的全部市场。":
+    "One game or event lists only its strongest market. Open to see all the markets in this event.",
+  "同场还有 {n} 个": "{n} more in this event",
+  同场另有: "More in event",
 };

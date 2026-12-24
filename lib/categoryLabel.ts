@@ -45,6 +45,20 @@ const SUBCATEGORY_ZH: Record<string, string> = {
   Ethereum: "以太坊",
   Dogecoin: "狗狗币",
   Geopolitics: "地缘政治",
+  // 没有一级标签的事件归到一级品类时留下的主题(lib/categoryTaxonomy.ts 的 LABEL_ALIASES)。
+  Iran: "伊朗",
+  Israel: "以色列",
+  Ukraine: "乌克兰",
+  Russia: "俄罗斯",
+  China: "中国",
+  Cuba: "古巴",
+  Venezuela: "委内瑞拉",
+  "Middle East": "中东",
+  Trump: "特朗普",
+  Oil: "原油",
+  Gold: "黄金",
+  Stocks: "股票",
+  Fed: "美联储",
 };
 
 /** 本站认得的一级品类(gamma 的品类名)。品类页的标题要在服务端写,不读库就靠这一份。 */
