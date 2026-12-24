@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../../Link";
 import { useEffect, useState } from "react";
 import { useLang } from "../../i18n";
 import { SideTag, Tag } from "../../ui";
@@ -102,9 +103,9 @@ export function ScoreTimeline({ conditionId }: { conditionId: string }) {
                   {e.outcome} @ {(e.price * 100).toFixed(1)}¢ ·{" "}
                   <span className="num">{usdShort(e.usd)}</span>
                 </span>
-                <a className="num" href={`/wallet/${e.wallet}`}>
+                <SiteA className="num" href={`/wallet/${e.wallet}`}>
                   {e.wallet.slice(0, 6)}…{e.wallet.slice(-4)}
-                </a>
+                </SiteA>
                 {e.type === "smart" && <Tag>{t("聪明钱")}</Tag>}
                 {e.afterScore && (
                   <Tag variant="warn">

@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import {
   useCallback,
   useEffect,
@@ -351,9 +352,9 @@ function ExportCsv<R>({
           </p>
           <p>
             {signedIn ? (
-              <a href="/me?tab=membership">{t("开通会员")} →</a>
+              <SiteA href="/me?tab=membership">{t("开通会员")} →</SiteA>
             ) : (
-              <a href="/login">{t("登录")} →</a>
+              <SiteA href="/login">{t("登录")} →</SiteA>
             )}
           </p>
         </div>

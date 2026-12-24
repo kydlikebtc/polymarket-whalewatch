@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type {
   ComboFillView,
@@ -312,13 +313,13 @@ function MarketLink({
   const text = question || "—";
   if (conditionId) {
     return (
-      <a
+      <SiteA
         href={`/market/${conditionId}`}
         title={t("打开市场卡")}
         onClick={(e) => e.stopPropagation()}
       >
         {text}
-      </a>
+      </SiteA>
     );
   }
   if (eventSlug) {
@@ -1317,7 +1318,7 @@ export default function CombosPage() {
               {t(
                 "已结算组合单里赢得最多的几笔，在聪明钱发现的「大赢家」视图里（分类选「组合单」）。",
               )}{" "}
-              <a href="/discovery">{t("去聪明钱发现")}</a>
+              <SiteA href="/discovery">{t("去聪明钱发现")}</SiteA>
             </div>
           </div>
         </div>

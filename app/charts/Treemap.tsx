@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Tone } from "../format";
 import { treemapLabel, treemapLayout } from "./treemapLayout";
@@ -89,7 +90,7 @@ export function TreemapCell({
     "--heat": `${it.pct}%`,
   };
   return (
-    <a
+    <SiteA
       role="listitem"
       className="heat__cell"
       data-tone={it.tone}
@@ -106,6 +107,6 @@ export function TreemapCell({
         </span>
       ) : null}
       {label.sub ? <span className="heat__sub">{it.sub}</span> : null}
-    </a>
+    </SiteA>
   );
 }

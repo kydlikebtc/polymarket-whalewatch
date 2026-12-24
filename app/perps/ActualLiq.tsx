@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useMemo } from "react";
 import type { PerpsInstrumentLiq } from "../../lib/perps/liqBoard";
 import { FlowBars } from "../charts/FlowBars";

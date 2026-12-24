@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import type { CSSProperties } from "react";
 import { HOME_HEAT_CELLS } from "../../lib/overviewRules";
 import type { FilterWindow } from "../../lib/siteFilterRules";

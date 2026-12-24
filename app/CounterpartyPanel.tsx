@@ -4,6 +4,7 @@
 // /api/orders/{id}/counterparty。读过的合单服务端读库；没读过的服务端读一次上游再落库。上游每分钟
 // 全站有预算，用完了答 429，这里写「稍后再试」并给一个再试的按钮。每一句写什么在 ./counterpartyView.ts。
 
+import { SiteA } from "./Link";
 import { useCallback, useEffect, useState } from "react";
 import type { OrderCounterparty } from "../lib/orders/counterparty";
 import {
@@ -94,7 +95,9 @@ export default function CounterpartyPanel({
             {r.top.map((p) => (
               <li key={p.wallet} className="order-fills__row">
                 <span className="order-fills__ts mono">
-                  <a href={`/wallet/${p.wallet}`}>{shortAddr(p.wallet)}</a>
+                  <SiteA href={`/wallet/${p.wallet}`}>
+                    {shortAddr(p.wallet)}
+                  </SiteA>
                 </span>
                 <span className="order-fills__usd">
                   {counterpartyAmount(p, t)}

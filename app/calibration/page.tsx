@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useEffect, useMemo, useState } from "react";
 import { useLang } from "../i18n";
 import { catLabel } from "../../lib/categoryLabel";
@@ -120,7 +121,7 @@ export default function CalibrationPage() {
         <div className="ds-empty">
           <div>{t("尚无已结算的观察样本 —— 结算回填持续积累中。")}</div>
           <div style={{ marginTop: "var(--s-2)" }}>
-            <a href="/record">{t("去看公开信号战绩")}</a>
+            <SiteA href="/record">{t("去看公开信号战绩")}</SiteA>
           </div>
         </div>
       )}

@@ -1,19 +1,22 @@
 import type { Metadata } from "next";
 import { PageHead } from "../../ui";
 import { DevNav, devLang } from "../shared";
+import { langMetadata } from "../../langMeta";
 
 // API 条款(Y30,T23):草稿。顶上一条醒目的说明 —— 站点所有者确认之前不是生效的条款,也不是法律意见。
 // Business 套餐的购买按钮跟着开关 api_business_open(默认关),就是在等这一页定稿。
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "API terms (draft) — API 条款（草稿）",
-  description:
-    "Draft terms for the WhaleWatch API: what each plan may do with the data, attribution, commercial use and limits. 草稿，站点所有者确认前不生效。",
-  alternates: { canonical: "/developers/terms" },
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return langMetadata({
+    title: "API terms (draft) — API 条款（草稿）",
+    description:
+      "Draft terms for the WhaleWatch API: what each plan may do with the data, attribution, commercial use and limits. 草稿，站点所有者确认前不生效。",
+    alternates: { canonical: "/developers/terms" },
+    robots: { index: false, follow: false },
+  });
+}
 
 const SECTIONS: [string, string[]][] = [
   [

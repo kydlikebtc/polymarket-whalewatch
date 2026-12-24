@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FILTER_WINDOW_HOURS,
@@ -230,14 +231,14 @@ export default function WipeoutsPage() {
                 {watched ? "★" : "☆"}
               </button>
               <div className="mk-cell__body">
-                <a
+                <SiteA
                   href={`/market/${r.conditionId}`}
                   target="_blank"
                   rel="noreferrer"
                   title={t("新标签打开市场卡")}
                 >
                   {r.title || r.slug || r.conditionId}
-                </a>
+                </SiteA>
                 {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
                 <div className="mk-cell__sub">
                   <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
@@ -254,7 +255,7 @@ export default function WipeoutsPage() {
                   ) : null}
                   {r.eventSlug && r.eventTitle && r.eventTitle !== r.title ? (
                     <>
-                      <a
+                      <SiteA
                         className="mk-cell__event"
                         href={`/event/${r.eventSlug}`}
                         target="_blank"
@@ -262,7 +263,7 @@ export default function WipeoutsPage() {
                         title={t("新标签打开事件页")}
                       >
                         {r.eventTitle}
-                      </a>{" "}
+                      </SiteA>{" "}
                     </>
                   ) : null}
                   <span className="mk-cell__acts">
@@ -742,14 +743,14 @@ export default function WipeoutsPage() {
                         {shortWallet(biggest.wallet)}
                       </WalletLink>
                       {" · "}
-                      <a
+                      <SiteA
                         href={`/market/${biggest.conditionId}`}
                         target="_blank"
                         rel="noreferrer"
                         title={biggest.title ?? undefined}
                       >
                         {biggest.title || biggest.slug || biggest.conditionId}
-                      </a>
+                      </SiteA>
                     </>
                   ) : (
                     t("这个时间窗里还没有查得到成本的清零")

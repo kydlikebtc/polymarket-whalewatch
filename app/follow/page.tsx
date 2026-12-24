@@ -9,7 +9,7 @@
 // (同屏叠画档数多时仅线型不够用,颜色也要真正承担区分职责,组合表见
 // lib/followCardView.ts 的 STRATEGY_STROKES,容量与超限报警见其字段注释)。
 
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import {
   createContext,
   useCallback,
@@ -2865,9 +2865,7 @@ function DetailSection({
         ) : null}
       </div>
       {children}
-      {note ? (
-        <div className="note-strip">{note}</div>
-      ) : null}
+      {note ? <div className="note-strip">{note}</div> : null}
     </section>
   );
 }
@@ -2966,9 +2964,9 @@ function StrategyDetailDialog({
             {t("用 Discord 或 Telegram 登录，无需密码。")}
           </p>
           <p style={{ marginTop: "var(--s-4)" }}>
-            <a className="ds-btn ds-btn--primary" href="/login">
+            <SiteA className="ds-btn ds-btn--primary" href="/login">
               {t("去登录")}
-            </a>
+            </SiteA>
           </p>
         </div>
       </Modal>
@@ -3648,11 +3646,7 @@ function MarketCell({ p }: { p: FollowPositionRow }) {
   return (
     <>
       {p.event_slug ? (
-        <a
-          href={marketUrl(p.event_slug)}
-          target="_blank"
-          rel="noreferrer"
-        >
+        <a href={marketUrl(p.event_slug)} target="_blank" rel="noreferrer">
           {label}
         </a>
       ) : (

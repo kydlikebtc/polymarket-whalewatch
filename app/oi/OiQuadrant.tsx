@@ -63,7 +63,7 @@ export function OiQuadrant({
   winLabel: string;
   ago: string;
 }) {
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const [box, boxWidth] = useElementWidth();
   const cap =
     boxWidth != null && boxWidth < QUAD_NARROW_PX ? QUAD_CAP_NARROW : QUAD_CAP;
@@ -274,7 +274,7 @@ export function OiQuadrant({
                 const cid = drawn[i]?.move.row.conditionId;
                 if (cid) {
                   window.open(
-                    `/market/${cid}`,
+                    localPath(`/market/${cid}`),
                     "_blank",
                     "noopener,noreferrer",
                   );

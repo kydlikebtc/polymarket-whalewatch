@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useEffect, useRef, useState } from "react";
 import { useLang } from "../i18n";
 import { useWatchlist } from "../watchlist";

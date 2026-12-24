@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import type { WalletGroupView } from "../../lib/walletGroups";
 import { usdShort } from "../format";
 import { useLang } from "../i18n";

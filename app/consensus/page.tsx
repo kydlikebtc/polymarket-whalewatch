@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   HoldingCell,
@@ -747,7 +748,7 @@ export default function ConsensusPage() {
                 {t(
                   "把时间窗放宽到 12h、或把每钱包净买下限降到 $5,000 再看一次。",
                 )}{" "}
-                <a href="/alerts">{t("去实时告警 →")}</a>
+                <SiteA href="/alerts">{t("去实时告警 →")}</SiteA>
               </div>
             </div>
           )

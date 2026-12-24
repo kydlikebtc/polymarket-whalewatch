@@ -13,10 +13,10 @@
 // 一段的加载态,同时也是所有没有自己加载态的路由的兜底。所以这里看一眼要去的地址,
 // 去首页就给宽的、六格指标条的骨架。
 
-import { usePathname } from "next/navigation";
+import { useSitePath } from "./i18n";
 import { PageSkeleton } from "./PageSkeleton";
 
 export default function Loading() {
-  const home = usePathname() === "/";
+  const home = useSitePath() === "/";
   return <PageSkeleton wide={home} kpi={home ? 6 : 4} />;
 }

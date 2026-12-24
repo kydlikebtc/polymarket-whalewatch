@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import type { TopBet, TopBetRead } from "../../lib/topBet";
 import { TG_CHANNEL_URL } from "../channelUrl";
 import { priceCents, usdShort } from "../format";
@@ -31,13 +32,13 @@ function BetCard({ bet, nowSec }: { bet: TopBet; nowSec: number }) {
           {t("{usd} 买了 {outcome}", { usd, outcome: bet.outcome })}
         </p>
         <p className="top-bet__market">
-          <a
+          <SiteA
             href={`/market/${bet.conditionId}`}
             target="_blank"
             rel="noreferrer"
           >
             {bet.title}
-          </a>
+          </SiteA>
         </p>
         <p className="top-bet__who">
           <WalletLink address={bet.wallet}>

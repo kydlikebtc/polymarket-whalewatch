@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { HolderComment } from "../../lib/holderComments";
+import { LangProvider } from "../i18n";
 import { VoiceQuote } from "./VoiceQuote";
 import { agoText, marketText, positionText, whoText } from "./voicesView";
 
@@ -43,16 +44,20 @@ describe("voicesView", () => {
 describe("VoiceQuote", () => {
   it("含脚本标签的评论显示为纯文本（转义，不成为标签）", () => {
     const html = renderToStaticMarkup(
-      createElement(VoiceQuote, {
-        c: {
-          ...base,
-          author: "<b>bob</b>",
-          body: '<script>alert("x")</script><img src=x onerror=alert(1)> hi',
-        },
-        t,
-        nowSec: 4_600,
-        showMarket: true,
-      }),
+      createElement(
+        LangProvider,
+        { initial: "zh", englishUrl: false, children: null },
+        createElement(VoiceQuote, {
+          c: {
+            ...base,
+            author: "<b>bob</b>",
+            body: '<script>alert("x")</script><img src=x onerror=alert(1)> hi',
+          },
+          t,
+          nowSec: 4_600,
+          showMarket: true,
+        }),
+      ),
     );
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("<img");

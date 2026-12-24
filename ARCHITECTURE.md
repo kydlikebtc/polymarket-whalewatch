@@ -2288,11 +2288,14 @@ a row; 4 MB), `/api/data/markets/{cid}/history` (about 0.41 KB, 54 bytes gzipped
 `/api/data/categories` (2.3 KB, 0.7 KB gzipped, for 7 daily points of 8 categories; 4 MB) and `/api/data/whales`
 (about 136 KB, 20 KB gzipped, for 100 pool wallets and the four 100-row boards; 4 MB). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
-day would otherwise exhaust the same API budget the engine runs on.
+day would otherwise exhaust the same API budget the engine runs on. `pageFacts.ts` (2026-12-24, R15) follows the same
+rule: it reads the "Key facts" at the end of market, wallet and event pages (`app/PageFacts.tsx`) from the alerts of the
+last 30 days and the latest market snapshot, so the numbers are in the first response without scripts. Wallet lookups
+use `idx_alerts_wallet`, an index on the `ALERT_WALLET_EXPR` expression.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (38 files: 37 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` · `lib/i18n/paths.ts` + `lib/i18n/dict/*` (one shard per page and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -2308,6 +2311,17 @@ file holding it (`// @i18n-from ../lib/walletTags.ts`), and one that shows compo
 (`// @i18n-prefix 🏅 分类榜·`). A line the loader missed is not shown untranslated for long: the first miss fetches the
 whole dictionary as a separate chunk and re-renders, and `next dev` prints
 `[i18n] not in this page's dictionary: …` in the console.
+
+**English addresses (2026-12-24, R15).** `/en/markets` is served by the page at `/markets`: `proxy.ts` rewrites it and
+puts the language and the path without `/en` in two request headers (`x-ww-lang`, `x-ww-path`; both are overwritten on
+every request, so a visitor cannot set them). `requestLang` gives such a request English whatever the cookie says. The
+rules are in `paths.ts`; `/api`, `/me`, `/login`, `/manage`, `/embed` and a few files have no English address and
+`/en/…` redirects to the plain one. Code writes links without `/en`: `Link` and `SiteA` in `app/Link.tsx` add it when the
+open page is under `/en`, `localPath` from `useLang()` does the same for `router.push` and `window.open`, and
+`useSitePath()` gives the pathname without it. `app/siteLink.test.ts` fails on `next/link` or a plain `<a href="/…">`
+outside those files. For search engines the root layout sets `metadataBase` to `…/en`, so a page's relative canonical
+becomes its own English address, and writes the `hreflang` links; `app/langMeta.ts` keeps the English half of a title
+and description. A share image needs a full address, or it would be joined to `/en` too.
 
 ### M. Theme
 
@@ -2550,8 +2564,9 @@ same query on `/trades`; `/` with no scanner filter, tracking parameters include
 is sent by `proxy.ts` (Next 16's name for middleware), not by the page: `app/loading.tsx` makes every page stream,
 and a `redirect()` thrown while streaming goes out as a 200 with a one-second `<meta http-equiv="refresh">`, which
 a crawler or a link preview does not follow. Which parameters count is one rule in `app/home/legacyScanLink.ts`,
-with a test that fails when the scanner gains a URL parameter the rule does not know. `proxy.ts` runs for `/` and
-`/me/*` only; on `/me/*` it is the fast path that sends a visitor without a session cookie to `/login`.
+with a test that fails when the scanner gains a URL parameter the rule does not know. `proxy.ts` runs for every page
+(not for `/api/*` or build files) since the English addresses need it (section L); on `/me/*` it is the fast path that
+sends a visitor without a session cookie to `/login`.
 
 Since 2026-11-13 (charting item V21) `/trades` draws a large-trade bubble band above its table
 (`app/trades/TradeBubbles.tsx`, pure parts in `tradeBubblesView.ts`): one bubble per fill of the rows the table

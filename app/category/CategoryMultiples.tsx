@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useMemo, useState } from "react";
 import type { CategoryMultiples as Multiples } from "../../lib/categoryMultiples";
 import {

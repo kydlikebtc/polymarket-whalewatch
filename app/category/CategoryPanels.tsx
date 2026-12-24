@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import type { CategoryDetail } from "../../lib/categoryBoard";
 import { subLabel } from "../../lib/categoryLabel";
 import { CATEGORY_SETTLED_DAYS } from "../../lib/categoryRules";
@@ -107,14 +107,14 @@ export function SmartPanel({
             <li key={m.conditionId} className="mv-row">
               <span className="mv-row__rank">{i + 1}</span>
               <div className="mv-row__main">
-                <a
+                <SiteA
                   href={`/market/${m.conditionId}`}
                   target="_blank"
                   rel="noreferrer"
                   title={t("新标签打开市场卡")}
                 >
                   {m.title || m.conditionId}
-                </a>
+                </SiteA>
                 <div className="mv-row__sub">
                   {m.other ? (
                     <span>
@@ -233,14 +233,14 @@ export function SettledPanel({
             return (
               <li key={r.conditionId} className="mv-row mv-row--norank">
                 <div className="mv-row__main">
-                  <a
+                  <SiteA
                     href={`/market/${r.conditionId}`}
                     target="_blank"
                     rel="noreferrer"
                     title={t("新标签打开市场卡")}
                   >
                     {r.title || r.conditionId}
-                  </a>
+                  </SiteA>
                   <div className="mv-row__sub">
                     <span>{shortTime(r.closedAt, locale)}</span>{" "}
                     {r.winner ? (

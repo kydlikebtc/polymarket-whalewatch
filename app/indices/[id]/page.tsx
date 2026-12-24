@@ -8,6 +8,7 @@ import {
   type IndexDetail,
 } from "../../../lib/indexBoard";
 import { IndexDetailView } from "../IndicesView";
+import { langMetadata } from "../../langMeta";
 
 // 一个指数的永久页（Y27，T17）：地址是不带版本的短名（smart-buy-share……），?category= 看品类值，
 // ?version= 只认现行版本（口径换版本以后旧版本留在 ?version=<旧号>）。没公开的指数、不认识的短名、
@@ -43,11 +44,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   try {
     const def = publicIndexBySlug(db, id);
     if (!def) return { robots: { index: false, follow: false } };
-    return {
+    return langMetadata({
       title: `${def.nameEn} — ${def.name}`,
       description: `${def.methodEn} ${def.method}`.slice(0, 300),
       alternates: { canonical: `/indices/${def.slug}` },
-    };
+    });
   } finally {
     db.close();
   }

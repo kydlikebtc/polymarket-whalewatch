@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { IndexDetail, IndexSummary } from "../../lib/indexBoard";
@@ -171,7 +171,7 @@ function rangeLabel(r: IndexChartRange, t: T): string {
 const shortDay = (day: string) => day.slice(5);
 
 export function IndexDetailView({ detail }: { detail: IndexDetail }) {
-  const { t, lang } = useLang();
+  const { t, lang, localPath } = useLang();
   const router = useRouter();
   const origin = useOrigin();
   const def = INDEX_BY_ID.get(detail.id)!;
@@ -221,9 +221,11 @@ export function IndexDetailView({ detail }: { detail: IndexDetail }) {
             onChange={(e) => {
               const v = e.target.value;
               router.push(
-                v === "site"
-                  ? `/indices/${def.slug}`
-                  : `/indices/${def.slug}?category=${encodeURIComponent(scopeName(v, ""))}`,
+                localPath(
+                  v === "site"
+                    ? `/indices/${def.slug}`
+                    : `/indices/${def.slug}?category=${encodeURIComponent(scopeName(v, ""))}`,
+                ),
               );
             }}
           >

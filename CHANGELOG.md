@@ -39,6 +39,24 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — English pages with their own address
+
+- Every public page now has an English address: `/en/markets` beside `/markets`. A page under `/en` is English for
+  everyone, and the links on it stay under `/en`. The language button in the top bar switches between the two addresses
+  without a reload, so a copied address opens in the language it was copied in. An address without `/en` still follows
+  the visitor's choice and browser.
+- A browser that lists neither Chinese nor English now gets English; until now it got Chinese.
+- Search engines were sent Chinese only, and a market page reached them with 223 characters of text. Each page now names
+  its other language, the title and description under `/en` are English only, and market, wallet and event pages end with
+  "Key facts" that the server writes into the page: price, volume, open interest, the wallet's record, and up to ten of
+  the latest large trades recorded here in the past 30 days. The page header shows the market's name at once instead of
+  after loading.
+- Event pages may now be indexed when the event is in the current market snapshot.
+- The sitemap listed 9,464 addresses, most with a line or two of text. It now lists whitelisted wallets, other wallets
+  and markets with at least three alerts in 180 days (at most 1,000 and 1,500), the 300 busiest events and the fixed
+  pages, each in both languages. A page that is not listed still opens and may still be indexed.
+- Share images under `/api/og/` are allowed in `robots.txt`; they were blocked together with the API.
+
 ### 2026-12-24 — Counting which pages are opened
 
 - The menu has some forty pages and nothing said which of them are read. The site now adds one to a daily counter when a

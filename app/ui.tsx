@@ -20,11 +20,11 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
+import Link, { SiteA } from "./Link";
 import { formatAge, type AgeTone } from "./ageFormat";
 import { NAV, type NavEntry, type NavItem } from "./nav";
 import { iconTip } from "./iconTips";
-import { useLang } from "./i18n";
+import { useLang, useSitePath } from "./i18n";
 import { useSession } from "./session";
 import { SearchEntry } from "./search/SearchEntry";
 import { lockPageScroll } from "./scrollLock";
@@ -35,6 +35,7 @@ import { LOAD_ERROR_TITLE, classifyLoadError } from "./loadError";
 import { refreshState } from "./refreshState";
 import type { MarketPos } from "./useMarketPositions";
 import { getTradeLinkBase, tradeLinkFor } from "../lib/tradeLink";
+import { hasEnglishUrl, splitLangPath } from "../lib/i18n/paths";
 
 /* --------------------------------------------------------------- tip-pop */
 
@@ -221,6 +222,16 @@ function LiveClock() {
 function TopNavButtons({ onNavigate }: { onNavigate?: () => void }) {
   const { identity: signedInAs } = useSession();
   const { lang, setLang, t } = useLang();
+  const router = useRouter();
+  const address = usePathname() ?? "/";
+  // 换了语言,服务端给的那部分(标签页标题、/api-docs 和 /developers 的正文)要重取一次。等地址换过来
+  // 再取(setLang 会加上或去掉 /en),不然取回来的还是原来那个语言的。
+  const switched = useRef(false);
+  useEffect(() => {
+    if (!switched.current) return;
+    switched.current = false;
+    router.refresh();
+  }, [address, router]);
   return (
     <>
       {/* External channel link — same explicit window.open fallback as
@@ -270,7 +281,12 @@ function TopNavButtons({ onNavigate }: { onNavigate?: () => void }) {
       <button
         type="button"
         className="nav-btn"
-        onClick={() => setLang(lang === "zh" ? "en" : "zh")}
+        onClick={() => {
+          setLang(lang === "zh" ? "en" : "zh");
+          if (hasEnglishUrl(splitLangPath(address).path))
+            switched.current = true;
+          else router.refresh();
+        }}
         title={t("切换语言")}
         aria-label={`${lang === "zh" ? "EN" : "中文"} · ${t("切换语言")}`}
       >
@@ -361,9 +377,9 @@ function NavSheet({
 }
 
 export function TopNav() {
-  const pathname = usePathname();
+  const pathname = useSitePath();
   const router = useRouter();
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const [menuOpen, setMenuOpen] = useState(false);
   // 稳定引用:NavSheet 的 effect 依赖它,每次重渲换一个新函数会让滚动锁与
   // 聚焦反复重做。
@@ -379,12 +395,12 @@ export function TopNav() {
   useEffect(() => {
     for (const entry of NAV) {
       if ("items" in entry) {
-        for (const i of entry.items) router.prefetch(i.href);
+        for (const i of entry.items) router.prefetch(localPath(i.href));
       } else {
-        router.prefetch(entry.href);
+        router.prefetch(localPath(entry.href));
       }
     }
-  }, [router]);
+  }, [router, localPath]);
   return (
     <nav className="topbar">
       <div className="topbar__inner">
@@ -966,7 +982,7 @@ export function QuietLink({
   children: ReactNode;
 }) {
   return (
-    <a
+    <SiteA
       className="copy-btn"
       href={href}
       target="_blank"
@@ -977,7 +993,7 @@ export function QuietLink({
       style={{ textDecoration: "none" }}
     >
       {children}
-    </a>
+    </SiteA>
   );
 }
 
@@ -1001,7 +1017,7 @@ export function MarketSlugActions({
   eventSlug?: string | null;
   conditionId?: string | null;
 }) {
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const s = slug || eventSlug || "";
   if (!s && !conditionId) return null;
   const cardHref = conditionId ? `/market/${conditionId}` : null;
@@ -1022,7 +1038,7 @@ export function MarketSlugActions({
         </QuietLink>
       )}
       {cardHref && (
-        <a
+        <SiteA
           className="copy-btn"
           href={cardHref}
           target="_blank"
@@ -1033,11 +1049,11 @@ export function MarketSlugActions({
           onClick={(e) => {
             e.stopPropagation();
             e.preventDefault();
-            window.open(cardHref, "_blank", "noopener,noreferrer");
+            window.open(localPath(cardHref), "_blank", "noopener,noreferrer");
           }}
         >
           🎯
-        </a>
+        </SiteA>
       )}
     </>
   );
@@ -1061,10 +1077,10 @@ export function WalletLink({
   children: ReactNode;
   title?: string;
 }) {
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const href = `/wallet/${address.toLowerCase()}`;
   return (
-    <a
+    <SiteA
       className="mono"
       href={href}
       target="_blank"
@@ -1073,11 +1089,11 @@ export function WalletLink({
       onClick={(e) => {
         e.stopPropagation(); // never trigger the row's expand/select
         e.preventDefault();
-        window.open(href, "_blank", "noopener,noreferrer");
+        window.open(localPath(href), "_blank", "noopener,noreferrer");
       }}
     >
       {children}
-    </a>
+    </SiteA>
   );
 }
 

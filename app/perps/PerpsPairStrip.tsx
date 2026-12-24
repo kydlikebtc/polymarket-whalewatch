@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useEffect, useState } from "react";
 import type { EventPerp, PairEvent } from "../../lib/perps/pairs";
 import { TONE_COLOR, toneOf } from "../format";

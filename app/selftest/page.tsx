@@ -6,6 +6,7 @@
 // 样本有上限且会截断)长在判决卡自己的琥珀条上 —— 那张卡也长在钱包档案页,
 // 口径跟着卡走才不会漏;方法论与免责在 /guide#selftest,页头留个入口。
 // ?address= 直达自动跑 —— 分享出去的链接可复现同一份判决。
+import { SiteA } from "../Link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLang } from "../i18n";
 import { SelfTestVerdictCard } from "../selfTestCard";
@@ -115,7 +116,7 @@ export default function SelfTestPage() {
               )}
             </p>
             <p>
-              <a href="/guide#selftest">{t("完整口径声明 →")}</a>
+              <SiteA href="/guide#selftest">{t("完整口径声明 →")}</SiteA>
             </p>
           </CaveatChip>
         }
@@ -241,9 +242,9 @@ export default function SelfTestPage() {
             )}
           </div>
           <div style={{ marginTop: "var(--s-3)" }}>
-            <a className="ds-btn ds-btn--sm" href="/discovery">
+            <SiteA className="ds-btn ds-btn--sm" href="/discovery">
               {t("先看看池内成员 →")}
-            </a>
+            </SiteA>
           </div>
         </div>
       ) : null}

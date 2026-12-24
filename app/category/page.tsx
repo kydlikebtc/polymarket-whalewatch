@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CategoryStat } from "../../lib/categoryBoard";
 import type { CategoryIndex } from "../../lib/categoryMultiples";
@@ -316,14 +316,14 @@ export default function CategoryIndexPage() {
             <Dash />
           ) : (
             <span className="cell-stack cell-stack--start">
-              <a
+              <SiteA
                 href={`/market/${r.top.conditionId}`}
                 target="_blank"
                 rel="noreferrer"
                 title={t("新标签打开市场卡")}
               >
                 {r.top.title || r.top.conditionId}
-              </a>
+              </SiteA>
               {/* 两段各自不折开,窄的时候只在中间换行。 */}
               <span className="cell-sub cat-top__sub">
                 <span className="cat-nowrap">

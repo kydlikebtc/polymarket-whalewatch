@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useMemo, useState, type ReactNode } from "react";
 import type { BoardRow } from "../../lib/marketsBoard";
 import type { FilterWindow } from "../../lib/siteFilterRules";

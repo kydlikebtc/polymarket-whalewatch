@@ -8,7 +8,7 @@
 // 买反过来那边押的是「不全中」,和这个市场押哪边无关,所以「押哪个结果」的汇总只算
 // 买全中那边的。只是展示,不进告警、信号和战绩。
 
-import Link from "next/link";
+import Link from "../../Link";
 import { useEffect, useState } from "react";
 import type { LegStatus } from "../../../lib/comboFills";
 import { COMBO_VIEW_DAYS } from "../../../lib/comboRules";

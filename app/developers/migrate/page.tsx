@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "../../Link";
 import {
   NANSEN_PREFIX,
   NANSEN_READ_ON,
@@ -12,18 +12,21 @@ import {
 import { OPERATIONS } from "../../../lib/openapi/operations";
 import { PageHead } from "../../ui";
 import { DevNav, devLang } from "../shared";
+import { langMetadata } from "../../langMeta";
 
 // 从 Nansen 迁移(Y30,T26):Nansen 2026-12-04 下线的 12 个预测市场接口,逐个对照本站最接近的接口。
 // 表在 lib/nansenMigration.ts;链接指向 /api-docs 里那个端点的小节(锚点取契约路径表,不手写)。
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Migrating from Nansen — 从 Nansen 迁移",
-  description:
-    "Nansen's 12 retired prediction-market endpoints, one by one, next to the closest WhaleWatch endpoint, or a plain none. Nansen 下线的 12 个预测市场接口逐个对照。",
-  alternates: { canonical: "/developers/migrate" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return langMetadata({
+    title: "Migrating from Nansen — 从 Nansen 迁移",
+    description:
+      "Nansen's 12 retired prediction-market endpoints, one by one, next to the closest WhaleWatch endpoint, or a plain none. Nansen 下线的 12 个预测市场接口逐个对照。",
+    alternates: { canonical: "/developers/migrate" },
+  });
+}
 
 const STATUS_LABEL: Record<MigrationStatus, string> = {
   same: "有",

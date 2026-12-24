@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../../Link";
 import { useEffect, useState } from "react";
 import { useLang } from "../../i18n";
 import type { MarketMmSkewResponse } from "../../api/market/[conditionId]/mm-skew/route";
@@ -84,9 +85,9 @@ export function MmSkewNote({ conditionId }: { conditionId: string }) {
           }}
         >
           {s.top.map((w) => (
-            <a key={w.wallet} href={`/wallet/${w.wallet}`}>
+            <SiteA key={w.wallet} href={`/wallet/${w.wallet}`}>
               {mmWalletText(w, s, t)}
-            </a>
+            </SiteA>
           ))}
         </div>
       )}

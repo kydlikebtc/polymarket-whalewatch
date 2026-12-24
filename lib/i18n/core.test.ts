@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { interpolate, pickLang, translate } from "./core";
+import { interpolate, pickLang, translate, requestLang } from "./core";
+import { LANG_HEADER } from "./paths";
 
 describe("translate", () => {
   const dict = {
@@ -30,7 +31,20 @@ describe("pickLang", () => {
     expect(pickLang(undefined, "en-US,en;q=0.9")).toBe("en");
     expect(pickLang(undefined, "en-US,zh-CN;q=0.8")).toBe("en");
     expect(pickLang(undefined, "zh-CN,en;q=0.8")).toBe("zh");
-    expect(pickLang(undefined, "fr-FR")).toBe("zh");
+    expect(pickLang(undefined, "zh-TW")).toBe("zh");
+  });
+  it("没列中文的给英文;什么都没说的给中文", () => {
+    expect(pickLang(undefined, "fr-FR,de;q=0.8")).toBe("en");
     expect(pickLang(undefined, null)).toBe("zh");
+    expect(pickLang(undefined, "*")).toBe("zh");
+  });
+});
+
+describe("requestLang", () => {
+  it("英文网址一律英文,选过中文的人打开也是", () => {
+    const h = (o: Record<string, string>) => new Headers(o);
+    expect(requestLang("zh", h({ [LANG_HEADER]: "en" }))).toBe("en");
+    expect(requestLang("zh", h({ "accept-language": "en" }))).toBe("zh");
+    expect(requestLang(undefined, h({ "accept-language": "en" }))).toBe("en");
   });
 });

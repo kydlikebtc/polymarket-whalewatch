@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import { CALENDAR_ITEMS } from "../../lib/overviewRules";
 import { count, usdShort } from "../format";
 import { useLang } from "../i18n";
@@ -77,13 +77,13 @@ export function CalendarPanel({
             {cal.disputedTop.map((m, i) => (
               <span key={m.conditionId}>
                 {i > 0 ? t("、") : null}
-                <a
+                <SiteA
                   href={`/market/${m.conditionId}`}
                   target="_blank"
                   rel="noreferrer"
                 >
                   {m.title || m.conditionId}
-                </a>
+                </SiteA>
               </span>
             ))}
             {cal.disputed > cal.disputedTop.length
@@ -178,7 +178,7 @@ export function CalendarPanel({
                   </span>
                 </div>
                 <div className="cal-row__main">
-                  <a
+                  <SiteA
                     href={
                       it.eventSlug
                         ? `/event/${encodeURIComponent(it.eventSlug)}`
@@ -193,7 +193,7 @@ export function CalendarPanel({
                     }
                   >
                     {it.title || it.key}
-                  </a>
+                  </SiteA>
                   <div className="cal-row__sub">
                     <Tag>{it.kind === "start" ? t("开赛") : t("截止")}</Tag>{" "}
                     <span>{catLabelFineT(t, it.category, it.subcategory)}</span>{" "}

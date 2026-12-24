@@ -1,3 +1,4 @@
+import { SiteA } from "../Link";
 import type { HolderComment } from "../../lib/holderComments";
 import { Tag } from "../ui";
 import { agoText, marketText, positionText, whoText } from "./voicesView";
@@ -22,7 +23,7 @@ export function VoiceQuote({
   return (
     <article className="voice">
       <div className="voice__head">
-        <a href={`/wallet/${c.wallet}`}>{whoText(c)}</a>
+        <SiteA href={`/wallet/${c.wallet}`}>{whoText(c)}</SiteA>
         {c.smart ? <Tag variant="brand">{t("聪明钱")}</Tag> : null}
         {pos ? <Tag variant="default">{pos}</Tag> : null}
         {c.isReply ? <span className="muted">{t("回复")}</span> : null}
@@ -32,11 +33,11 @@ export function VoiceQuote({
       {showMarket ? (
         <div className="voice__market muted">
           {c.conditionId ? (
-            <a href={`/market/${c.conditionId}`}>{marketText(c)}</a>
+            <SiteA href={`/market/${c.conditionId}`}>{marketText(c)}</SiteA>
           ) : (
-            <a href={`/event/${encodeURIComponent(c.eventSlug)}`}>
+            <SiteA href={`/event/${encodeURIComponent(c.eventSlug)}`}>
               {marketText(c)}
-            </a>
+            </SiteA>
           )}
         </div>
       ) : null}

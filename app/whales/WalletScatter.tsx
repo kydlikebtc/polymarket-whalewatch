@@ -53,7 +53,7 @@ export function WalletScatter({
   week: WhaleBoardTable;
   month: WhaleBoardTable;
 }) {
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const [who, setWho] = useState<ScatterWho>("both");
   const [span, setSpan] = useState<ScatterSpan>("30d");
   const [box, boxWidth] = useElementWidth();
@@ -293,7 +293,7 @@ export function WalletScatter({
                 const a = dots[i]?.address;
                 if (a) {
                   window.open(
-                    `/wallet/${a.toLowerCase()}`,
+                    localPath(`/wallet/${a.toLowerCase()}`),
                     "_blank",
                     "noopener,noreferrer",
                   );

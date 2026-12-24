@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import type { WeeklyArchive, WeeklySummary } from "../../lib/weeklyArchive";
 import { useLang } from "../i18n";
 import { CaveatChip, PageHead, StatCard } from "../ui";

@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 // GEO 第一信号:显式欢迎主流 AI 爬虫(它们各自匹配到自己的组后就只看
 // 该组,所以 disallow 必须在每组重复)。/manage 本分支尚无,前瞻封禁。
 const DISALLOW = ["/api/", "/manage"];
+// 分享图在 /api/og/ 下面:X 的抓取程序照 robots.txt 办事,不放行它就拿不到图。
+const ALLOW = ["/", "/api/og/"];
 const AI_CRAWLERS = [
   "GPTBot",
   "OAI-SearchBot",
@@ -20,10 +22,10 @@ const AI_CRAWLERS = [
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      { userAgent: "*", allow: "/", disallow: DISALLOW },
+      { userAgent: "*", allow: ALLOW, disallow: DISALLOW },
       ...AI_CRAWLERS.map((userAgent) => ({
         userAgent,
-        allow: "/",
+        allow: ALLOW,
         disallow: DISALLOW,
       })),
     ],

@@ -1,7 +1,7 @@
 "use client";
 
 import { fmtLatency, LATENCY_LABEL } from "../../lib/alertLatency";
-import Link from "next/link";
+import Link from "../Link";
 import type { AdminSignalOverview } from "../../lib/adminOverview";
 import {
   attentionRoutes,

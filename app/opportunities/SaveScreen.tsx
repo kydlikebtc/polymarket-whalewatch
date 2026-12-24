@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useEffect, useState, type FormEvent } from "react";
 import { FILTER_CAT_OTHER, type SiteFilter } from "../../lib/siteFilterRules";
 import {

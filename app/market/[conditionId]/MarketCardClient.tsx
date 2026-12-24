@@ -1,7 +1,7 @@
 "use client";
 import { WatchButton } from "../../WatchButton";
 
-import Link from "next/link";
+import Link from "../../Link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -238,7 +238,12 @@ const TYPE_LABEL: Record<string, string> = {
   consensus: "🔥 共识",
 };
 
-export default function MarketCard() {
+export default function MarketCard({
+  initialTitle,
+}: {
+  /** 服务端从本地库读到的市场名:实时内容到之前先写在页头上。 */
+  initialTitle: string | null;
+}) {
   const { conditionId } = useParams<{ conditionId: string }>();
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -303,6 +308,12 @@ export default function MarketCard() {
   if (!data) {
     return (
       <main className="ds-main">
+        {initialTitle ? (
+          <PageHead
+            crumb={<Link href="/market">← {t("市场卡")}</Link>}
+            title={initialTitle}
+          />
+        ) : null}
         <div className="ds-empty">{t("聚合中…")}</div>
       </main>
     );

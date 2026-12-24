@@ -4,7 +4,7 @@
 // 上一张比出的新开、加仓、减仓、清仓(lib/walletTimeline.ts,与 /holdings「变动」页
 // 同一张表),按快照分组,新的在前。零上游,只展示。
 
-import Link from "next/link";
+import Link from "../../Link";
 import { Fragment } from "react";
 import { MOVE_KINDS, STALE_AFTER_HOURS } from "../../../lib/holdingsRules";
 import type { WalletTimeline } from "../../../lib/walletTimeline";

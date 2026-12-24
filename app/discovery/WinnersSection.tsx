@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useEffect, useState } from "react";
 import type {
   NewFaceRow,
@@ -126,13 +127,13 @@ function MarketCell({ w, t }: { w: WinnerRow; t: TFn }) {
             ))}
           </>
         ) : w.conditionId ? (
-          <a
+          <SiteA
             href={`/market/${w.conditionId}`}
             style={{ display: "block" }}
             title={t("打开市场卡")}
           >
             {w.title || w.conditionId}
-          </a>
+          </SiteA>
         ) : (
           <span style={{ display: "block" }}>{w.title || "—"}</span>
         )}

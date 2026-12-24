@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useLang } from "../i18n";

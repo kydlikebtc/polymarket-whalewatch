@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   PERPS_BIG_MAX_PAGE,

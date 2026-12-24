@@ -6,7 +6,14 @@ import { TopNav } from "./ui";
 import { LangProvider } from "./i18n";
 import { SessionProvider } from "./session";
 import { ThemeProvider } from "./theme";
-import { LANG_COOKIE, pickLang } from "../lib/i18n/core";
+import { LANG_COOKIE, requestLang } from "../lib/i18n/core";
+import {
+  EN_PREFIX,
+  englishPart,
+  LANG_HEADER,
+  langAlternates,
+  PATH_HEADER,
+} from "../lib/i18n/paths";
 import { THEME_COOKIE, pickTheme, themeAttr } from "../lib/theme";
 import { siteBase } from "../lib/seo";
 import { openDb } from "../lib/db";
@@ -28,7 +35,23 @@ const BASE = siteBase();
 
 // 英文主标题面向全球搜索/AI 受众(与 X 播报同一语言策略),description
 // 尾部保留中文一句 —— 站内 UI 仍是中文,这里只换对外名片。
-export const metadata: Metadata = {
+//
+// metadataBase 按这个地址的语言走:各页的 canonical 写的都是不带 /en 的相对地址,/en 下面拼出来
+// 就是英文网址自己(下一轮优化 R15)。分享图要写整条地址,不能跟着拼。
+export async function generateMetadata(): Promise<Metadata> {
+  const english = (await headers()).get(LANG_HEADER) === "en";
+  return english
+    ? {
+        ...ROOT_METADATA,
+        metadataBase: new URL(`${BASE}${EN_PREFIX}`),
+        // 首页拼出来会多一个斜杠(/en/),和站点地图里的 /en 对不上:写整条。
+        alternates: { canonical: `${BASE}${EN_PREFIX}` },
+        description: englishPart(ROOT_METADATA.description),
+      }
+    : ROOT_METADATA;
+}
+
+const ROOT_METADATA = {
   metadataBase: new URL(BASE),
   title: {
     default: "WhaleWatch — Polymarket Whale & Smart-Money Monitor",
@@ -44,7 +67,7 @@ export const metadata: Metadata = {
     siteName: "WhaleWatch",
     type: "website",
   },
-};
+} satisfies Metadata;
 
 // Mobile-first: render at device width so the responsive rules in globals.css
 // (stacked-card tables, etc.) actually engage instead of a zoomed-out desktop.
@@ -91,13 +114,14 @@ export default async function RootLayout({
 }: {
   children: ReactNode;
 }) {
-  // 语言判定在服务端完成(cookie 优先、首访看 Accept-Language),Provider
+  // 语言判定在服务端完成(英文网址一律英文;其余 cookie 优先、首访看 Accept-Language),Provider
   // 初始值与 <html lang> 同源 → SSR 首帧与客户端一致,零水合错位。
   const jar = await cookies();
-  const lang = pickLang(
-    jar.get(LANG_COOKIE)?.value,
-    (await headers()).get("accept-language"),
-  );
+  const head = await headers();
+  const english = head.get(LANG_HEADER) === "en";
+  const lang = requestLang(jar.get(LANG_COOKIE)?.value, head);
+  // 告诉搜索引擎这一页的两个语言版本。其他语言的人给英文网址(x-default)。
+  const alt = langAlternates(head.get(PATH_HEADER) ?? "/me");
   // 主题同理:选过浅色或深色的访客,data-theme 直接渲染在 <html> 上,首帧就对。
   // 没选过(跟随系统)就不写这个属性,交给 globals.css 的媒体查询。
   const theme = pickTheme(jar.get(THEME_COOKIE)?.value);
@@ -146,6 +170,17 @@ export default async function RootLayout({
           href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
           rel="stylesheet"
         />
+        {alt ? (
+          <>
+            <link rel="alternate" hrefLang="zh" href={`${BASE}${alt.zh}`} />
+            <link rel="alternate" hrefLang="en" href={`${BASE}${alt.en}`} />
+            <link
+              rel="alternate"
+              hrefLang="x-default"
+              href={`${BASE}${alt.en}`}
+            />
+          </>
+        ) : null}
         <script type="application/ld+json">{JSON_LD}</script>
       </head>
       <body>
@@ -153,7 +188,7 @@ export default async function RootLayout({
         <TradeLinkInit base={cleanTradeLinkBase(process.env.TRADE_LINK_BASE)} />
         <VisitCounter />
         <SessionProvider identity={signedInAs} csvExport={csvExport}>
-          <LangProvider initial={lang}>
+          <LangProvider initial={lang} englishUrl={english}>
             <ThemeProvider initial={theme}>
               <TopNav />
               {children}

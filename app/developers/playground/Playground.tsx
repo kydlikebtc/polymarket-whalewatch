@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../../Link";
 import { useEffect, useMemo, useState } from "react";
 import {
   initialValues,
@@ -294,7 +295,7 @@ export function Playground({
           <Tag variant="brand">{op.method}</Tag>
           <code className="doc-code dev-play__path">{op.path}</code>
           <Tag>{t(AUTH_LABEL[op.auth])}</Tag>
-          <a href={`/api-docs#${op.anchor}`}>{t("看文档")}</a>
+          <SiteA href={`/api-docs#${op.anchor}`}>{t("看文档")}</SiteA>
         </div>
         <p className="dev-play__summary">{op.summary}</p>
         <form className="dev-play__form" onSubmit={send}>

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { perpsWalletHref, shortAddr } from "./whalesView";
 
 // 永续账户地址：能开钱包页（T32）的给链接，别的只写缩写。

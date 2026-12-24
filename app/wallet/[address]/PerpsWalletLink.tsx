@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../../Link";
 import { useLang } from "../../i18n";
 
 // 预测盘钱包页 → 永续钱包页（T32）：本站的永续表里见过这个地址才放。地址一样不等于是同一个人。

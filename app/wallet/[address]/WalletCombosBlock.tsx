@@ -5,7 +5,7 @@
 // 按它押的那边算的结果。零上游,只展示。雷达只收单笔 ≥ $1,000 的,所以这不是它的全部
 // 组合单;「当前持仓」那一格的总资产里才是官方算的全部未结束组合单(按成本)。
 
-import Link from "next/link";
+import Link from "../../Link";
 import type { LegStatus } from "../../../lib/comboFills";
 import { COMBO_VIEW_DAYS } from "../../../lib/comboRules";
 import type { WalletComboRow, WalletCombos } from "../../../lib/walletCombos";

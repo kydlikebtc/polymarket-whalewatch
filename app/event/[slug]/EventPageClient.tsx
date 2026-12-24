@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../../Link";
 import { useParams } from "next/navigation";
 import { EventPerpsStrip } from "../../perps/PerpsPairStrip";
 import { useCallback, useEffect, useState } from "react";
@@ -836,7 +836,12 @@ function Kpis({ data }: { data: Payload }) {
 
 // ---------------------------------------------------------------- 页面
 
-export default function EventPageClient() {
+export default function EventPageClient({
+  initialTitle,
+}: {
+  /** 服务端从本地库读到的事件名:实时内容到之前先写在页头上。 */
+  initialTitle: string | null;
+}) {
   const { slug } = useParams<{ slug: string }>();
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
@@ -884,7 +889,7 @@ export default function EventPageClient() {
     <main className="ds-main">
       <PageHead
         crumb={<Link href="/market">← {t("市场卡")}</Link>}
-        title={ev?.title ?? slug}
+        title={ev?.title ?? initialTitle ?? slug}
         aside={
           <CaveatChip label={t("只展示 · 不是信号")} heading={t("数据从哪来")}>
             <ul style={{ margin: 0, paddingLeft: "1.2em" }}>

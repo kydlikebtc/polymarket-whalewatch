@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SettlingPhase } from "../../lib/calendarRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
@@ -269,20 +270,20 @@ export default function YieldPage() {
         ],
         render: (r) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={`/market/${r.conditionId}`}
               target="_blank"
               rel="noreferrer"
               title={t("新标签打开市场卡")}
             >
               {r.title || r.conditionId}
-            </a>
+            </SiteA>
             {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
             <div className="mk-cell__sub">
               <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
               {r.eventSlug && r.eventTitle && r.eventTitle !== r.title ? (
                 <>
-                  <a
+                  <SiteA
                     className="mk-cell__event"
                     href={`/event/${encodeURIComponent(r.eventSlug)}`}
                     target="_blank"
@@ -290,7 +291,7 @@ export default function YieldPage() {
                     title={t("新标签打开事件页")}
                   >
                     {r.eventTitle}
-                  </a>{" "}
+                  </SiteA>{" "}
                 </>
               ) : null}
               {r.negRisk ? (
@@ -555,19 +556,19 @@ export default function YieldPage() {
         ],
         render: (r) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={`/market/${r.conditionId}`}
               target="_blank"
               rel="noreferrer"
               title={t("新标签打开市场卡")}
             >
               {r.title || r.conditionId}
-            </a>
+            </SiteA>
             <div className="mk-cell__sub">
               <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
               {r.eventSlug && r.eventTitle && r.eventTitle !== r.title ? (
                 <>
-                  <a
+                  <SiteA
                     className="mk-cell__event"
                     href={`/event/${encodeURIComponent(r.eventSlug)}`}
                     target="_blank"
@@ -575,7 +576,7 @@ export default function YieldPage() {
                     title={t("新标签打开事件页")}
                   >
                     {r.eventTitle}
-                  </a>{" "}
+                  </SiteA>{" "}
                 </>
               ) : null}
               {r.negRisk ? <Tag>{t("负风险")}</Tag> : null}
@@ -720,14 +721,14 @@ export default function YieldPage() {
         ],
         render: (r) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={`/event/${encodeURIComponent(r.eventSlug)}`}
               target="_blank"
               rel="noreferrer"
               title={t("新标签打开事件页")}
             >
               {r.title ?? r.eventSlug}
-            </a>
+            </SiteA>
             <div className="mk-cell__sub">
               <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
               <span>{r.kind === "up" ? t("向上的门槛") : t("向下的门槛")}</span>{" "}
@@ -860,14 +861,14 @@ export default function YieldPage() {
         ],
         render: (s) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={`/event/${encodeURIComponent(s.eventSlug)}`}
               target="_blank"
               rel="noreferrer"
               title={t("新标签打开事件页")}
             >
               {s.title}
-            </a>
+            </SiteA>
             <div className="mk-cell__sub">
               <span>{catLabelFineT(t, s.category, s.subcategory)}</span>{" "}
               <span>{t("{n} 个结果", { n: count(s.markets) })}</span>{" "}

@@ -3500,6 +3500,42 @@ tr:hover .copy-btn,
   line-height: var(--lh-note);
   color: var(--ww-text-muted);
 }
+/* 市场页、钱包页、事件页最下面的「要点」(app/PageFacts.tsx):一段话、一组读数、一列成交。 */
+.facts__body {
+  display: grid;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  line-height: var(--lh-note);
+  overflow-wrap: anywhere;
+}
+.facts h2 {
+  margin: 0;
+  font-weight: 600;
+}
+.facts h3 {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-base);
+}
+.facts p,
+.facts ul {
+  margin: 0;
+}
+.facts ul {
+  padding-left: 1.2em;
+}
+.facts__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--s-3) var(--s-4);
+  margin: 0;
+}
+.facts__list dt {
+  font-size: var(--t-base);
+  color: var(--ww-text-muted);
+}
+.facts__list dd {
+  margin: 0;
+}
 .note-strip--warn {
   background: var(--ww-warn-wash);
   color: var(--ww-text);

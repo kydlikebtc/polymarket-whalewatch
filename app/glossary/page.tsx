@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ICONS, TERMS, WALLET_TAGS, type WalletTagEntry } from "../glossary";
 import { useLang } from "../i18n";
-import Link from "next/link";
+import Link from "../Link";
 import { PageHead, Tag } from "../ui";
 
 // Static reference page — every symbol and term the dashboard uses, from the

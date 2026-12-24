@@ -29,7 +29,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import Link from "../Link";
 import { useRouter } from "next/navigation";
 import { catLabelFine } from "../../lib/categoryLabel";
 import {
@@ -192,7 +192,7 @@ export function SearchPalette({
   onQuery: (q: string) => void;
   onClose: () => void;
 }) {
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const router = useRouter();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -265,10 +265,10 @@ export function SearchPalette({
 
   const go = useCallback(
     (href: string) => {
-      router.push(href);
+      router.push(localPath(href));
       onClose();
     },
-    [router, onClose],
+    [router, onClose, localPath],
   );
 
   const runLookup = useCallback(

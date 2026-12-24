@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EventRow, EventsBoard } from "../../lib/eventsBoard";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
@@ -178,14 +179,14 @@ export default function EventsPage() {
         ],
         render: (e) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={`/event/${encodeURIComponent(e.slug)}`}
               target="_blank"
               rel="noreferrer"
               title={t("新标签打开事件页")}
             >
               {e.title}
-            </a>
+            </SiteA>
             {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
             <div className="mk-cell__sub">
               <span>{catLabelFineT(t, e.category, e.subcategory)}</span>{" "}
@@ -272,7 +273,7 @@ export default function EventsPage() {
               l.market &&
               l.market !== e.title &&
               l.conditionId ? (
-                <a
+                <SiteA
                   className="cell-sub ev-lead ev-market"
                   href={`/market/${l.conditionId}`}
                   target="_blank"
@@ -280,7 +281,7 @@ export default function EventsPage() {
                   title={l.market}
                 >
                   {l.market}
-                </a>
+                </SiteA>
               ) : null}
             </span>
           );
