@@ -94,8 +94,14 @@ export function getMyPositionExit(db: DB): boolean {
   }
 }
 
-export function setMyPositionExit(db: DB, on: boolean): void {
-  logSwitch(db, MY_POSITION_EXIT_KEY, onOff(getMyPositionExit(db)), onOff(on));
+export function setMyPositionExit(db: DB, on: boolean, actor?: string): void {
+  logSwitch(
+    db,
+    MY_POSITION_EXIT_KEY,
+    onOff(getMyPositionExit(db)),
+    onOff(on),
+    actor,
+  );
   db.prepare(
     "INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(MY_POSITION_EXIT_KEY, on ? "1" : "0");

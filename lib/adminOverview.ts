@@ -8,6 +8,7 @@ import { readSkillPoolMeta, SKILL_MAX_AGE_SEC } from "./skillPool";
 import { strategyCode } from "./strategyCodes";
 import { sourceOf } from "./strategyFeed";
 import { countStraySettlements, strategyRecord30d } from "./strategySignals";
+import { logSwitch } from "./switchLog";
 import { getTelegramHealth, type TelegramHealth } from "./telegramHealth";
 import { readActiveAlarms, type ActiveAlarm } from "./upstreamAlarm";
 import { readPositionMeta, type PositionMetaSummary } from "./positionMeta";
@@ -443,7 +444,11 @@ export function setStrategyPush(
   strategyId: number,
   enabled: boolean,
   nowSec: number = Math.floor(Date.now() / 1000),
+  actor?: string,
 ): boolean {
+  const was = db
+    .prepare("SELECT push_enabled AS push FROM follow_strategies WHERE id = ?")
+    .get(strategyId) as { push: number } | undefined;
   // 重新打开一档退役的(R7):退役标记清掉,从现在起重新攒样本,不然第二天又会被撤。
   const res = db
     .prepare(
@@ -455,6 +460,16 @@ export function setStrategyPush(
         WHERE id = @id`,
     )
     .run({ on: enabled ? 1 : 0, id: strategyId, now: nowSec });
+  const word = (on: boolean) => (on ? "推送中" : "已关");
+  if (was)
+    logSwitch(
+      db,
+      `strategy_push:${strategyId}`,
+      word(was.push === 1),
+      word(enabled),
+      actor,
+      nowSec,
+    );
   return res.changes === 1;
 }
 

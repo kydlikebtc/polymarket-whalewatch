@@ -227,6 +227,7 @@ import {
   markEngineStart,
   maybeDailySelfCheck,
 } from "../lib/heartbeat";
+import { maybeAutoSwitch } from "../lib/autoSwitch";
 import {
   maybeGateDaily,
   readGateDaily,
@@ -853,6 +854,11 @@ export function startAlertEngine(): void {
       // 今天的行），刚变成「可以开」的各发一条运维消息。
       maybeGateDaily(db, sendOps).catch((e) =>
         console.error("[gate-daily] failed", e),
+      );
+      // 开关自己开、自己关（R10，lib/autoSwitch.ts）：5 分钟看一次异常，每日读数连续 3 天达标的一天最多开一个；
+      // 每次变动发一条运维消息。
+      maybeAutoSwitch(db, sendOps).catch((e) =>
+        console.error("[auto-switch] failed", e),
       );
       // 策略退役(R7,lib/strategyRetire.ts):一天判一次,结算满 200 笔没赢过预期的从推送里撤下。
       maybeRetireStrategies(db, sendOps).catch((e) =>

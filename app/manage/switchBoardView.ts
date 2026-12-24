@@ -1,3 +1,4 @@
+import { MANUAL_ONLY, type AutoSwitchStatus } from "../../lib/autoSwitchRules";
 import type {
   GateDailyVerdict,
   GateRow,
@@ -17,6 +18,7 @@ export interface GateDailyResponse {
   gates: GateSpecView[];
   history: { day: string; verdicts: Record<string, GateDailyVerdict> }[];
   lastChanges: Record<string, SwitchChange>;
+  auto?: AutoSwitchStatus;
 }
 
 export interface BoardLine {
@@ -35,6 +37,8 @@ export interface BoardLine {
   /** 最近 14 天的结论，旧的在前（看走势）。 */
   trend: (GateDailyVerdict | null)[];
   lastChange: string;
+  /** 自动开关（R10）：下一步会怎样；action 是能点的那个按钮。不归自动管的开关写为什么；决定和研究读数是 null。 */
+  auto: { note: string; action: "auto" | "manual" | null } | null;
   where: GateSpecView["where"];
 }
 
@@ -56,10 +60,13 @@ export function changeText(c: SwitchChange | undefined): string {
 
 export function boardLines(r: GateDailyResponse): BoardLine[] {
   const rows = new Map(r.rows.map((x) => [x.id, x]));
+  const auto = new Map((r.auto?.rows ?? []).map((x) => [x.id as string, x]));
   const oldFirst = [...r.history].reverse();
   return r.gates.map((g) => {
     const row = rows.get(g.id);
-    const st = stateWord(g.kind, row?.state);
+    const a = auto.get(g.id);
+    // 归自动管的开关，现在开没开看实时的，不看今天早上那份读数。
+    const st = stateWord(g.kind, a ? (a.on ? "on" : "off") : row?.state);
     return {
       id: g.id,
       kind: g.kind,
@@ -73,6 +80,14 @@ export function boardLines(r: GateDailyResponse): BoardLine[] {
       word: row?.word ?? null,
       trend: oldFirst.map((h) => h.verdicts[g.id] ?? null),
       lastChange: g.kind === "switch" ? changeText(r.lastChanges[g.id]) : "—",
+      auto: a
+        ? { note: a.note, action: a.mode === "auto" ? "manual" : "auto" }
+        : g.kind === "switch"
+          ? {
+              note: `只能手动：${MANUAL_ONLY[g.id] ?? "没有归自动管"}`,
+              action: null,
+            }
+          : null,
       where: g.where,
     };
   });
@@ -92,3 +107,12 @@ export const VERDICT_TONE: Record<GateDailyVerdict, string> = {
   thin: "ds-tag--warn",
   na: "ds-tag--warn",
 };
+
+/** 自动开关那一句：整体在不在跑，为什么没在开。 */
+export function autoText(a: AutoSwitchStatus | undefined): string {
+  if (!a) return "";
+  if (a.paused) return "自动开关已暂停：既不开也不关。";
+  return a.outlet
+    ? "自动开关在跑：连续 3 天达标自己打开（一天最多一个），出现异常自己关回去，每次变动发一条运维消息。"
+    : "自动开关在跑，但没有收运维消息的 Telegram 目标：异常照样关，新的先不开。";
+}

@@ -659,12 +659,13 @@ export function getAbilityLive(db: DB): boolean {
   return readConfig(db, ABILITY_LIVE_KEY) === "1";
 }
 
-export function setAbilityLive(db: DB, on: boolean): void {
+export function setAbilityLive(db: DB, on: boolean, actor?: string): void {
   logSwitch(
     db,
     ABILITY_LIVE_KEY,
     getAbilityLive(db) ? "开" : "关",
     on ? "开" : "关",
+    actor,
   );
   writeConfig(db, ABILITY_LIVE_KEY, on ? "1" : "0");
 }

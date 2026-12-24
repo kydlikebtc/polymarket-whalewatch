@@ -1,7 +1,7 @@
 import type { DB } from "./db";
 import { shadowSql } from "./shadowStrategy";
 import { gradeRows, type SignalRecord } from "./signalRecord";
-import { logSwitch } from "./switchLog";
+import { AUTO_ACTOR, logSwitch } from "./switchLog";
 
 // 策略退役（R7，2026-12-24）：结算满 200 笔、赢的次数仍不高于按买入价本来该赢的次数，就从推送里
 // 撤下，只在后台继续记。
@@ -91,7 +91,7 @@ export function retireStrategy(
     )
     .run(nowSec, JSON.stringify(s.record), s.id).changes;
   if (n === 0) return false;
-  logSwitch(db, `strategy_push:${s.id}`, "推送中", "已退役", "自动", nowSec);
+  logSwitch(db, `strategy_push:${s.id}`, "推送中", "已退役", AUTO_ACTOR, nowSec);
   return true;
 }
 

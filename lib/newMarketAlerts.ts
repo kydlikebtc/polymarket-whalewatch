@@ -47,12 +47,13 @@ export function getNewMarketAlerts(db: DB): boolean {
   }
 }
 
-export function setNewMarketAlerts(db: DB, on: boolean): void {
+export function setNewMarketAlerts(db: DB, on: boolean, actor?: string): void {
   logSwitch(
     db,
     NEW_MARKET_ALERTS_KEY,
     onOff(getNewMarketAlerts(db)),
     onOff(on),
+    actor,
   );
   db.prepare(
     "INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GATES } from "../../lib/gateDaily";
 import {
+  autoText,
   boardLines,
   changeText,
   freshnessText,
@@ -52,10 +53,10 @@ const base = (over: Partial<GateDailyResponse> = {}): GateDailyResponse => ({
 });
 
 describe("开关总表的行", () => {
-  it("清单里每个编号一行；27 个开关和决定 + 研究读数", () => {
+  it("清单里每个编号一行；28 个开关和决定 + 研究读数", () => {
     const lines = boardLines(base());
-    expect(lines).toHaveLength(28);
-    expect(lines.filter((l) => l.kind !== "research")).toHaveLength(27);
+    expect(lines).toHaveLength(29);
+    expect(lines.filter((l) => l.kind !== "research")).toHaveLength(28);
   });
 
   it("开关写开 / 关，决定写待定；读数、结论、走势（旧的在前）", () => {
@@ -89,5 +90,42 @@ describe("开关总表的行", () => {
     expect(freshnessText(base({ day: null, computedAt: null }))).toMatch(
       /^还没有读数/,
     );
+  });
+
+  it("自动那一列：归自动管的写下一步和能点的按钮，开没开看实时的；别的写为什么只能手动", () => {
+    const auto = {
+      paused: false,
+      outlet: true,
+      rows: [
+        {
+          id: "order_push" as const,
+          on: true,
+          mode: "auto" as const,
+          byAuto: true,
+          note: "异常会自动关",
+        },
+        {
+          id: "ladder_alerts" as const,
+          on: false,
+          mode: "held" as const,
+          byAuto: false,
+          note: "你手动关过，不再自动开",
+        },
+      ],
+    };
+    const by = new Map(boardLines(base({ auto })).map((l) => [l.id, l]));
+    expect(by.get("order_push")).toMatchObject({
+      now: "开",
+      auto: { note: "异常会自动关", action: "manual" },
+    });
+    expect(by.get("ladder_alerts")?.auto?.action).toBe("auto");
+    expect(by.get("api_business_open")?.auto).toEqual({
+      note: "只能手动：涉及收费",
+      action: null,
+    });
+    expect(by.get("holdings_signal")?.auto).toBeNull();
+    expect(autoText(auto)).toContain("连续 3 天达标");
+    expect(autoText({ ...auto, outlet: false })).toContain("新的先不开");
+    expect(autoText({ ...auto, paused: true })).toContain("已暂停");
   });
 });

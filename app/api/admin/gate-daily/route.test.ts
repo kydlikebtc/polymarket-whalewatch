@@ -25,7 +25,7 @@ afterAll(() => {
   process.env.ADMIN_TOKEN = saved.adminToken;
 });
 
-const { GET } = await import("./route");
+const { GET, POST } = await import("./route");
 const { openDb } = await import("../../../../lib/db");
 const { maybeComputeGateDaily } = await import("../../../../lib/gateDaily");
 
@@ -40,7 +40,7 @@ describe("/api/admin/gate-daily", () => {
     const body = await res.json();
     expect(body.day).toBeNull();
     expect(body.rows).toEqual([]);
-    expect(body.gates).toHaveLength(28);
+    expect(body.gates).toHaveLength(29);
     expect(body.gates[0]).not.toHaveProperty("read");
     expect(body.lastChanges).toEqual({});
   });
@@ -56,16 +56,48 @@ describe("/api/admin/gate-daily", () => {
       await GET(new Request(URL_, { headers: ADMIN }))
     ).json();
     expect(body.day).toBe("2026-12-17");
-    expect(body.rows).toHaveLength(28);
+    expect(body.rows).toHaveLength(29);
     expect(body.rows[0]).toHaveProperty("word");
     expect(body.history[0].day).toBe("2026-12-17");
     const one = await (
       await GET(new Request(`${URL_}?day=2026-12-17`, { headers: ADMIN }))
     ).json();
-    expect(one.rows).toHaveLength(28);
+    expect(one.rows).toHaveLength(29);
     expect(
       (await GET(new Request(`${URL_}?day=bad`, { headers: ADMIN }))).status,
     ).toBe(400);
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("自动开关（R10）：GET 带每个开关下一步会怎样；POST 暂停、改只手动，不合格 400，没令牌 401", async () => {
+    const post = (body: unknown, headers: Record<string, string> = ADMIN) =>
+      POST(
+        new Request(URL_, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await post({ paused: true }, {})).status).toBe(401);
+    for (const bad of [
+      {},
+      { id: "api_business_open", mode: "auto" },
+      { id: "order_push", mode: "on" },
+    ])
+      expect((await post(bad)).status).toBe(400);
+    const paused = await (await post({ paused: true })).json();
+    expect(paused.auto.paused).toBe(true);
+    await post({ paused: false });
+    await post({ id: "order_push", mode: "manual" });
+    const body = await (
+      await GET(new Request(URL_, { headers: ADMIN }))
+    ).json();
+    expect(body.auto).toMatchObject({ paused: false, outlet: false });
+    expect(body.auto.rows[0]).toMatchObject({
+      id: "order_push",
+      on: false,
+      mode: "manual",
+      note: "不会自动开",
+    });
   });
 });

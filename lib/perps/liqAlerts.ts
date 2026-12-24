@@ -80,9 +80,14 @@ function setConfig(db: DB, key: string, value: string): void {
 }
 
 /** 翻开关。从关到开记下打开的时刻：成交时刻比它早的爆仓永远不推。 */
-export function setPerpsLiqAlerts(db: DB, on: boolean, nowSec: number): void {
+export function setPerpsLiqAlerts(
+  db: DB,
+  on: boolean,
+  nowSec: number,
+  actor?: string,
+): void {
   const was = getPerpsLiqAlerts(db);
-  logSwitch(db, PERPS_LIQ_KEY, onOff(was), onOff(on));
+  logSwitch(db, PERPS_LIQ_KEY, onOff(was), onOff(on), actor);
   db.transaction(() => {
     setConfig(db, PERPS_LIQ_KEY, on ? "1" : "0");
     if (on && !was) setConfig(db, PERPS_LIQ_ON_AT_KEY, String(nowSec));

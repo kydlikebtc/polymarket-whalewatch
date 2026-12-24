@@ -39,6 +39,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — Switches that open and close themselves
+
+- Features that ship switched off waited for someone to read the numbers, and most never got turned on. The engine now
+  opens a switch once its daily gate has passed three days in a row, at most one a day, and closes it again when
+  something goes wrong: its loop stops, a third of order pushes fail while Telegram itself is up, coverage stays under
+  the bar for two days, one person gets hundreds of messages. Every change sends an operations message with the reason,
+  and a closed switch stays closed for 14 days.
+- Covered: order pushes, small-order-only pushes, same-event merging, slow build-ups in split-order totals, smart alerts
+  by skill list, Segment Pick pushes (new gate: 100 settled paper trades, 2 standard deviations above the prices paid),
+  smart-money exit, new-market, ladder, perps funding, perps whale and perps liquidation alerts.
+- Anything about charging, public statements, naming wallets or spending money stays manual, and the board says why.
+- A switch the operator closed is never reopened, and one the operator opened is never closed: it only sends a warning.
+  Nothing opens without a Telegram target for operations messages, in the engine's first hour, or while a loop is
+  stalled. `/manage` → 开关总表 shows what each switch will do next, with "只手动" per switch and "暂停自动" for all.
+- Strategy push changes made by hand are now in the switch log too.
+
 ### 2026-12-24 — The alert record at the price a reader could get
 
 - `/record` scored alerts at the whale's own fill price, which nobody reading the alert can get. "Following when the

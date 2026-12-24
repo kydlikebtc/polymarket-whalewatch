@@ -41,7 +41,8 @@ import {
 // - 个人规则：一人一条（perps_whale_rules，不进 watch_rules，原因同 T28），可以设最低名义价值、品种、方向、
 //   事件类型。付费档可用，默认不建。一个人一轮最多 WHALE_PER_USER_PASS 条（名义价值大的先），多的这一轮丢掉。
 // - Telegram：这一轮名义价值 ≥ $250k 的前 10 条合成一条，发给勾了 perps_whale 的目标（默认不勾）。
-// 关口 P2（lib/perps/falseCheck.ts）的「可以开」只是建议；开关只能运营者在管理页上翻。
+// 关口 P2（lib/perps/falseCheck.ts）连续几天「可以开」就自动打开，误报变多自动关（lib/autoSwitch.ts）；运营者
+// 在管理页上也能翻。
 
 export const PERPS_WHALE_CURSOR_KEY = "perps_whale_cursor";
 export const WHALE_USD_DEFAULT = 250_000;
@@ -66,9 +67,14 @@ function setConfig(db: DB, key: string, value: string): void {
 }
 
 /** 翻开关。从关到开记下打开的时刻：比它早的事件永远不推。 */
-export function setPerpsWhaleAlerts(db: DB, on: boolean, nowSec: number): void {
+export function setPerpsWhaleAlerts(
+  db: DB,
+  on: boolean,
+  nowSec: number,
+  actor?: string,
+): void {
   const was = getPerpsWhaleAlerts(db);
-  logSwitch(db, PERPS_WHALE_KEY, onOff(was), onOff(on));
+  logSwitch(db, PERPS_WHALE_KEY, onOff(was), onOff(on), actor);
   db.transaction(() => {
     setConfig(db, PERPS_WHALE_KEY, on ? "1" : "0");
     if (on && !was) setConfig(db, PERPS_WHALE_ON_AT_KEY, String(nowSec));

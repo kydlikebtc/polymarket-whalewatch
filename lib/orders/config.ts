@@ -235,6 +235,7 @@ export function setOrderEngineConfig(
   db: DB,
   cfg: OrderEngineConfig,
   nowSec: number = Math.floor(Date.now() / 1000),
+  actor?: string,
 ): OrderEngineConfig {
   const next = normalizeOrderEngineConfig(cfg);
   const value = JSON.stringify(next);
@@ -278,7 +279,7 @@ export function setOrderEngineConfig(
       ["build_accum", onOff(before.buildAccum), onOff(next.buildAccum)],
     ];
     for (const [key, from, to] of switches) {
-      logSwitch(db, key, from, to, undefined, nowSec);
+      logSwitch(db, key, from, to, actor, nowSec);
     }
     if (wasLive !== isLive) {
       const periods = readPushPeriods(db).filter(
@@ -323,8 +324,7 @@ export function readPushAlertIds(db: DB): [number, number | null][] {
 
 function readRanges(db: DB, key: string): [number, number | null][] {
   const row = db.prepare("SELECT value FROM config WHERE key = ?").get(key) as
-    | { value: string | null }
-    | undefined;
+    { value: string | null } | undefined;
   if (!row?.value) return [];
   let raw: unknown;
   try {

@@ -620,3 +620,19 @@
 .manage-two-col--top {
   align-items: start;
 }
+
+/* 开关总表：自动开关那一行（R10） */
+.switch-board-auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-3);
+}
+/* 「去哪翻」的按钮名字长，允许折行：不折行会把表撑宽，手机上整张卡超出屏幕。 */
+.switch-board-table .ds-btn {
+  white-space: normal;
+  height: auto;
+  min-height: 30px;
+  text-align: left;
+}
