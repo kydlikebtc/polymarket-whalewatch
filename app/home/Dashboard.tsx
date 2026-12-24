@@ -24,6 +24,7 @@ import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, DASH, pctChange, signedUsdShort, usdShort } from "../format";
 import { useLang } from "../i18n";
 import { agoText, num, Toned } from "../markets/marketColumns";
+import { useSession } from "../session";
 import {
   catLabelFineT,
   CaveatChip,
@@ -57,6 +58,9 @@ import { WhaleFeedPanel } from "./WhaleFeedPanel";
 //
 // 指标条的卡片下面各有一条近 24 小时的小走势(图表化 V3,2026-11-13,./KpiSparks.tsx);
 // 涨跌家数那张卡下面本来就是一根比例条,不另画。
+//
+// 仪表盘上面还有一块第一屏(./HomeHero.tsx,下一轮优化 R11):没登录的访客先看到这是什么、
+// 今天最大的一笔下注和 Telegram 按钮;三步引导(./OnboardingCard.tsx)只给登录了的人看。
 //
 // 从上到下:全站指标条 → 两栏(全站走势、市场热力图;图表化 V6 把这一排提到了三栏前面,
 // 第一屏是两张图)→ 三栏(异动榜、品类资金分布、鲸鱼动作流)→ 未来 24 小时(一整行,
@@ -101,6 +105,7 @@ async function getJson<T>(url: string): Promise<T> {
 
 export function Dashboard() {
   const { t, lang } = useLang();
+  const { signedIn } = useSession();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const { ready, filter, patch, clear } = useSiteFilter(DIMS);
   // 鲸鱼动作流的「按成交、按订单」(拆单聚合 S18):和成交页共用一份,地址栏的 view 优先。
@@ -290,6 +295,7 @@ export function Dashboard() {
       <main className="ds-main ds-main--wide">
         <PageHead
           title={t("总览")}
+          titleAs={signedIn ? "h1" : "h2"}
           aside={
             <CaveatChip label={t("研究读数 · 不是信号")}>
               <ul style={{ margin: 0, paddingLeft: "1.2em" }}>
@@ -328,7 +334,7 @@ export function Dashboard() {
           }
         />
 
-        <OnboardingCard />
+        {signedIn ? <OnboardingCard /> : null}
 
         {error ? (
           <LoadError

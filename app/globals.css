@@ -8035,6 +8035,148 @@ button.heat__group-head:focus-visible {
   gap: var(--s-2);
 }
 
+/* 首页第一屏(下一轮优化 R11,app/home/HomeHero.tsx):左边一句介绍和 Telegram 按钮,右边过去
+   24 小时最大的一笔下注。和正文同宽,摆在筛选条上面;登录以后只剩那一笔下注。 */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: center;
+  gap: var(--s-6);
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--s-6) var(--gutter);
+}
+.hero--signed,
+.hero--plain {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hero--signed {
+  padding-block: var(--s-4);
+}
+.hero__title {
+  margin: 0;
+  max-width: 24em;
+  color: var(--ww-text);
+  font-size: var(--t-2xl);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+.hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin: var(--s-4) 0 0;
+}
+.hero__btn {
+  height: 40px;
+  padding: 0 var(--s-4);
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+.hero__fine {
+  color: var(--ww-text-muted);
+  font-size: var(--t-base);
+}
+.top-bet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-4);
+  min-width: 0;
+  padding: var(--s-4);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  background: var(--ww-surface);
+}
+.top-bet__main {
+  min-width: 0;
+}
+.top-bet__label {
+  margin: 0;
+  color: var(--ww-text-muted);
+  font-size: var(--t-base);
+  font-weight: 400;
+  line-height: var(--lh-note);
+}
+.top-bet__what {
+  margin: var(--s-1) 0 0;
+  color: var(--ww-text);
+  font-size: var(--t-xl);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.top-bet__market {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-md);
+  overflow-wrap: anywhere;
+}
+.top-bet__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  margin: var(--s-2) 0 0;
+  color: var(--ww-text-muted);
+  font-size: var(--t-base);
+}
+.top-bet__result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  padding-left: var(--s-4);
+  border-left: 1px solid var(--ww-border);
+  text-align: right;
+}
+.top-bet__pnl {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.top-bet__note {
+  max-width: 15em;
+  color: var(--ww-text-muted);
+  font-size: var(--t-sm);
+  line-height: var(--lh-note);
+}
+@media (max-width: 1000px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-4);
+  }
+}
+@media (max-width: 640px) {
+  .hero {
+    padding: var(--s-4) var(--s-3);
+  }
+  .hero__title {
+    font-size: var(--t-xl);
+  }
+  .hero__btn {
+    width: 100%;
+    height: 44px;
+  }
+  .top-bet {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-3);
+    padding: var(--s-3);
+  }
+  .top-bet__result {
+    align-items: flex-start;
+    padding: var(--s-3) 0 0;
+    border-top: 1px solid var(--ww-border);
+    border-left: 0;
+    text-align: left;
+  }
+  .top-bet__note {
+    max-width: none;
+  }
+}
+
 /* 首页三步引导(下一轮脑暴 W17,app/home/OnboardingCard.tsx)。做完的步骤变灰,按钮是链接色;
    绿色留给涨、买、盈利和健康,不拿来表示「做完了」。 */
 .onboard {

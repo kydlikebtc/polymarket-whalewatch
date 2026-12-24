@@ -7,25 +7,26 @@
 // market”…)。
 export const DICT_DOCS: Record<string, string> = {
   // -------- 页面骨架(app/docs/DocsView.tsx 的字面量)
-  "使用指南": "User guide",
+  使用指南: "User guide",
   "只读 · 非投资建议": "Read-only · not investment advice",
   "WhaleWatch 只读取 Polymarket 的公开数据，不交易、不托管资金。页面上的战绩都是纸面统计，不构成投资建议。":
     "WhaleWatch only reads Polymarket's public data; it doesn't trade and doesn't hold funds. Every track record on the site is a paper statistic, not investment advice.",
   "每个页面能做什么、怎么用。第一次来先读「三分钟上手」，想找某个功能就看「按目标找页面」。":
     "What every page does and how to use it. New here? Start with “Get started in three minutes”; looking for something specific? Try “Find a page by goal”.",
-  "能做什么": "What you can do",
-  "小贴士": "Tips",
-  "相关": "Related",
+  能做什么: "What you can do",
+  小贴士: "Tips",
+  相关: "Related",
   "打开 ↗": "open ↗",
-  "数字怎么算、怎么读：功能说明书 →": "How the numbers are computed and read: Feature guide →",
+  "数字怎么算、怎么读：功能说明书 →":
+    "How the numbers are computed and read: Feature guide →",
 
   // -------- 目录分组(市场 / 资金 / 鲸鱼 / 信号与战绩 复用顶栏既有键)
-  "开始": "Getting started",
-  "账户与推送": "Account & notifications",
-  "更多": "More",
+  开始: "Getting started",
+  账户与推送: "Account & notifications",
+  更多: "More",
 
   // -------- start
-  "三分钟上手": "Get started in three minutes",
+  三分钟上手: "Get started in three minutes",
   "WhaleWatch 是什么，第一次来先看哪几页。":
     "What WhaleWatch is, and which pages to open first.",
   "WhaleWatch 7×24 小时盯着 Polymarket 预测市场：谁在下大单，谁把大仓拆成小单悄悄买，哪些新钱包一上来就重注，以及历史战绩好的「聪明钱」钱包在买什么、手里拿着什么。":
@@ -82,7 +83,7 @@ export const DICT_DOCS: Record<string, string> = {
     "While you are typing in another input box, / is an ordinary slash and does not open search.",
 
   // -------- goals
-  "按目标找页面": "Find a page by goal",
+  按目标找页面: "Find a page by goal",
   "不知道该去哪一页？从你想回答的问题出发。":
     "Not sure which page you need? Start from the question you want answered.",
   "Polymarket 现在整体在发生什么？":
@@ -90,29 +91,34 @@ export const DICT_DOCS: Record<string, string> = {
   "现在谁在下大单？": "Who is placing large orders right now?",
   "有没有人把大仓拆成小单悄悄买？":
     "Is anyone quietly building a big position out of small orders?",
-  "某个市场上，聪明钱都做了什么？": "What has smart money done in a particular market?",
+  "某个市场上，聪明钱都做了什么？":
+    "What has smart money done in a particular market?",
   "一个事件下有好几个市场，想放在一起比？":
     "One event, several markets: how do they compare side by side?",
   "最近哪些品类、哪些市场不对劲？":
     "Which categories and markets have been acting strangely lately?",
-  "有人在下串关（组合单）吗？押了什么？": "Is anyone placing parlays (combos)? On what?",
+  "有人在下串关（组合单）吗？押了什么？":
+    "Is anyone placing parlays (combos)? On what?",
   "Polymarket 的赔率本身准不准？": "Are Polymarket's odds themselves accurate?",
-  "好几个聪明钱是不是在押同一边？": "Are several smart-money wallets backing the same side?",
+  "好几个聪明钱是不是在押同一边？":
+    "Are several smart-money wallets backing the same side?",
   "聪明钱手里还拿着什么？谁刚加仓、清仓？":
     "What is smart money still holding? Who just added or exited?",
   "「聪明钱」名单怎么来的？最近谁赢了大钱？":
     "Where does the smart-money list come from? Who has won big lately?",
   "我自己的钱包算不算聪明钱？": "Would my own wallet count as smart money?",
   "这个钱包靠不靠谱？": "Is this wallet any good?",
-  "本站刚发了哪些告警？准不准？": "What alerts has this site just sent, and were they right?",
-  "照着信号买，纸面上能赚吗？": "Would buying on the signals make money on paper?",
+  "本站刚发了哪些告警？准不准？":
+    "What alerts has this site just sent, and were they right?",
+  "照着信号买，纸面上能赚吗？":
+    "Would buying on the signals make money on paper?",
   "本站公开发出的信号，最后成绩怎样？":
     "How did the signals this site published actually turn out?",
   "怎么按我的条件收推送？": "How do I get notifications on my own terms?",
-  "监控规则与通知": "Monitoring rules & notifications",
+  监控规则与通知: "Monitoring rules & notifications",
 
   // -------- basics
-  "每页都通用的操作": "Controls that work on every page",
+  每页都通用的操作: "Controls that work on every page",
   "刷新、筛选、图标和几条约定，学一次全站通用。":
     "Refreshing, filters, icons and a few conventions: learn them once, use them everywhere.",
   "页头右侧的刷新控件写着数据是几点更新的。打开「自动刷新」后按页面的节奏自动拉新，间隔写在开关旁边。加载失败时按钮变成「重试」，表里保留上一次的数据并注明时间。":
@@ -448,7 +454,7 @@ export const DICT_DOCS: Record<string, string> = {
   "往下依次是当前持仓、持仓时间线（池内钱包才有）、出手记录、组合单（组合单雷达收录过才有）、专攻类别、买入赔率分布、本站历史告警、价格影响（告警之后市场有没有保住那波移动）、交易风格和最近成交。":
     "Further down: current positions, the position timeline (pool wallets only), entries, combos (only if the combo radar has collected any), focus categories, buy-odds distribution, this site's past alerts, price impact (whether the market held the move after an alert), trading style and recent trades.",
   "「出手记录」是这个钱包近 90 天的每一次出手：一行是一条跟进，首发和之后的加码、撤退、反手都在这一行，写出累计金额、均价、出手次数和笔数，点「N 次出手」看每一次。没结算的买入写若中净赚，结算了写命中或失手和已实现。上面一行汇总出手次数、合单命中率、平均每次出手的金额和多笔合单的占比。":
-    "\"Entries\" lists every entry this wallet made in the last 90 days: each row is one follow chain, with the opening order and its later adds, retreats and flip on the same row, showing the running total, average price, number of entries and fills; click \"Entries N\" to see each one. An unsettled buy shows its profit if right; once settled it shows hit or miss and the realized result. A line above sums up entries, the order hit rate, the average per entry and the share of multi-fill orders.",
+    '"Entries" lists every entry this wallet made in the last 90 days: each row is one follow chain, with the opening order and its later adds, retreats and flip on the same row, showing the running total, average price, number of entries and fills; click "Entries N" to see each one. An unsettled buy shows its profit if right; once settled it shows hit or miss and the realized result. A line above sums up entries, the order hit rate, the average per entry and the share of multi-fill orders.',
   "「盈亏拆解」点一下加载：资金曲线和最大回撤，盈亏里多少来自买卖和持仓、多少来自返佣和奖励，以及手续费、注册日期和最大单笔盈利。":
     "“P/L breakdown” loads on click: the equity curve and maximum drawdown, how much of the P/L came from trading and holding versus rebates and rewards, plus fees, sign-up date and the largest single win.",
   "页底的「聪明钱自测判决」也是点一下加载。":
@@ -729,7 +735,7 @@ export const DICT_DOCS: Record<string, string> = {
     "This page isn't in the top navigation; go to /status directly, or use “open →” in this section.",
 
   // -------- embeds
-  "嵌入卡": "Embed cards",
+  嵌入卡: "Embed cards",
   "把本站的战绩、运行状态、自测判决和走势图贴到别的网页上。":
     "Put this site's track record, running status, self-test verdicts and charts on other web pages.",
   "五张不带脚本的嵌入卡：战绩卡（/embed/record）、状态徽章（/embed/status）、自测判决卡（/embed/selftest?address=钱包地址），以及两张走势图卡：一个市场的价格（/embed/market/市场的 conditionId）、全站未平仓量（/embed/oi）。":
@@ -748,7 +754,7 @@ export const DICT_DOCS: Record<string, string> = {
     "Chart cards keep time in UTC: the last 24 hours draw 5-minute snapshots, 7 and 30 days draw hourly closes, and “all” draws daily closes; the line breaks where there is no reading, which isn't zero. Without a range, a chart this site has recorded for under 3 days shows the last 24 hours, and any other shows the last 7 days.",
 
   // -------- faq
-  "常见问题": "FAQ",
+  常见问题: "FAQ",
   "第一次用的人最常问的几件事。": "The questions first-time visitors ask most.",
   "这是投资建议吗？照着信号买能赚钱吗？":
     "Is this investment advice? Can I make money buying on the signals?",
@@ -774,14 +780,16 @@ export const DICT_DOCS: Record<string, string> = {
   "页面上的时间是哪个时区？": "Which time zone are the times on the site in?",
   "表格里的时间按你浏览器的本地时区显示；按天统计的数据（日榜、存证、未平仓量）按 UTC 日划分。":
     "Times in tables use your browser's local time zone; data counted per day (daily boards, the evidence digest, open interest) is split by UTC day.",
-  "命中率旁边的区间是什么意思？": "What does the interval next to a hit rate mean?",
+  "命中率旁边的区间是什么意思？":
+    "What does the interval next to a hit rate mean?",
   "那是 95% 区间：真实的命中率大概落在这个范围里。区间越宽，说明样本越少、越看不出结论。本站按市场数而不是告警条数算区间，因为同一个市场的多条告警其实是同一件事。":
     "It is a 95% interval: the true hit rate most likely falls within that range. The wider it is, the smaller the sample and the less you can conclude. This site computes intervals by number of markets rather than number of alerts, because several alerts on one market are really the same event.",
   "免费账户和会员有什么区别？":
     "What's the difference between a free account and a membership?",
   "全部网页和公开 Telegram 频道对所有人开放；登录后，免费账户也能建监控规则、收站内通知。会员可以建更多规则，站内通知没有延迟，能用 Telegram 和 Discord 私信收推送，能看策略中心的全部历史，能进 Discord 会员频道，还能签发 API key 和 Webhook。具体额度以「我的」页面显示为准。":
     "Every web page and the public Telegram channel are open to everyone, and once signed in, a free account can also create monitoring rules and receive on-site notifications. Members can create more rules, get on-site notifications without delay, receive notifications by Telegram and Discord direct message, see the Strategy Center's full history, access the Discord member channels, and issue API keys and webhooks. Your exact allowance is shown in My account.",
-  "页面加载很慢，或者提示被限流？": "A page is loading slowly or says it's rate-limited?",
+  "页面加载很慢，或者提示被限流？":
+    "A page is loading slowly or says it's rate-limited?",
   "第一次拉长时间窗的数据可能要 5 到 15 秒。公共查询额度用完时，钱包档案和自测会先展示本站缓存的数据，并倒计时自动重试。登录后的查询额度比匿名访问高，会员更高。":
     "The first load of a long time window can take 5 to 15 seconds. When the public query allowance runs out, the wallet dossier and self-test show this site's cached data first and retry automatically after a countdown. Signed-in visitors get a larger query allowance than anonymous ones, and members a larger one still.",
   "可以导出数据吗？": "Can I export the data?",
@@ -829,7 +837,7 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- 总览(首页仪表盘,2026-11-10)。节名「总览」的译文在 follow 分片(同键同值)。
   "首页仪表盘：一屏看完 Polymarket 现在什么在动。":
     "The home dashboard: one screen for what is moving on Polymarket right now.",
-  "最上面六格指标：全站未平仓量、24 小时成交合计、大单成交、聪明钱 24 小时净变动、涨跌家数、未来 24 小时要截止或开赛的市场数。除了涨跌家数，每格下面一条近 24 小时的小走势。":
+  "再往下六格指标：全站未平仓量、24 小时成交合计、大单成交、聪明钱 24 小时净变动、涨跌家数、未来 24 小时要截止或开赛的市场数。除了涨跌家数，每格下面一条近 24 小时的小走势。":
     "Six figures on top: site-wide open interest, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, markets up and down, and how many markets end or start in the next 24 hours. Every figure except up/down has a small 24-hour trend under it.",
   "指标条下面左边是全站走势：全站未平仓量、成交和大单净买入三格共用一条时间轴，能切近 24 小时、近 7 天和近 30 天；右边是市场热力图。":
     "Below the strip, on the left, is the site-wide trend: site-wide open interest, volume and large-trade net buying in three panes on one time axis, switchable between 24 hours, 7 days and 30 days; on the right is the market heat map.",
@@ -839,8 +847,10 @@ export const DICT_DOCS: Record<string, string> = {
     "Three panels in the middle: Movers (the markets priced between 5¢ and 95¢ whose price changed most, one per game, with a switch to Volume surge), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
   "再下面是未来 24 小时的日历，最后是全市场总表里 24 小时成交最大的 50 个市场。":
     "Further down is the calendar for the next 24 hours, and last the 50 markets with the largest 24-hour volume from All markets.",
-  "第一次来，指标条上面会有一张「三步用起来」：把想盯的市场加进自选、建一条个人规则、接通推送（Telegram 或浏览器推送）。做完的步骤会划掉，三步都做完或者点「不再显示」以后就不再出现。":
-    "On your first visits a “Get started in three steps” card sits above the strip: add the markets you follow to your watchlist, create a personal rule, and connect a push channel (Telegram or browser push). Finished steps are crossed out, and the card goes away once all three are done or you click “Don't show again”.",
+  "没登录时，最上面一屏是三样：一句话说这个网站做什么，过去 24 小时最大的一笔鲸鱼下注（谁、买了什么、花了多少、现在赚还是亏），和「在 Telegram 收提醒」的按钮，点开是公开频道，免费，不用登录。登录以后只留那一笔下注。":
+    "Before you sign in, the first screen has three things: one sentence on what this site does, the biggest whale bet of the past 24 hours (who, what they bought, how much, and whether it is up or down now), and a “Get alerts on Telegram” button that opens the public channel, free and with no sign-in. Once you are signed in, only the bet stays.",
+  "登录以后，指标条上面会有一张「三步用起来」：把想盯的市场加进自选、建一条个人规则、接通推送（Telegram 或浏览器推送）。做完的步骤会划掉，三步都做完或者点「不再显示」以后就不再出现。":
+    "Once you are signed in, a “Get started in three steps” card sits above the strip: add the markets you follow to your watchlist, create a personal rule, and connect a push channel (Telegram or browser push). Finished steps are crossed out, and the card goes away once all three are done or you click “Don't show again”.",
   "先扫一眼指标条：场内的钱比昨天多了还是少了，涨的市场多还是跌的多。":
     "Glance at the figures strip first: is there more or less money in play than yesterday, and are more markets up or down?",
   "在筛选条上选时间窗（1h / 4h / 24h / 7 日）：异动榜、热力图和动作流一起换。异动榜自己还有 5 分和 30 分两档；点「放量」看 24 小时成交是 7 日日均几倍的市场。点市场名打开它的市场卡。":
@@ -1259,8 +1269,7 @@ export const DICT_DOCS: Record<string, string> = {
   "「持仓奖励」：开了持仓奖励的市场，拿着仓位按年化领的奖励，和一来一回的买卖成本要拿几天奖励才抵掉。":
     "“Holding rewards”: markets with holding rewards, what a position earns a year, and how many days of rewards a round trip's buy-sell cost takes to earn back.",
   // 周报(W15,/weekly)
-  "周报":
-    "Weekly reports",
+  周报: "Weekly reports",
   "本站纸面策略每一周的成绩单：每周一冻结上一周，一周一个固定地址，可以分享。":
     "The weekly scorecard of this site's paper strategies: each Monday the past week is frozen at an address of its own that you can share.",
   "每一周一页：结算笔数、胜率和纸面盈亏，按策略分开的一张表，和这一周盈亏最大的 10 笔。":
@@ -1398,7 +1407,8 @@ export const DICT_DOCS: Record<string, string> = {
     "An event with at least $5M in total volume gets a page 24 hours after its last market settles; it never changes after that.",
   "一页五块：赚得和亏得最多的钱包、聪明钱站对了没有、谁在消息出来前进场、本站当时的提醒和信号、价格走势和关键时点。":
     "Five parts: the biggest winners and losers, whether smart money was right, who got in before the news, this site's alerts and signals at the time, and the price with key moments.",
-  "打开 /recap 看所有定稿过的事件，点一个进去。": "Open /recap for every frozen event and click one.",
+  "打开 /recap 看所有定稿过的事件，点一个进去。":
+    "Open /recap for every frozen event and click one.",
   "想分享就直接发这一页的地址，聊天软件和 X 上会带出复盘图。":
     "To share, just send the page's address; chat apps and X show the recap image.",
   "赚得和亏得最多的名单都是下限：只来自大赢家榜和每个市场前 10 名的清零记录。钱包只显示地址和公开昵称。":
@@ -1421,7 +1431,7 @@ export const DICT_DOCS: Record<string, string> = {
   "杠杆是上游给的；估算清算价和名义价值是本站算的（清算价是估算）。地址一样不等于是同一个人。":
     "Leverage comes from upstream; the estimated liquidation price and the notional are computed by the site (the liquidation price is an estimate). The same address is not proof of the same person.",
   "事件页和品种页互相链接：标的相同的预测盘事件页上显示「同一标的的永续」，永续品种页上显示「相关的预测盘事件」。":
-    "Event and instrument pages link to each other: prediction-market event pages on the same asset show \"Perpetuals on the same asset\", and perp instrument pages show \"Related prediction-market events\".",
+    'Event and instrument pages link to each other: prediction-market event pages on the same asset show "Perpetuals on the same asset", and perp instrument pages show "Related prediction-market events".',
   "清算地图：这是估算。只包含每个品种的前 1,000 仓。全仓账户的实际清算价取决于账户的全部权益，会和估算不同。":
     "Liquidation map: this is an estimate. It covers only the top 1,000 positions of each instrument. For cross-margin accounts the real liquidation price depends on the whole account's equity and will differ from the estimate.",
   // 阶梯盘（Y12，T35）
@@ -1437,7 +1447,7 @@ export const DICT_DOCS: Record<string, string> = {
   "新盘表：新的在前，每个新盘的首批大单、新钱包 / 钱包数、第一小时的价格小图、现价和 24 小时成交。":
     "The new-markets table, newest first: each new market's first big trades, new wallets / wallets, a small first-hour price chart, the current price and 24h volume.",
   "先看「只看有大单的」，找上线不久就有人重仓的新盘。":
-    "Start with \"With big trades only\" to find new markets someone bet big on soon after launch.",
+    'Start with "With big trades only" to find new markets someone bet big on soon after launch.',
   "点市场名进市场卡看完整成交和持有人；想收通知就去个人页打开「新盘首批大单提醒」。":
     "Click a market for its market card with all trades and holders; to get notified, switch on the new-market alert on your account page.",
   "新盘的上线时刻是本站收到推送的时刻；短周期涨跌盘不列。":
