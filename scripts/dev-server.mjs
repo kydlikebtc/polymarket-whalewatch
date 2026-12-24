@@ -21,7 +21,10 @@
 import "dotenv/config";
 import { spawn } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+
+const require = createRequire(import.meta.url);
 
 const DEFAULT_PORT = "3000";
 
@@ -76,14 +79,23 @@ if (bundlerArgs.length > 0) {
 const callerSetPort = extra.some(
   (a) => a === "-p" || a === "--port" || a.startsWith("--port="),
 );
-const args = ["next", mode, ...bundlerArgs, ...extra, ...(callerSetPort ? [] : ["-p", port])];
+const nextArgs = [mode, ...bundlerArgs, ...extra, ...(callerSetPort ? [] : ["-p", port])];
 
 console.log(
-  `[dev-server] next ${args.slice(1).join(" ")}` +
+  `[dev-server] next ${nextArgs.join(" ")}` +
     (callerSetPort ? "" : `  (port from ${process.env.PORT ? "env" : "default"})`),
 );
 
-const child = spawn("npx", args, { stdio: "inherit", env: process.env });
+// Run Next's own entry file with the Node that is already running, instead of
+// routing through npx: on Windows `npx` is npx.cmd, which spawn cannot launch
+// without a shell, so the old form died with spawn ENOENT (#288). Going
+// straight to the file also skips one extra npm startup on every platform.
+const nextBin = require.resolve("next/dist/bin/next");
+
+const child = spawn(process.execPath, [nextBin, ...nextArgs], {
+  stdio: "inherit",
+  env: process.env,
+});
 child.on("exit", (code) => process.exit(code ?? 0));
 process.on("SIGINT", () => child.kill("SIGINT"));
 process.on("SIGTERM", () => child.kill("SIGTERM"));
