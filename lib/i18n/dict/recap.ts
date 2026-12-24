@@ -76,4 +76,38 @@ export const DICT_RECAP: Record<string, string> = {
   "第一次涨过 50¢": "First close above 50¢",
   结算前最后一天: "Last day before settlement",
   同批钱包: "Wallet cohort",
+  // 鲸鱼故事（app/story，下一轮优化 R17）。整句标题和结果在 lib/storyText.ts，不进字典。
+  鲸鱼故事: "Whale stories",
+  "一次值得讲的大额买入，押对押错都讲":
+    "One large buy worth telling at a time, right or wrong",
+  "每天从过去 24 小时的大额买入里挑一次：合计 $50,000 以上、均价 5–95¢、不是做市商，也没有同时买另一边或者已经卖掉一半以上。":
+    "Once a day, one large buy from the last 24 hours: $50,000 or more in total, average price 5–95¢, not a market maker, not hedged on the other side and not already half sold.",
+  "按金额、拆的笔数和买得有多冷门挑，押对押错不影响挑中谁：大单押错的很多，别把这里当成跟单建议。":
+    "Picked by size, by how many pieces it was split into and by how unlikely the bet was. Whether it won plays no part: large bets lose often, so do not read this as a list to copy.",
+  "金额、笔数和均价按 Polymarket 公开的逐笔成交算，同一笔链上交易算一笔。赚亏按一直拿到结算算，不含手续费；这个钱包可能提前卖了。":
+    "Amount, number of buys and average price come from Polymarket's public fills; one on-chain transaction counts as one buy. Profit or loss assumes the position is held to settlement and leaves out fees; the wallet may have sold earlier.",
+  "这一页还没公开，只有带预览码的地址打得开。":
+    "This page is not public yet. It only opens with the preview key in its address.",
+  这次买入: "This buy",
+  现在: "Now",
+  "分 {n} 笔买入": "Bought in {n} pieces",
+  合计买入: "Total bought",
+  "押对能拿回 {payout}": "Pays {payout} if right",
+  "最低 {lo}，最高 {hi}": "Lowest {lo}, highest {hi}",
+  一笔一笔怎么买的: "How it was bought, piece by piece",
+  "每一根是一笔，越高金额越大": "Each bar is one buy; taller means bigger",
+  "{n} 笔买入的大小，最大 {max}": "Sizes of the {n} buys, the largest {max}",
+  谁买的: "Who bought",
+  当时在聪明钱名单里: "On the smart-money list at the time",
+  "本站还没有这个钱包的历史盈亏。":
+    "This site has no profit history for this wallet yet.",
+  "买入时，这个钱包的历史净盈亏是 {pnl}。":
+    "At the time, this wallet's lifetime net P&L was {pnl}.",
+  "买入时，这个钱包参与过 {n} 个市场，历史净盈亏是 {pnl}。":
+    "At the time, this wallet had traded {n} markets with a lifetime net P&L of {pnl}.",
+  看钱包档案: "Wallet page",
+  看这个市场: "This market",
+  看整个事件: "The whole event",
+  全部成交: "Every fill",
+  "只列前 {n} 笔": "First {n} only",
 };

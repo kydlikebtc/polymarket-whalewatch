@@ -59,6 +59,21 @@ License: AGPL-3.0. The API examples and the MCP server are MIT.
 
 ## Batches
 
+### 2026-12-24 — One whale story a day
+
+- Once a day, after 01:00 UTC, the engine looks for one large buy worth telling in the last 24 hours. It reads the fills
+  of the best five again from Polymarket, recounts amount, number of buys and average price, and takes the one that is
+  best after the recount. A day without a good one has no story.
+- Each story has a page at `/story/<date>` that lists every fill, a share image and a ready post in Chinese and English.
+  It starts as a draft that opens only with a preview key. The operator gets it on Telegram (targets that receive 运维
+  messages) and decides under `/manage → 对外产出 → 鲸鱼故事`. The site never posts it anywhere by itself.
+- Stories are picked by size, by how many pieces the buy was split into and by how unlikely the bet was. Whether it won
+  plays no part, and the page says so: showing only winners would make following whales look profitable. Market makers,
+  hedged or half-sold buys and five-minute crypto markets are left out.
+- Published stories are listed above the event recaps on `/recap` and in the sitemap.
+- Gains and losses in the big figures of the wallet and recap pages are now green and red. A later CSS rule had painted
+  them all in the text colour.
+
 ### 2026-12-24 — A demo with data, and ready images
 
 - `npm run demo` serves the whole site on invented data. A new checkout used to open on empty panels, and most of them

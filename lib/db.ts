@@ -13,6 +13,7 @@ import { initializeSavedScreensSchema } from "./savedScreensSchema";
 import { initializeMyPositionsSchema } from "./myPositionsSchema";
 import { initializeIndicesSchema } from "./indicesSchema";
 import { initializeEventRecapSchema } from "./eventRecapSchema";
+import { initializeStorySchema } from "./storySchema";
 import { initializePositionMetaSchema } from "./positionMeta";
 import { initializeChainFillsSchema } from "./chainFills";
 import { initializeAlertLatencySchema } from "./alertLatency";
@@ -1505,6 +1506,8 @@ export function openDb(path = "data.sqlite") {
   initializeIndicesSchema(db);
   // 事件复盘(Y28 / T18,lib/eventRecap.ts):大事件结算满 24 小时后定稿一页,永久保留。
   initializeEventRecapSchema(db);
+  // 每日鲸鱼故事(R17,lib/story.ts):一天一行,永久保留。
+  initializeStorySchema(db);
   // 首访三步引导记到哪一步(下一轮脑暴 W17,lib/onboarding.ts)。
   initializeOnboardingSchema(db);
   // 周报存档(下一轮脑暴 W15,lib/weeklyArchive.ts):每周一冻一份上一周的成绩单。

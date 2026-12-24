@@ -51,6 +51,7 @@ import {
 } from "../lib/abilityList";
 import { fetchAbilityPositions } from "../lib/abilityPositions";
 import { maybeRetireStrategies } from "../lib/strategyRetire";
+import { maybeDailyStory, settleStories } from "../lib/story";
 import { renderSegmentMessage, runSegmentPass } from "../lib/segmentPass";
 import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
@@ -1244,6 +1245,13 @@ export function startAlertEngine(): void {
         }
       } catch (e) {
         console.error("[ability] settle error", e);
+      }
+      // 每日鲸鱼故事的结果(R17,lib/story.ts):没结算的一小时查一次,一天一条,多半在缓存里。
+      try {
+        const st = await settleStories(db, accumMetaReader(db));
+        if (st > 0) console.log(`[story] ${st} settled`);
+      } catch (e) {
+        console.error("[story] settle error", e);
       }
       // Daily SQLite snapshot rides this 10-minute carrier (same piggyback
       // pattern as the self-check on the alert loop). Fire and forget: the
@@ -3032,6 +3040,36 @@ export function startAlertEngine(): void {
         } catch (e) {
           console.error("[indices] 定稿失败", e);
         }
+        // 每日鲸鱼故事(R17,lib/story.ts):UTC 1 点以后挑一次,存成草稿,把预览和文案发给运营者;公开不
+        // 公开只由他点。平时读一个标记就返回。不等它:核对成交要读上游。
+        maybeDailyStory(db, {
+          readTrades: (q) =>
+            getWalletTrades(
+              {
+                wallet: q.wallet,
+                condition: q.conditionId,
+                start: q.start,
+                end: q.end,
+                takerOnly: false,
+              },
+              { maxPages: 4 },
+            ),
+          getMeta: accumMetaReader(db),
+          base: cfg.publicUrl,
+          send: async (m) => {
+            await makeKindSender(db, "ops", {
+              sender: (creds, html) =>
+                sendMessage(creds, html, {
+                  buttons: m.buttons,
+                  preview: m.preview ?? undefined,
+                }),
+            })?.(m.html);
+          },
+        })
+          .then((day) => {
+            if (day) console.log(`[story] ${day} 挑好了,等运营者过目`);
+          })
+          .catch((e) => console.error("[story] 挑故事失败", e));
         // 事件复盘定稿(Y28,T18,lib/eventRecap.ts):大事件最后一个市场结算满 24 小时后定稿一页,
         // 之后不改。十分钟看一次(一轮最多 5 页);出错只打日志。
         if (Date.now() - lastRecapCheckAt >= RECAP_CHECK_GAP_MS) {

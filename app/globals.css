@@ -1991,6 +1991,13 @@ html[lang="en"] .topbar__sep {
   margin-top: var(--s-1);
   overflow-wrap: anywhere;
 }
+/* 盈亏上色：上面那条 color 在 .up / .down 之后，不单写会盖掉它们。 */
+.kpi-value.up {
+  color: var(--ww-up);
+}
+.kpi-value.down {
+  color: var(--ww-down);
+}
 .kpi-sub {
   font-size: var(--t-base);
   color: var(--ww-text-muted);
@@ -4739,6 +4746,71 @@ tr:hover .copy-btn,
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: var(--s-4);
+}
+
+/* 鲸鱼故事（R17）：每笔买入一根柱子，和分享图同一个画法；管理页里中英两份并排。 */
+.story-chart,
+.story-who,
+.story-list {
+  margin-block: var(--s-4);
+}
+.story-chart .story-bars,
+.story-chart .story-axis,
+.story-who > p {
+  margin: var(--s-3) var(--s-4);
+}
+.story-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(1px, 0.4vw, 6px);
+  height: 140px;
+  border-bottom: 1px solid var(--ww-border);
+}
+.story-bars > span {
+  flex: 1 1 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--ww-series-1);
+}
+.story-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.story-links,
+.story-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+}
+.story-item {
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--ww-border);
+}
+.story-item > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.story-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--s-4);
+  margin-top: var(--s-3);
+}
+.story-side img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ww-border);
+}
+.story-post {
+  margin: var(--s-2) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: var(--t-sm);
 }
 
 @media (max-width: 640px) {
