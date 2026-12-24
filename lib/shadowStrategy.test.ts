@@ -172,7 +172,7 @@ describe("isShadowParams / shadowSql:只有明确写成 true 才是影子档", (
     }
   });
 
-  it("种子里的影子档:判据认它,其余 25 档一个都不认", () => {
+  it("种子里的影子档:判据认它,其余 26 档一个都不认", () => {
     const db = openDb(":memory:");
     try {
       const rows = db
@@ -185,7 +185,7 @@ describe("isShadowParams / shadowSql:只有明确写成 true 才是影子档", (
         push_enabled: number;
         s: number;
       }[];
-      expect(rows).toHaveLength(26);
+      expect(rows).toHaveLength(27);
       const shadow = rows.filter((r) => r.s === 1);
       expect(shadow.map((r) => r.name)).toEqual([SHADOW]);
       expect(shadow[0].push_enabled).toBe(0);
@@ -469,7 +469,7 @@ describe("公开读数:/api/signals、名录、接入文档、订阅清单、/re
       // 管理视图照列影子档,只有它这一行带 shadow 键。
       const marked = overview.strategies.filter((s) => "shadow" in s);
       expect(marked.map((s) => [s.id, s.shadow])).toEqual([[shadowId, true]]);
-      expect(overview.strategies).toHaveLength(26);
+      expect(overview.strategies).toHaveLength(27);
     } finally {
       db.close();
     }
@@ -530,7 +530,7 @@ describe("公开读数:/api/signals、名录、接入文档、订阅清单、/re
     const db = openDb(":memory:");
     try {
       const entries = buildParamsSnapshot(db);
-      expect(entries.filter((e) => e.kind === "strategy")).toHaveLength(25);
+      expect(entries.filter((e) => e.kind === "strategy")).toHaveLength(26);
       expect(JSON.stringify(entries)).not.toContain("heavy_order");
       const digest = computeParamsDigest(entries);
       forcePush(db, SHADOW);

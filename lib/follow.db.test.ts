@@ -19,8 +19,8 @@ import { FOLLOW_SOURCE_KINDS, isFollowSourceKind } from "./followCandidate";
 // (第五批 6 个新档:相对冲击/信号共振/同批新钱包/赛前巨鲸/滚球巨鲸/技能
 // 共识,设计见 docs/plans/2026-09-23-strategy-tiers-batch5-design.md §2),
 // 再加 v6(拆单聚合 P23 的影子档「巨鲸（合单影子）」,只做纸面记录、不推送)
-// = 26 条策略的完整名字集合。多个测试都要断言"全部种进去了"或"名字集合
-// 不多不少",抽成常量避免 26 个字符串字面量在文件里重复漂移。
+// 和 v7(R8 的「分段优选」)= 27 条策略的完整名字集合。多个测试都要断言"全部种进去了"或"名字集合
+// 不多不少",抽成常量避免 27 个字符串字面量在文件里重复漂移。
 const ALL_STRATEGY_NAMES = [
   "保守",
   "激进",
@@ -48,6 +48,7 @@ const ALL_STRATEGY_NAMES = [
   "滚球巨鲸",
   "技能共识",
   "巨鲸（合单影子）",
+  "分段优选",
 ];
 
 // 新增档位各自的 source —— Task 12(10 档)+ v3(第 13 档)测试要求「每条新
@@ -89,6 +90,8 @@ const NEW_STRATEGY_SOURCES: [string, string][] = [
   // v6(拆单聚合 P23):影子档用新注册的 heavy_order(巨鲸档按合单),一并跑"能被
   // parseStrategy 成功解析"这条防死档校验。
   ["巨鲸（合单影子）", "heavy_order"],
+  // v7(R8):规则每周重推的一档。
+  ["分段优选", "segment"],
 ];
 
 // v4 配对表:反向档 → 被镜像的正向档。配对断言(见下方测试)靠它保证两档
@@ -131,7 +134,7 @@ const positionCols = (db: ReturnType<typeof openDb>): string[] =>
   ).map((r) => r.name);
 
 describe("follow tables migration", () => {
-  it("creates follow_strategies + follow_positions, seeds twenty-six strategies (v6), enforces the position UNIQUE key", () => {
+  it("creates follow_strategies + follow_positions, seeds twenty-seven strategies (v7), enforces the position UNIQUE key", () => {
     const db = openDb(":memory:");
     const tables = (
       db
@@ -144,7 +147,7 @@ describe("follow tables migration", () => {
       .sort();
     expect(tables).toEqual(["follow_positions", "follow_strategies"]);
 
-    // Task 12(v2)+ v3 + v4 + v5 + v6:全新库一次性种进全部 26 条(既有「保守」
+    // Task 12(v2)+ v3 + … + v7:全新库一次性种进全部 27 条(既有「保守」
     // 「激进」+ v2 新增 10 档 + v3 第 13 档「逆势少数边」+ v4 六个反向对照档
     // + v5 第五批 6 个新档 + v6 影子档),不是曾经的 2 条。两侧各自 sort() 后比较,不
     // 依赖 SQLite 对中文字符串的排序规则与 JS 一致。
@@ -200,7 +203,7 @@ describe("follow tables migration", () => {
     }
   });
 
-  it("seeds all twenty-six strategies exactly once via the follow_seed_v marker (reopen must not re-seed)", () => {
+  it("seeds all twenty-seven strategies exactly once via the follow_seed_v marker (reopen must not re-seed)", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "t.sqlite");
     const names = (db: ReturnType<typeof openDb>) =>
@@ -218,19 +221,19 @@ describe("follow tables migration", () => {
           .get() as { value: string } | undefined
       )?.value;
     try {
-      // First open: marker missing → seed runs and writes follow_seed_v = "6"
-      // (v6 起,全新库一次种进全部 26 条 —— 既有 25 条 + 拆单聚合 P23 的影子档)。
+      // First open: marker missing → seed runs and writes follow_seed_v = "7"
+      // (v7 起,全新库一次种进全部 27 条 —— 25 条 + 拆单聚合 P23 的影子档 + 分段优选)。
       const db1 = openDb(path);
       expect(names(db1)).toEqual([...ALL_STRATEGY_NAMES].sort());
-      expect(marker(db1)).toBe("6");
+      expect(marker(db1)).toBe("7");
       db1.close();
 
       // Plain reopen of the SAME file: marker present, so the count stays
-      // exactly 26 — the in-memory case can never exercise a reopen.
+      // exactly 27 — the in-memory case can never exercise a reopen.
       const db2 = openDb(path);
       expect(names(db2)).toEqual([...ALL_STRATEGY_NAMES].sort());
-      expect(marker(db2)).toBe("6");
-      // Delete one seeded strategy while the marker stays "6". A gated openDb
+      expect(marker(db2)).toBe("7");
+      // Delete one seeded strategy while the marker stays "7". A gated openDb
       // must SKIP the seed block on the next open, so the deleted row must NOT
       // come back. This is the real regression catcher: with the version gate
       // removed, the seed block would re-run and INSERT OR IGNORE would silently
@@ -243,7 +246,7 @@ describe("follow tables migration", () => {
       expect(names(db3)).toEqual(
         [...ALL_STRATEGY_NAMES].filter((n) => n !== "保守").sort(),
       );
-      expect(marker(db3)).toBe("6");
+      expect(marker(db3)).toBe("7");
       db3.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -263,7 +266,7 @@ describe("follow tables migration", () => {
 //   5. 每条新种子的 source 都在 FOLLOW_SOURCE_KINDS 里
 // ---------------------------------------------------------------------------
 describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () => {
-  it("全新库:一次性种进全部 26 条,名字集合完全匹配预期", () => {
+  it("全新库:一次性种进全部 27 条,名字集合完全匹配预期", () => {
     const db = openDb(":memory:");
     const names = (
       db.prepare("SELECT name FROM follow_strategies").all() as {
@@ -278,11 +281,11 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
         .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
         .get() as { value: string } | undefined
     )?.value;
-    expect(marker).toBe("6");
+    expect(marker).toBe("7");
     db.close();
   });
 
-  it("既有 v1 库升级:结果 26 条,且「保守」「激进」的 params_json 逐字节未变", () => {
+  it("既有 v1 库升级:结果 27 条,且「保守」「激进」的 params_json 逐字节未变", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "v1.sqlite");
     try {
@@ -338,7 +341,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
       const rows = db
         .prepare("SELECT name, params_json FROM follow_strategies")
         .all() as { name: string; params_json: string }[];
-      expect(rows.length).toBe(26);
+      expect(rows.length).toBe(27);
       expect(rows.map((r) => r.name).sort()).toEqual(
         [...ALL_STRATEGY_NAMES].sort(),
       );
@@ -355,7 +358,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
           .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
           .get() as { value: string } | undefined
       )?.value;
-      expect(marker).toBe("6");
+      expect(marker).toBe("7");
 
       db.close();
     } finally {
@@ -368,7 +371,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
   // (线上库早已过了 v1,停在 v2)。12 条的 params_json 字面量逐字节抄自
   // lib/db.ts v3 改动前的种子定义(用字符串直接比较,不 JSON.parse 后比
   // 对象 —— 同上一条测试的理由,能抓出字段顺序/格式被意外改写的回归)。
-  it("既有 v2 库升级:一次性到 v6(逆势少数边 + 6 反向档 + 第五批 6 新档 + 影子档),既有 12 条 params_json 逐字节未变", () => {
+  it("既有 v2 库升级:一次性到 v7(逆势少数边 + 6 反向档 + 第五批 6 新档 + 影子档 + 分段优选),既有 12 条 params_json 逐字节未变", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "v2.sqlite");
     try {
@@ -447,7 +450,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
       const rows = db
         .prepare("SELECT name, params_json FROM follow_strategies")
         .all() as { name: string; params_json: string }[];
-      expect(rows.length).toBe(26);
+      expect(rows.length).toBe(27);
       expect(rows.map((r) => r.name).sort()).toEqual(
         [...ALL_STRATEGY_NAMES].sort(),
       );
@@ -467,7 +470,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
           .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
           .get() as { value: string } | undefined
       )?.value;
-      expect(marker).toBe("6");
+      expect(marker).toBe("7");
 
       db.close();
     } finally {
@@ -479,7 +482,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
   // + marker='3')—— 这是当前生产库实际会走的升级路径(线上库已含逆势少数边,
   // 停在 v3)。13 条字面量 = 上面 existingParams 的 12 条 + v3 实际种下的
   // 「逆势少数边」,逐字节抄自 lib/db.ts v4 改动前的种子定义。
-  it("既有 v3 库升级:一次性到 v6(6 反向档 + 第五批 6 新档 + 影子档),既有 13 条 params_json 逐字节未变", () => {
+  it("既有 v3 库升级:一次性到 v7(6 反向档 + 第五批 6 新档 + 影子档 + 分段优选),既有 13 条 params_json 逐字节未变", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "v3.sqlite");
     try {
@@ -558,7 +561,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
       const rows = db
         .prepare("SELECT name, params_json FROM follow_strategies")
         .all() as { name: string; params_json: string }[];
-      expect(rows.length).toBe(26);
+      expect(rows.length).toBe(27);
       expect(rows.map((r) => r.name).sort()).toEqual(
         [...ALL_STRATEGY_NAMES].sort(),
       );
@@ -577,7 +580,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
           .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
           .get() as { value: string } | undefined
       )?.value;
-      expect(marker).toBe("6");
+      expect(marker).toBe("7");
 
       db.close();
     } finally {
@@ -590,7 +593,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
   // (线上库已含 6 个反向对照档,停在 v4)。19 条字面量 = v3Params 的 13 条
   // + v4 实际种下的 6 个反向对照档,逐字节抄自 lib/db.ts v5 改动前的种子
   // 定义。6 个新档参数逐字节等于设计稿 §2.2:推送关(表默认 0)、启用。
-  it("既有 v4 库升级到 v6:新增第五批 6 档和影子档,既有 19 条 params_json 逐字节未变,推送默认关", () => {
+  it("既有 v4 库升级到 v7:新增第五批 6 档、影子档和分段优选,既有 19 条 params_json 逐字节未变,推送默认关", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "v4.sqlite");
     try {
@@ -700,7 +703,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
         push_enabled: number;
         params_json: string;
       }[];
-      expect(rows.length).toBe(26);
+      expect(rows.length).toBe(27);
       expect(rows.map((r) => r.name).sort()).toEqual(
         [...ALL_STRATEGY_NAMES].sort(),
       );
@@ -752,7 +755,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
           .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
           .get() as { value: string } | undefined
       )?.value;
-      expect(marker).toBe("6");
+      expect(marker).toBe("7");
       db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -762,7 +765,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
   // v6 新增(拆单聚合 P23):起点是"已经跑过 v5 迁移"的库形状(25 条 + marker='5')——
   // 这是当前生产库实际会走的升级路径。25 条取自全新库删掉影子档那一行:v6 只往种子里
   // 加了这一条,其余 25 条和 v5 种下的逐字节相同(上面 v4→v6 那条已经逐字节核对过)。
-  it("既有 v5 库升级到 v6:只新增影子档,既有 25 条一个字段都不动,推送默认关", () => {
+  it("既有 v5 库升级到 v7:只新增影子档和分段优选,既有 25 条一个字段都不动,推送默认关", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "v5.sqlite");
     type Row = {
@@ -783,7 +786,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
       const seed = openDb(path);
       seed
         .prepare(
-          "DELETE FROM follow_strategies WHERE name = '巨鲸（合单影子）'",
+          "DELETE FROM follow_strategies WHERE name IN ('巨鲸（合单影子）', '分段优选')",
         )
         .run();
       // 线上库的既有档有人改过推送开关、停过档:升级不能碰它们。
@@ -806,11 +809,18 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
 
       const db = openDb(path);
       const after = all(db);
-      expect(after).toHaveLength(26);
+      expect(after).toHaveLength(27);
       // 红线:既有 25 条的每个字段(含 id、开关、建档时刻)逐字节未变。
-      expect(after.filter((r) => r.name !== "巨鲸（合单影子）")).toEqual(
-        before,
+      expect(
+        after.filter(
+          (r) => r.name !== "巨鲸（合单影子）" && r.name !== "分段优选",
+        ),
+      ).toEqual(before);
+      const segment = after.find((r) => r.name === "分段优选")!;
+      expect(segment.params_json).toBe(
+        '{"source":"segment","minPrice":0.05,"sizeUsd":500}',
       );
+      expect(segment.push_enabled, "新档推送应默认关").toBe(0);
       const shadow = after.find((r) => r.name === "巨鲸（合单影子）")!;
       expect(shadow.params_json).toBe(
         '{"source":"heavy_order","minOrderUsd":50000,"sizeUsd":500,"shadow":true}',
@@ -822,7 +832,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
           .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
           .get() as { value: string } | undefined
       )?.value;
-      expect(marker).toBe("6");
+      expect(marker).toBe("7");
       db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -852,7 +862,7 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
     },
   );
 
-  it("幂等:连续两次 openDb 打开同一文件,策略数仍是 26(不重复插入)", () => {
+  it("幂等:连续两次 openDb 打开同一文件,策略数仍是 27(不重复插入)", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "idempotent.sqlite");
     const count = (db: ReturnType<typeof openDb>) =>
@@ -863,11 +873,11 @@ describe("follow_strategies seed v2(Task 12:新增 10 档)+ v3(第 13 档)", () 
       ).n;
     try {
       const db1 = openDb(path);
-      expect(count(db1)).toBe(26);
+      expect(count(db1)).toBe(27);
       db1.close();
 
       const db2 = openDb(path);
-      expect(count(db2)).toBe(26);
+      expect(count(db2)).toBe(27);
       db2.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

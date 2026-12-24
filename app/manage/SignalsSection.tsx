@@ -22,6 +22,7 @@ const SOURCE_LABEL: Record<string, string> = {
   confluence: "信号共振",
   cohort_follow: "同批新钱包",
   heavy_order: "巨鲸合单",
+  segment: "分段优选",
 };
 
 const CH_LABEL: Record<string, string> = {
@@ -140,7 +141,7 @@ export default function SignalsSection({
       }}
     >
       <SectionHead
-        title="② 策略信号（25 档 + 1 个影子档 · 买入/结算事件）"
+        title="② 策略信号（26 档 + 1 个影子档 · 买入/结算事件）"
         aside={
           tally && (
             <span className="ds-hint">

@@ -38,6 +38,8 @@ import { detectCohortFollowCandidates } from "./sourceCohortFollow";
 // followCandidate → sourceConfluence → followCandidate 的运行时环,见
 // sourceConfluence.ts 文件头注释。
 import { detectConfluenceCandidates } from "./sourceConfluence";
+// 值导入,同上:segmentEdge.ts 顶部对本文件的 import 全部是 `import type`(R8,分段优选)。
+import { detectSegmentCandidates, type SegmentRule } from "./segmentEdge";
 import type { Trade } from "./types";
 
 // 纸面跟单的统一候选契约。所有信号源产出这一个结构,开仓循环只认它 ——
@@ -54,6 +56,7 @@ export const FOLLOW_SOURCE_KINDS = [
   "cohort_follow", // 第五批:同批新钱包(复用 cohortBirth 检测)
   "confluence", // 第五批:信号共振(≥2 检测族 + ≥2 不同钱包)
   "heavy_order", // 拆单聚合 P23:单个钱包一张合单合计巨额(只给影子档用)
+  "segment", // R8:单个钱包一笔买入落在每周重推通过的分段里(lib/segmentEdge.ts)
 ] as const;
 
 export type FollowSourceKind = (typeof FOLLOW_SOURCE_KINDS)[number];
@@ -147,6 +150,8 @@ export interface DetectorCtx {
    * 其余 detector 不读这个字段。
    */
   orderRule?: { gapSec: number; maxSpanSec: number };
+  /** 分段优选(R8)在用的规则,每轮读一次;空着就没有候选。其余 detector 不读。 */
+  segmentRules?: SegmentRule[];
 }
 
 /** 一个市场在某一时刻的分歧快照(落在 market_tilt_history 表)。 */
@@ -279,4 +284,5 @@ export const DETECTORS: Record<FollowSourceKind, Detector> = {
   confluence: detectConfluenceCandidates,
   // 只给影子档「巨鲸（合单影子）」用;信号共振不调它(CONFLUENCE_REFERENCE 里没有这一族)。
   heavy_order: detectHeavyOrderCandidates,
+  segment: detectSegmentCandidates,
 };

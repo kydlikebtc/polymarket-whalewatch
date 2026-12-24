@@ -34,13 +34,13 @@ const ADMIN = {
 };
 
 describe("/api/admin/follow-display 档位清单 × 影子档", () => {
-  it("GET 和 POST 回读的清单都没有影子档,其余 25 档照列", async () => {
+  it("GET 和 POST 回读的清单都没有影子档,其余 26 档照列", async () => {
     const res = await GET(new Request(URL_, { headers: ADMIN }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       strategies: { name: string; code: string | null; visible: boolean }[];
     };
-    expect(body.strategies).toHaveLength(25);
+    expect(body.strategies).toHaveLength(26);
     expect(body.strategies.map((s) => s.name)).not.toContain(
       "巨鲸（合单影子）",
     );
@@ -68,7 +68,7 @@ describe("/api/admin/follow-display 档位清单 × 影子档", () => {
     const after = (await saved.json()) as {
       strategies: { code: string | null; visible: boolean }[];
     };
-    expect(after.strategies).toHaveLength(25);
+    expect(after.strategies).toHaveLength(26);
     expect(
       after.strategies.filter((s) => s.visible).map((s) => s.code),
     ).toEqual(["whale_follow"]);

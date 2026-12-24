@@ -198,7 +198,7 @@ export const PAGE_META: Record<string, PageMeta> = {
   "/follow": {
     title: "Strategy center — 策略中心",
     description:
-      "25 paper-trading strategies tracked forward on real Polymarket data with simulated execution: equity curves, drawdowns, execution cost from order-book snapshots and inverse control strategies. 25 档纸面策略的账本,含执行成本和反向对照。",
+      "26 paper-trading strategies tracked forward on real Polymarket data with simulated execution: equity curves, drawdowns, execution cost from order-book snapshots and inverse control strategies. 26 档纸面策略的账本,含执行成本和反向对照。",
   },
   "/record": {
     title: "Signal track record — 信号战绩",

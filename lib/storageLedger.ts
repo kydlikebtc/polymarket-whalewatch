@@ -17,6 +17,7 @@ import {
   ABILITY_BET_KEEP_DAYS,
   ABILITY_WALLET_KEEP_DAYS,
 } from "./abilitySchema";
+import { SEGMENT_RULE_KEEP_DAYS } from "./segmentSchema";
 import { VERDICT_KEEP_DAYS } from "./followVerdictSchema";
 import fs from "fs";
 import path from "path";
@@ -481,6 +482,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "能力名单和现在的聪明钱池并排记的买入和结算",
     prunedBy: "能力名单（引擎每 10 分钟一轮）",
+  },
+  {
+    table: "segment_rules",
+    column: "removed_at",
+    unit: "sec",
+    keepDays: SEGMENT_RULE_KEEP_DAYS,
+    archive: false,
+    what: "分段重推通过的规则；在用的不清，停用的留到期",
+    prunedBy: "分段重推（引擎每 7 天一轮）",
   },
   {
     table: "follow_verdicts",

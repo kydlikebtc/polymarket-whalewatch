@@ -72,6 +72,6 @@ it("saves a protected destination and can pause it even when Discord is unreacha
 });
 it("leaves the order shadow tier out of the route strategy picker because it never pushes",async()=>{
   const body=await (await GET(request())).json();
-  expect(body.strategies).toHaveLength(25);
+  expect(body.strategies).toHaveLength(26);
   expect(body.strategies.map((s:{name:string})=>s.name)).not.toContain("巨鲸（合单影子）");
 });

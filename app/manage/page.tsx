@@ -28,6 +28,7 @@ import FreshLongshotCard from "./FreshLongshotCard";
 import LiveEdgeCard from "./LiveEdgeCard";
 import AiExplainCard from "./AiExplainCard";
 import AbilityListCard from "./AbilityListCard";
+import SegmentCard from "./SegmentCard";
 import FollowVerdictCard from "./FollowVerdictCard";
 import SettleRiskCard from "./SettleRiskCard";
 import MyPositionExitCard from "./MyPositionExitCard";
@@ -596,6 +597,7 @@ export default function ManagePage() {
                 <>
                   <SignalHealthSection token={token} />
                   <AbilityListCard token={token} />
+                  <SegmentCard token={token} />
                   <FreshLongshotCard token={token} />
                   <LiveEdgeCard token={token} />
                   <AiExplainCard token={token} />

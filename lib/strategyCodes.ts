@@ -71,6 +71,8 @@ export const STRATEGY_CODE: Record<string, string> = {
   // 拆单聚合 P23(2026-12-04):影子档,只做纸面记录、不推送。发布即冻结,与第五批同一纪律;
   // 「巨鲸」的变体沿用 whale_follow_ 前缀(同赛前/滚球巨鲸),不与 source "heavy_order" 撞车。
   "巨鲸（合单影子）": "whale_follow_order_shadow",
+  // R8(2026-12-24):规则每周重推的一档。发布即冻结。
+  分段优选: "segment_pick",
 };
 
 /**

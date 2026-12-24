@@ -298,8 +298,8 @@ export const DICT_FOLLOW: Record<string, string> = {
   "N 个聪明钱同时看多同一边,值不值得跟。「技能共识」与「激进」规则相同,只是计票的钱包换成技能池(按「在买入价基础上多赢了多少」选出)——两档成对读,差异就是选人方法的价值。":
     "N smart-money wallets take the same side at once — is that worth following. Skill Consensus uses the same rules as Aggressive Consensus but only counts skill-pool wallets (picked by how much they beat their entry price) — read the two as a pair; the gap is what the picking method is worth.",
   异常大额: "Outsized fills",
-  "一笔巨额单本身算不算信号(不等第 N 人到位)。「反巨鲸」「反超级巨鲸」「反巨鲸精英」是对应正向档的反向对照:同一笔单、同一时刻买对面 —— 正向档持续亏而反向档持续赢,说明巨鲸大单在这个市场结构里更像流动性需求方而非信息方,该反着用;两边都亏,则是执行成本在吃双边。「赛前巨鲸」「滚球巨鲸」把「巨鲸」按开赛时间一分为二,看它的钱来自开赛前还是开赛后;「相对冲击」不看绝对金额,看这一笔占该市场 24 小时成交量的比例。":
-    "Is one huge fill a signal on its own, without waiting for an Nth wallet. Inverse Whale, Inverse Mega Whale and Inverse Elite Whale are the inverse controls of the matching forward tiers: same fill, same moment, opposite side. If the forward tier keeps losing while the inverse keeps winning, whale-sized orders in this market structure behave more like liquidity demand than information and should be read backwards; if both sides lose, execution cost is eating both. Pre-game Whale and In-play Whale split Whale Follow by kick-off time, to show whether its edge comes before or after the start; Relative Impact ignores absolute size and looks at the fill's share of the market's 24-hour volume.",
+  "一笔巨额单本身算不算信号(不等第 N 人到位)。「反巨鲸」「反超级巨鲸」「反巨鲸精英」是对应正向档的反向对照:同一笔单、同一时刻买对面 —— 正向档持续亏而反向档持续赢,说明巨鲸大单在这个市场结构里更像流动性需求方而非信息方,该反着用;两边都亏,则是执行成本在吃双边。「赛前巨鲸」「滚球巨鲸」把「巨鲸」按开赛时间一分为二,看它的钱来自开赛前还是开赛后;「相对冲击」不看绝对金额,看这一笔占该市场 24 小时成交量的比例;「分段优选」只跟落在特定品类和价格段的单,规则每周用最近 50 天重推一次,前 35 天和后 15 天都成立的才用,没有合格的就不开仓。":
+    "Is one huge fill a signal on its own, without waiting for an Nth wallet. Inverse Whale, Inverse Mega Whale and Inverse Elite Whale are the inverse controls of the matching forward tiers: same fill, same moment, opposite side. If the forward tier keeps losing while the inverse keeps winning, whale-sized orders in this market structure behave more like liquidity demand than information and should be read backwards; if both sides lose, execution cost is eating both. Pre-game Whale and In-play Whale split Whale Follow by kick-off time, to show whether its edge comes before or after the start; Relative Impact ignores absolute size and looks at the fill's share of the market's 24-hour volume. Segment Pick only follows fills in certain categories and price bands: its rules are re-derived every week from the last 50 days, a rule is used only if it holds in both the first 35 and the last 15, and with no such rule it opens nothing.",
   '聪明钱意见不一致时,跟主导边还是少数边——「一边倒分歧」跟多数、「逆势少数边」跟少数,同一批市场、同一个形成时刻的一组对照,不是两个独立策略:主导边持续赢说明质量权重判据有效,少数边持续赢则提示评分体系可能有盲区,或少数派掌握了权重算法看不见的信息。「反分歧解除」(v4)同理是「分歧解除」的镜像:少数边认输时,正向跟主导边,反向买被放弃的那一边 —— 验证"认输"到底是趋势确认还是底部信号。':
     "When smart money disagrees, follow the dominant side or the minority. Lopsided Majority follows the majority, Contrarian Minority follows the minority — the same markets at the same formation moment, one control pair rather than two independent strategies. If the dominant side keeps winning, the quality-weighting criterion works; if the minority keeps winning, the scoring system may have a blind spot, or the minority holds information the weighting algorithm cannot see. Inverse Standoff Resolved (v4) mirrors Standoff Resolved the same way: when the minority capitulates, the forward tier follows the dominant side while the inverse buys the abandoned one — testing whether capitulation confirms the trend or marks the bottom.",
   钱包画像: "Wallet profile",
@@ -509,4 +509,8 @@ export const DICT_FOLLOW: Record<string, string> = {
   影子档: "Shadow tier",
   "巨鲸（合单影子）": "Whale Follow (Order Shadow)",
   "一张合单合计 ≥${v}": "one order totals ≥${v}",
+  // R8:分段优选。
+  分段优选: "Segment Pick",
+  "一笔买入落在每周重推通过的品类和价格段":
+    "one buy in a category and price band that passed the weekly re-derivation",
 };

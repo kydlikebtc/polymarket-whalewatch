@@ -55,6 +55,7 @@ const SOURCE_LABEL: Record<string, string> = {
   // 档,新档推送关时不会出现;补上是为了开推送那天不回落成英文族名。
   confluence: "信号共振",
   cohort_follow: "同批新钱包",
+  segment: "分段优选",
 };
 
 function StrategyCard({ s }: { s: RecordFeedStrategy }) {

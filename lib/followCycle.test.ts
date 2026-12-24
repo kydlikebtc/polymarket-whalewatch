@@ -2615,6 +2615,68 @@ describe("第五批护栏:phase / minImpact24h / minPrice(设计 §4)", () => {
     ).toBe(0);
   });
 
+  it("分段优选(R8):品类、价格段、赛前赛中和金额都对上在用的规则才开;没有规则不开", async () => {
+    const db = openDb(":memory:");
+    onlyStrategy(db, { source: "segment", minPrice: 0.05, sizeUsd: 500 });
+    db.prepare(
+      "INSERT INTO event_category (event_slug, category, subcategory, fetched_at) VALUES ('ev', 'Sports', 'NBA', 0)",
+    ).run();
+    let meta = metaOf({ gameStartTime: iso(2000) });
+    const cycle = async (t: Trade) =>
+      (
+        await runFollowCycle({
+          db,
+          fetchWindow: async () => ({ trades: [t] }),
+          getSmart: smart,
+          fetchPrice: async () => 0.6,
+          getMeta: async (): Promise<Record<string, MarketMeta>> => ({
+            c1: meta,
+          }),
+          nowSec: 1800,
+        })
+      ).opened;
+    const buy = (over: Partial<Trade> = {}) =>
+      trade({
+        proxyWallet: "w1",
+        size: 10000,
+        price: 0.6,
+        timestamp: 1000,
+        eventSlug: "ev",
+        ...over,
+      });
+    const setRule = (over: Record<string, unknown>) => {
+      db.prepare("DELETE FROM segment_rules").run();
+      db.prepare(
+        "INSERT INTO segment_rules (key, rule_json, train_json, valid_json, added_at) VALUES ('k', ?, '{}', '{}', 0)",
+      ).run(
+        JSON.stringify({
+          category: "Sports",
+          lo: 0.6,
+          hi: 0.7,
+          phase: "pregame",
+          minUsd: 5000,
+          ...over,
+        }),
+      );
+    };
+    expect(await cycle(buy())).toBe(0); // 一条规则都没有
+    setRule({ category: "Politics" });
+    expect(await cycle(buy())).toBe(0);
+    setRule({ phase: "inplay" });
+    expect(await cycle(buy())).toBe(0);
+    setRule({ lo: 0.7, hi: 0.8 });
+    expect(await cycle(buy())).toBe(0);
+    setRule({ minUsd: 20000 });
+    expect(await cycle(buy())).toBe(0);
+    setRule({});
+    expect(await cycle(buy({ eventSlug: "unknown" }))).toBe(0); // 品类没查到
+    meta = metaOf();
+    expect(await cycle(buy())).toBe(0); // 开赛时间没查到
+    meta = metaOf({ gameStartTime: iso(2000) });
+    expect(await cycle(buy())).toBe(1);
+    db.close();
+  });
+
   it("minImpact24h:触发额 ÷ volume24hr 达标才开;量缺失不开", async () => {
     // w1 单笔 $6k(size 10000 @0.60)
     const small = [

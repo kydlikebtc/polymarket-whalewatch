@@ -30,6 +30,7 @@ export const DICT_RECORD_PAGE: Record<string, string> = {
     "The entry price is the market's own probability, and only beating it counts, so the hit count always comes with what the market expected at the same prices; baseline % = expected hits ÷ settled",
   公开信号战绩: "Public signal record",
   目前领先: "Leading now",
+  分段优选: "Segment Pick",
   已退役: "Retired",
   已停推: "Alerts off",
   "推送中的策略里，结算满 100 笔、赢过买入价对应的预期、超出最多的一个。领先不等于已经证明有效，看下面的判词。":

@@ -6,7 +6,7 @@ import {
 } from "./followCandidate";
 
 describe("FollowCandidate 契约", () => {
-  it("九个 source kind 全部登记", () => {
+  it("十个 source kind 全部登记", () => {
     expect([...FOLLOW_SOURCE_KINDS].sort()).toEqual([
       "cohort_follow",
       "confluence",
@@ -17,6 +17,7 @@ describe("FollowCandidate 契约", () => {
       "lone_wolf",
       "lopsided",
       "resolved",
+      "segment", // R8:分段优选
     ]);
   });
 
