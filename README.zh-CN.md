@@ -220,6 +220,17 @@ Free、Hobby、Pro 暂未开放；Business 和 Enterprise 通过 [Telegram](http
 
 ## 🚀 自己部署
 
+### 先看有数据的样子
+
+```bash
+git clone https://github.com/kydlikebtc/polymarket-whalewatch && cd polymarket-whalewatch
+npm install && npm run demo   # → http://localhost:3000，主要页面都有内容
+```
+
+演示里的市场、钱包和成交全是虚构的，不联网，用自己单独的数据库文件。需要 Node 22，不用任何密钥。
+
+### 记录真实数据
+
 网站和引擎在同一个容器里，SQLite 放在命名卷上。引擎全天候记录，停机多久，历史就缺多久。
 
 ```bash
@@ -229,6 +240,10 @@ docker compose up -d --build
 # 网站 → http://<服务器>:61001（宿主机端口在 docker-compose.yml 里改）
 docker compose logs -f      # 看引擎心跳
 ```
+
+新部署的站点一开始是空的：价格、成交额和大额成交几分钟内就有，24 小时涨跌要等满一天，信号战绩要等市场结算。
+
+从 1.0.0 版起，每个[发布版本](https://github.com/kydlikebtc/polymarket-whalewatch/releases)还带现成的镜像（amd64 和 arm64）。在 `.env` 里写 `WHALEWATCH_IMAGE=ghcr.io/kydlikebtc/polymarket-whalewatch:1`，再运行 `docker compose pull && docker compose up -d --no-build`，就不用自己构建。
 
 给别人用之前：
 
@@ -263,6 +278,7 @@ docker compose logs -f      # 看引擎心跳
 
 ```bash
 npm install
+npm run demo              # 虚构数据，不联网 → http://localhost:3000
 npm run dev               # 网站 + 内嵌引擎 → http://localhost:3000
 npm test                  # 约 8,700 个测试，不联网，几分钟
 npm run typecheck

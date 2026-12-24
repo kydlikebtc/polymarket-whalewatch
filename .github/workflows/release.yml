@@ -1,0 +1,146 @@
+name: Release
+
+# Builds the container image, checks that it starts, and (only when started by
+# hand on main) publishes it with a tag and a GitHub release.
+#
+# To release: set the version in package.json, give it a section in
+# CHANGELOG.md, merge, then Actions → Release → Run workflow. The steps are in
+# docs/releasing.md.
+#
+# No third-party actions: everything after checkout is the docker and gh that the
+# runner already has.
+
+on:
+  workflow_dispatch:
+  # On a pull request that touches the image or the demo: build and check, never
+  # publish.
+  pull_request:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker-compose*.yml"
+      - "package-lock.json"
+      - "instrumentation.ts"
+      - "scripts/dev-server.mjs"
+      - "scripts/image-check.mjs"
+      - "lib/demo/**"
+      - ".github/workflows/release.yml"
+
+# github.ref is only interpolated here, never inside a run: script.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/kydlikebtc/polymarket-whalewatch
+
+jobs:
+  version:
+    name: read the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      # A version is published once. Its tag is what says so.
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::package.json version '$V' is not x.y.z"; exit 1; }
+          if [ "$EVENT" = "workflow_dispatch" ] && gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$V" >/dev/null 2>&1; then
+            echo "::error::v$V is already released. Raise the version in package.json first."
+            exit 1
+          fi
+          node scripts/release-notes.mjs "$V" > /dev/null
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  image:
+    name: image (${{ matrix.arch }})
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          docker build --provenance=false \
+            --build-arg GIT_COMMIT="$GITHUB_SHA" \
+            --build-arg VERSION="$VERSION" \
+            -t "$IMAGE:$VERSION-$ARCH" .
+      # The demo needs no network and no settings, so it shows that the image
+      # starts, seeds its database and serves pages with something on them.
+      - name: Start the demo and look at it
+        run: |
+          docker run -d --name demo -p 3000:3000 -e WHALEWATCH_DEMO=1 "$IMAGE:$VERSION-$ARCH"
+          node scripts/image-check.mjs demo http://localhost:3000 60 || { docker logs demo; exit 1; }
+          docker exec demo ls /app/data
+          docker rm -f demo
+      - name: Push
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION-$ARCH"
+
+  # How long a new deployment stays empty: starts the image with the real engine
+  # and an empty database, and notes when each part of the home page has data.
+  # A slow upstream is no reason to hold a release back, so this only reports.
+  first-minutes:
+    name: a new deployment's first ten minutes
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --provenance=false -t whalewatch:first .
+      - run: |
+          docker run -d --name first -p 3000:3000 whalewatch:first
+          node scripts/image-check.mjs live http://localhost:3000 600 | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logs first 2>&1 | tail -40
+          docker rm -f first
+
+  publish:
+    name: tag and release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [version, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: One tag for both architectures
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:${VERSION%%.*}" -t "$IMAGE:latest" \
+            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+      - name: Release notes from CHANGELOG.md
+        run: |
+          node scripts/release-notes.mjs "$VERSION" > /tmp/notes.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file /tmp/notes.md

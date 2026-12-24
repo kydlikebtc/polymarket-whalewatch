@@ -41,6 +41,13 @@ ENV NODE_ENV=production \
 ARG GIT_COMMIT=
 ENV GIT_COMMIT=${GIT_COMMIT}
 
+# Read by registries; the source line links a published image to this repository.
+ARG VERSION=
+LABEL org.opencontainers.image.source="https://github.com/kydlikebtc/polymarket-whalewatch" \
+      org.opencontainers.image.description="WhaleWatch: Polymarket whale and smart-money monitoring" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="${VERSION}"
+
 # Only what the server reads at runtime. Everything is owned by the unprivileged
 # `node` user as it is copied, so no separate chown layer duplicates it.
 COPY --from=build --chown=node:node \

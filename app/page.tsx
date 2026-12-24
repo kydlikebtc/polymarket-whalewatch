@@ -1,8 +1,10 @@
 import { openDb } from "../lib/db";
 import { createPromiseCache } from "../lib/promiseCache";
+import { isFirstDay } from "../lib/firstDay";
 import { readTopBet, type TopBetRead } from "../lib/topBet";
 import { Dashboard } from "./home/Dashboard";
 import { HomeHero } from "./home/HomeHero";
+import { FirstDayNotice } from "./SiteNotice";
 
 // 首页:第一屏(app/home/HomeHero.tsx;下一轮优化 R11,2026-12-24)和仪表盘
 // (app/home/Dashboard.tsx;Coinglass 方向第二期,2026-11-10)。
@@ -20,14 +22,24 @@ import { HomeHero } from "./home/HomeHero";
 export const dynamic = "force-dynamic";
 
 const CACHE_TTL_MS = 60_000;
-const cached = createPromiseCache<TopBetRead>(CACHE_TTL_MS, 1);
+const cached = createPromiseCache<HomeRead>(CACHE_TTL_MS, 1);
 
-async function topBet(): Promise<TopBetRead | null> {
+interface HomeRead {
+  top: TopBetRead;
+  /** 刚部署、记录还不满一天:第一屏上面写一句哪些数字还没有。 */
+  firstDay: boolean;
+}
+
+async function readHome(): Promise<HomeRead | null> {
   try {
     return await cached("top", async () => {
       const db = openDb(process.env.DASH_DB || "data.sqlite");
       try {
-        return readTopBet(db, Math.floor(Date.now() / 1000));
+        const nowSec = Math.floor(Date.now() / 1000);
+        return {
+          top: readTopBet(db, nowSec),
+          firstDay: isFirstDay(db, nowSec),
+        };
       } finally {
         db.close();
       }
@@ -39,10 +51,11 @@ async function topBet(): Promise<TopBetRead | null> {
 }
 
 export default async function HomePage() {
-  const top = await topBet();
+  const home = await readHome();
   return (
     <>
-      <HomeHero top={top} />
+      {home?.firstDay ? <FirstDayNotice /> : null}
+      <HomeHero top={home?.top ?? null} />
       <Dashboard />
     </>
   );

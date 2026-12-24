@@ -7,7 +7,10 @@
 # service leaves the old container holding the port.
 services:
     whalewatch:
-        image: polymarket-whalewatch:latest
+        # Built here by default. To run a published image instead, set for example
+        # WHALEWATCH_IMAGE=ghcr.io/kydlikebtc/polymarket-whalewatch:1 in .env, then
+        # `docker compose pull && docker compose up -d --no-build`.
+        image: ${WHALEWATCH_IMAGE:-polymarket-whalewatch:latest}
         container_name: polymarket-whalewatch
         build:
             context: .

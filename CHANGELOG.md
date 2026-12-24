@@ -1,9 +1,9 @@
 # Changelog
 
-This project has never been versioned or tagged. `package.json` has said `0.1.0` since the first
-commit and there are no git tags, so semver headings here would be fiction. Entries are grouped
-into **functional batches** instead — a coherent piece of work, the date range of its commits, and
-the short hashes to `git show`. Newest first.
+1.0.0 is the first version. Until then nothing was versioned or tagged, so entries are grouped into
+**functional batches**: a coherent piece of work, the date range of its commits, and the short
+hashes to `git show`. Newest first. Batches go on under a version's heading from here on; how a
+version is made is in [docs/releasing.md](docs/releasing.md).
 
 Two habits borrowed from [Keep a Changelog](https://keepachangelog.com): entries describe the
 user-visible effect rather than the file diff, and corrections get the same billing as features.
@@ -13,6 +13,26 @@ indexes every fix that changed a published figure.
 
 Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 tests across
 163 files (`npm test`).
+
+## 1.0.0 (2026-12-24)
+
+The first version with a tag and a ready container image. It is the code the official site is deployed from.
+
+**What it does.** Watches public Polymarket data around the clock, merges split orders, says who is behind a large
+trade, sends alerts to Telegram, Discord and browsers, and grades every published signal after its market settles.
+64 pages in Chinese and English, a REST and streaming API, and an MCP server.
+
+**Try it.** `npm install && npm run demo` fills every main page with invented data, offline and without keys. With the
+image: `docker run --rm -p 3000:3000 -e WHALEWATCH_DEMO=1 ghcr.io/kydlikebtc/polymarket-whalewatch:1.0.0`
+
+**Run it.** See [Self-hosting](https://github.com/kydlikebtc/polymarket-whalewatch#-self-hosting). An existing
+deployment needs no change: the service, volume and default image names in `docker-compose.yml` are the same, and the
+database migrates itself on start.
+
+**Not in it.** No trading, no custody and no copying of trades. Following whales has shown no edge in our own audits;
+the record page says so with numbers.
+
+License: AGPL-3.0. The API examples and the MCP server are MIT.
 
 ## Corrections that changed reported numbers
 
@@ -38,6 +58,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 | 2026-07-02 | `cf13665`  | Gamma `/markets` silently returns nothing for settled markets unless `closed=true` is passed, so settlement backfill never fired in production — unit tests mocked the call and hid it.                                                                                                                                                                                                                                                                                                                                      |
 
 ## Batches
+
+### 2026-12-24 — A demo with data, and ready images
+
+- `npm run demo` serves the whole site on invented data. A new checkout used to open on empty panels, and most of them
+  stayed empty for a day. The demo has some 230 markets, 170 wallets, a week of whale fills and 90 days of graded
+  alerts; market, wallet and event pages work too. The image does the same with `WHALEWATCH_DEMO=1`.
+- The demo cannot touch real data or reach anyone. It has its own database file and refuses to replace one it did not
+  make, the engine does not start, requests to anything but this machine are refused, every page says that the data is
+  invented, and search engines are told to stay out.
+- On a deployment's first day the home page says which numbers are still missing and when they will appear.
+- A Release workflow builds the image for amd64 and arm64, starts the demo in it to see that it works, and publishes
+  tag, notes and image when a maintainer starts it by hand. `WHALEWATCH_IMAGE` in `.env` makes Docker Compose use a
+  published image instead of building one.
+- `package.json` says 1.0.0, and so does the page footer.
 
 ### 2026-12-24 — English pages with their own address
 

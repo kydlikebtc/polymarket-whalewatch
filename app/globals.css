@@ -2216,6 +2216,21 @@ html[lang="en"] .topbar__sep {
 }
 
 /* 全站页脚：源代码、许可证、版本。和正文同宽，上面一条分格线，窄屏自动折行。 */
+/* 演示模式、刚部署的站点：页面最上面一条说明（app/SiteNotice.tsx）。 */
+.site-notice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-1) var(--s-3);
+  margin: 0;
+  padding: var(--s-2) var(--gutter);
+  border-bottom: 1px solid var(--ww-border);
+  background: var(--ww-warn-bg);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  text-align: center;
+}
+
 .site-footer {
   display: flex;
   flex-wrap: wrap;

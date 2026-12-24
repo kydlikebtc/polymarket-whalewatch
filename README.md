@@ -240,6 +240,18 @@ So use WhaleWatch to **find things worth looking at**, not as a machine that tel
 
 ## 🚀 Self-hosting
 
+### See it with data first
+
+```bash
+git clone https://github.com/kydlikebtc/polymarket-whalewatch && cd polymarket-whalewatch
+npm install && npm run demo   # → http://localhost:3000, every main page filled
+```
+
+The demo invents its markets, wallets and trades, makes no network requests and keeps to its own database file. Needs
+Node 22 and no keys.
+
+### Run it on real data
+
 The site and the engine run in one container, with SQLite on a named volume. The engine records around the clock; time
 it is off is a gap in your history.
 
@@ -250,6 +262,13 @@ docker compose up -d --build
 # site → http://<server>:61001 (the host port is set in docker-compose.yml)
 docker compose logs -f      # engine heartbeat lines
 ```
+
+A new deployment starts empty. Prices, volume and large trades appear within minutes, 24-hour changes after a day, and
+the signal record once markets settle.
+
+From version 1.0.0 on, each [release](https://github.com/kydlikebtc/polymarket-whalewatch/releases) also has a ready
+image for amd64 and arm64. Set `WHALEWATCH_IMAGE=ghcr.io/kydlikebtc/polymarket-whalewatch:1` in `.env`, then run
+`docker compose pull && docker compose up -d --no-build` instead of building.
 
 Before opening it to others:
 
@@ -286,6 +305,7 @@ Requires **Node 22**, the version the image builds and ships on.
 
 ```bash
 npm install
+npm run demo              # invented data, offline → http://localhost:3000
 npm run dev               # site + embedded engine → http://localhost:3000
 npm test                  # about 8,700 tests, no network, a few minutes
 npm run typecheck
