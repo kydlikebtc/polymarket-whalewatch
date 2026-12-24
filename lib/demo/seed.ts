@@ -9,6 +9,7 @@
 // Never call this on a database that holds anything else. lib/demo/mode.ts
 // gives demo mode its own file and refuses to seed one it did not create.
 import type { DB } from "../db";
+import { insertStory, storyDay } from "../story";
 import {
   demoRandom,
   demoWorld,
@@ -1237,6 +1238,77 @@ function seedDaily(db: DB, w: DemoWorld): void {
 }
 
 /** Endgame quotes, neg-risk sums, split-buying tiers and settlement risk. */
+/** Three whale stories: one that won, one that lost, and today's, still open. */
+function seedStories(db: DB, w: DemoWorld): void {
+  const r = demoRandom(71);
+  const day = floorTo(w.nowSec, DAY);
+  const plans = [
+    { back: 0, fills: 36, usd: 412_000, result: null },
+    { back: 1, fills: 14, usd: 168_000, result: 0 },
+    { back: 3, fills: 22, usd: 236_000, result: 1 },
+  ];
+  const used = new Set<string>();
+  for (const [i, p] of plans.entries()) {
+    const m = w.markets.find(
+      (x) =>
+        !used.has(x.eventSlug) &&
+        x.price > 0.3 &&
+        x.price < 0.7 &&
+        !/-updown-/.test(x.slug),
+    );
+    if (!m) return;
+    used.add(m.eventSlug);
+    const wallet = w.wallets[7 + i * 11];
+    const start = day - p.back * DAY - 6 * HOUR;
+    const weights = Array.from({ length: p.fills }, () => 0.3 + r() ** 3 * 4);
+    const all = weights.reduce((s, x) => s + x, 0);
+    const rows = weights.map((x, k): [number, number, number] => [
+      start + Math.round(k * 95 + r() * 60),
+      Math.round((x / all) * p.usd),
+      Math.round((m.price - 0.015 + (k / p.fills) * 0.02) * 1000) / 1000,
+    ]);
+    const usd = rows.reduce((s, x) => s + x[1], 0);
+    const shares = rows.reduce((s, x) => s + x[1] / x[2], 0);
+    const prices = rows.map((x) => x[2]);
+    const name = storyDay(day - p.back * DAY);
+    insertStory(
+      db,
+      name,
+      {
+        v: 1,
+        wallet: wallet.address,
+        conditionId: m.conditionId,
+        outcome: m.outcomes[0],
+        outcomeIndex: 0,
+        title: m.title,
+        slug: m.slug,
+        eventSlug: m.eventSlug,
+        category: m.category,
+        subcategory: m.subcategory,
+        usd,
+        shares,
+        vwap: usd / shares,
+        fills: rows.length,
+        firstTs: rows[0][0],
+        lastTs: rows[rows.length - 1][0],
+        maxFillUsd: Math.max(...rows.map((x) => x[1])),
+        minPrice: Math.min(...prices),
+        maxPrice: Math.max(...prices),
+        smart: wallet.smart,
+        walletPnl: wallet.pnl,
+        walletMarkets: wallet.markets,
+        rows,
+      },
+      day - p.back * DAY + HOUR,
+      "published",
+    );
+    if (p.result != null)
+      db.prepare(
+        "UPDATE whale_stories SET result = ?, result_price = ? WHERE day = ?",
+      ).run(p.result ? "won" : "lost", p.result, name);
+  }
+}
+
 function seedBoards(db: DB, w: DemoWorld): void {
   const r = demoRandom(17);
   const now = w.nowSec;
@@ -1369,6 +1441,7 @@ export function seedDemo(db: DB, nowSec: number): DemoWorld {
     seedHistory(db, w);
     seedDaily(db, w);
     seedBoards(db, w);
+    seedStories(db, w);
     const hour = floorTo(nowSec, HOUR);
     set.run("engine_started_at", String(nowSec - 6 * DAY));
     set.run("series_first_hour", String(hour - HOURLY_DAYS * DAY));

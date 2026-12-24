@@ -11,6 +11,7 @@ import {
 import { publicIndexDefs } from "../lib/indexBoard";
 import { listWeeklyArchives, weekSlug } from "../lib/weeklyArchive";
 import { recapSlugs } from "../lib/eventRecap";
+import { publishedStories } from "../lib/story";
 import { perpsSlugs } from "../lib/perps/board";
 
 // 站点地图从活库生成(质量门见 lib/seo):构建期没有生产库,必须请求时算。
@@ -132,6 +133,12 @@ function sitemapPages(db: DB, nowSec: number): SitemapPage[] {
       path: `/recap/${r.slug}`,
       lastModified: new Date(r.frozenAt * 1000),
       changeFrequency: "yearly" as const,
+      priority: 0.5,
+    })),
+    // 公开过的鲸鱼故事(R17):市场结算以前结果会变。
+    ...publishedStories(db, nowSec, 1_000).map((s) => ({
+      path: `/story/${s.day}`,
+      changeFrequency: "daily" as const,
       priority: 0.5,
     })),
     // 冻结了就不再变。

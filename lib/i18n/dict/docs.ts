@@ -1407,6 +1407,8 @@ export const DICT_DOCS: Record<string, string> = {
     "A page frozen after each big event settles: who won, who lost, whether smart money was right, and what this site flagged at the time.",
   "成交额合计不少于 $500 万的事件，最后一个市场结算满 24 小时后自动生成一页，之后不再改。":
     "An event with at least $5M in total volume gets a page 24 hours after its last market settles; it never changes after that.",
+  "列表上面还有「鲸鱼故事」：某一次大额买入从第一笔到最后一笔怎么买的，押对押错都有。":
+    "Above the list are whale stories: how one large buy was made, from the first fill to the last, right or wrong.",
   "一页五块：赚得和亏得最多的钱包、聪明钱站对了没有、谁在消息出来前进场、本站当时的提醒和信号、价格走势和关键时点。":
     "Five parts: the biggest winners and losers, whether smart money was right, who got in before the news, this site's alerts and signals at the time, and the price with key moments.",
   "打开 /recap 看所有定稿过的事件，点一个进去。":

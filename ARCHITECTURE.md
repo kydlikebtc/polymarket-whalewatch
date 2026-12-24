@@ -2084,6 +2084,15 @@ page opens. `page_visits` has a UTC day, a route and a number, nothing about the
 and ignores patterns it does not know. `/manage → 对外产出 → 页面访问` (`/api/admin/page-visits`) sums the last 14 finished
 days and, once 14 full days exist, marks menu pages below 1% of all visits. A new page needs an entry in `PAGE_ROUTES`.
 
+**Whale stories (`lib/story.ts`).** Once a day after 01:00 UTC the delivery loop calls `maybeDailyStory()`: candidates
+come from the order engine's tables (`storyCandidates`, no upstream), the best five are recounted from `/v2/trades` for
+that wallet and market (`storyNumbers`; fills below the feed's floor only show up there), and the one that scores
+highest after the recount is frozen in `whale_stories` as a draft. A draft opens only with its `preview_key`, on `/story/<date>` and `/api/og/story` alike.
+The operator's message goes out through the `ops` kind; `/manage` publishes, skips or withdraws. The outcome plays no
+part in the score. `settleStories()` fills in the result once an hour for unsettled ones. Wording lives in
+`lib/storyText.ts`; the share image (`lib/storyImage.tsx`) uses a cut of Noto Sans SC in `lib/storyFonts/` so that it
+renders without fetching a font, and `scripts/story-font.py` cuts it again when new Chinese text is added.
+
 ### H. Telegram
 
 `telegram.ts` · `tgFormat.ts` · `tgTargets.ts` · `telegramHealth.ts` · `botCommands.ts` · `botWallet.ts` ·

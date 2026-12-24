@@ -32,6 +32,21 @@ describe("sendMessage", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("keeps link previews off, except for the one page a message asks for", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okRes);
+    vi.stubGlobal("fetch", fetchMock);
+    const creds = { botToken: "T", chatId: "@c" };
+    await sendMessage(creds, "hello");
+    await sendMessage(creds, "hello", { preview: "https://x.test/story/1" });
+    const [plain, shown] = fetchMock.mock.calls.map((c) =>
+      JSON.parse(c[1].body),
+    );
+    expect(plain.disable_web_page_preview).toBe(true);
+    expect(plain.link_preview_options).toBeUndefined();
+    expect(shown.disable_web_page_preview).toBeUndefined();
+    expect(shown.link_preview_options.url).toBe("https://x.test/story/1");
+  });
+
   it("retries after retry_after then succeeds", async () => {
     const fetchMock = vi
       .fn()

@@ -72,6 +72,8 @@ export interface TgSendOpts {
    * HTML 解析失败时按钮依然有效，丢掉它会让降级后的消息失去唯一的动作入口。
    */
   buttons?: TgUrlButton[];
+  /** 消息上面放这个网址的大预览图。不给就照旧关掉链接预览。 */
+  preview?: string;
 }
 
 const defaultSleep = (ms: number) =>
@@ -127,7 +129,15 @@ async function postWithRetry(
       chat_id: creds.chatId,
       text,
       ...(htmlMode ? { parse_mode: "HTML" } : {}),
-      disable_web_page_preview: true,
+      ...(opts.preview
+        ? {
+            link_preview_options: {
+              url: opts.preview,
+              prefer_large_media: true,
+              show_above_text: true,
+            },
+          }
+        : { disable_web_page_preview: true }),
       ...replyMarkup(opts),
     },
     opts,

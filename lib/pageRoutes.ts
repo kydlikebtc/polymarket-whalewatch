@@ -79,6 +79,7 @@ export const PAGE_ROUTES: readonly PageRoute[] = [
   r("/weekly/[week]", "某一周的周报", "record"),
   r("/recap", "事件复盘", "record"),
   r("/recap/[slug]", "某个事件的复盘", "record"),
+  r("/story/[day]", "鲸鱼故事", "record"),
   r("/calibration", "市场校准", "record"),
   r("/me", "我的", "mine"),
   r("/login", "登录", "none"),

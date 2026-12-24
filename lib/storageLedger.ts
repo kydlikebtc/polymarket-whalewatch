@@ -844,6 +844,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     what: "每一页每天被打开几次（R14）：只有日期、哪一种页面和次数，不记是谁",
     why: "六十来种页面，一天最多六十来行；页面合并前后要能对比",
   },
+  {
+    table: "whale_stories",
+    what: "每日鲸鱼故事（R17）：一天一行，公开了的是 /story/<日期> 的永久链接",
+    why: "一天最多一行，一行几 KB",
+  },
 ];
 
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */

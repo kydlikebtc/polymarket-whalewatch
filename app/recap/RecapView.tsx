@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "../Link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type {
   EventRecap,
   RecapAlert,
@@ -66,7 +66,14 @@ function Wallet({ wallet, name }: { wallet: string; name?: string | null }) {
   );
 }
 
-export function RecapIndexView({ items }: { items: RecapListItem[] }) {
+export function RecapIndexView({
+  items,
+  stories,
+}: {
+  items: RecapListItem[];
+  /** 公开过的鲸鱼故事（app/story/StoryView.tsx 的 StoryList）。 */
+  stories?: ReactNode;
+}) {
   const { t } = useLang();
   // 服务端按宽屏渲染,全部的行都在网页里(搜索引擎读得到);手机上收成 30 行。
   const pager = useRowPager(items.length);
@@ -79,6 +86,7 @@ export function RecapIndexView({ items }: { items: RecapListItem[] }) {
           "大事件结算以后自动生成的一页复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。",
         )}
       />
+      {stories}
       {items.length === 0 ? (
         <div className="ds-empty">
           {t(

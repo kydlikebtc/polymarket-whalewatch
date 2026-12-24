@@ -1205,6 +1205,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "A recap page generated after each big event settles: who won most, who lost most, whether smart money was on the right side, who got in before the news, and what this site flagged at the time.",
   "成交额合计不少于 $500 万、下面的市场都结算了的事件，最后一个市场结算满 24 小时后定稿一页，之后不再改写，地址是 /recap/<事件短名>。":
     "An event with at least $5M in total volume whose markets have all settled gets a page 24 hours after its last market settles, frozen and never rewritten, at /recap/<event slug>.",
+  "列表上面是「鲸鱼故事」：每天从过去 24 小时里挑一次值得讲的大额买入（合计 $50,000 以上），经运营者看过才公开，一次一页，地址是 /story/<日期>，每一笔成交都列着。":
+    "Above the list are whale stories: once a day, one large buy from the last 24 hours that is worth telling ($50,000 or more in total). The operator reads each one before it goes public. Each has its own page at /story/<date> with every fill listed.",
+  "鲸鱼故事按金额、拆的笔数和买得有多冷门挑，押对押错都讲。赚亏按一直拿到结算算，不含手续费；这个钱包可能提前卖了。":
+    "Whale stories are picked by size, by how many pieces the buy was split into and by how unlikely the bet was, right or wrong. Profit or loss assumes the position is held to settlement and leaves out fees; the wallet may have sold earlier.",
   "一页里有：各市场结算成什么、赚得最多和亏得最多的钱包各 10 个、结算前池内钱包在赢的一侧押了多少、结算前 24 小时以上买在赢的一侧的大额和聪明钱提醒（带钱包年龄）、本站当时发过的提醒和策略信号（信号带当天存证），和赢的一侧的日线与几个关键时点。":
     "Each page has how every market settled, the 10 biggest winners and losers, how much pool wallets had on the winning side before settlement, whale and smart-money alerts buying the winning side 24 hours or more before settlement (with wallet age), the alerts and strategy signals this site sent at the time (signals with that day's attestation), and the winning side's daily prices with a few key moments.",
   "从 /recap 的列表挑一个事件；列表上就能看到成交额、聪明钱站对的比例和赚得、亏得最多的金额。":

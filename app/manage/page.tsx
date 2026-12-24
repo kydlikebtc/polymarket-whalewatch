@@ -7,6 +7,7 @@ import { PageHead, Tag } from "../ui";
 import AlertRulesSection from "./AlertRulesSection";
 import EventsSection from "./EventsSection";
 import PageVisitsCard from "./PageVisitsCard";
+import StoriesCard from "./StoriesCard";
 import ViewsSection from "./ViewsSection";
 import HealthSection, { type HealthReport } from "./HealthSection";
 import KeysSection from "./KeysSection";
@@ -508,6 +509,7 @@ export default function ManagePage() {
                   reload={loadAll}
                 />
               )}
+              {lineSub === "stories" && <StoriesCard token={token} />}
               {lineSub === "visits" && <PageVisitsCard token={token} />}
               {lineSub === "views" && <ViewsSection />}
               {lineSub === "followdisplay" && (

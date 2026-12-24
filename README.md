@@ -150,7 +150,7 @@ installs to a phone's home screen. Every page is explained in the [user guide](h
 | 📉  | Perpetuals                    | Prices, open interest, funding, whale positions and liquidations on Polymarket's perpetuals     |
 | 🎁  | Liquidity rewards             | What each market pays makers, with an order-book estimate for the top 200                       |
 | 🔀  | Polymarket vs Kalshi          | The same question priced on both venues                                                         |
-| 📈  | Daily indices and recaps      | Frozen daily readings with fixed methods, and a page for every big settled event                |
+| 📈  | Daily indices and recaps      | Frozen daily readings, a page for every big settled event, and a whale story a day              |
 
 **Alerts and bots**
 
