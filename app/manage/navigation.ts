@@ -50,6 +50,7 @@ export const LINE_SUBS = [
   { id: "events", label: "原始事件信号" },
   { id: "signals", label: "策略信号" },
   { id: "views", label: "视图（非信号）" },
+  { id: "visits", label: "页面访问" },
   { id: "followdisplay", label: "策略中心展示" },
   { id: "updown", label: "涨跌模拟" },
 ] as const;

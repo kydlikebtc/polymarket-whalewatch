@@ -2077,6 +2077,13 @@ row per account, account state). `/manage → 订阅者` reads the activation ra
 (`/api/admin/activation`): per signup cohort (7 days, 30 days, all) and for accounts that saw the card, how many created
 a rule, connected a channel, did both (activated), and have an active rule that pushes outside the site.
 
+`pageVisits.ts` (2026-12-24, R14) counts how often each kind of page is opened: `app/VisitCounter.tsx` (in the root
+layout) turns the pathname into a route pattern with `routeOf` (`pageRoutes.ts`, a client-safe list of every page except
+`/manage`, held to the files under `app/` by a test) and posts that pattern alone to `/api/visit` one second after the
+page opens. `page_visits` has a UTC day, a route and a number, nothing about the visitor. `/api/visit` always answers 204
+and ignores patterns it does not know. `/manage → 对外产出 → 页面访问` (`/api/admin/page-visits`) sums the last 14 finished
+days and, once 14 full days exist, marks menu pages below 1% of all visits. A new page needs an entry in `PAGE_ROUTES`.
+
 ### H. Telegram
 
 `telegram.ts` · `tgFormat.ts` · `tgTargets.ts` · `telegramHealth.ts` · `botCommands.ts` · `botWallet.ts` ·

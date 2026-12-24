@@ -29,6 +29,7 @@ import { initializePerpsWhaleSchema } from "./perps/whaleSchema";
 import { initializePerpsLiqSchema } from "./perps/liqSchema";
 import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeAbilitySchema } from "./abilitySchema";
+import { initializePageVisitSchema } from "./pageVisitSchema";
 import { initializeSegmentSchema } from "./segmentSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
 import { initializeOnboardingSchema } from "./onboarding";
@@ -1335,6 +1336,7 @@ export function openDb(path = "data.sqlite") {
   initializeAbilitySchema(db);
   // 分段重推里在用和停用的规则(2026-12-24,R8,lib/segmentPass.ts)。
   initializeSegmentSchema(db);
+  initializePageVisitSchema(db);
   // 持仓行 metadata 和本站组合单推断的比对(2026-12-17,Y3,lib/positionMeta.ts)。一天一行,只给 /manage
   // 健康度看,不动任何公开数字。留 90 天。
   initializePositionMetaSchema(db);

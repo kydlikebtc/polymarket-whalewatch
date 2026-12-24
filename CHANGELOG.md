@@ -39,6 +39,15 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — Counting which pages are opened
+
+- The menu has some forty pages and nothing said which of them are read. The site now adds one to a daily counter when a
+  page is opened. After two weeks `/manage → 对外产出 → 页面访问` names the menu pages below 1% of all visits, the
+  candidates for merging into five main lines. The menu itself is unchanged until then.
+- The counter holds a date, a kind of page and a number. A wallet page is sent as `/wallet/[address]`: the address stays
+  in the browser. There is no cookie, no visitor id and no stored IP address. Automated browsers, and a browser that
+  holds the admin token, are not counted.
+
 ### 2026-12-24 — Lists a phone can scroll
 
 - Long lists on a phone now start with 30 rows and add 30 per tap. `/trades` was 78,000 pixels tall on a phone and is

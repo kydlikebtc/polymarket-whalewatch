@@ -18,6 +18,7 @@ import { refreshReferralParams } from "../lib/referral";
 import { NO_REFERRAL, type ReferralParams } from "../lib/polymarketLinks";
 import { ReferralInit } from "./ReferralInit";
 import { TradeLinkInit } from "./TradeLinkInit";
+import { VisitCounter } from "./VisitCounter";
 import { cleanTradeLinkBase } from "../lib/tradeLink";
 import { SiteFooter } from "./SiteFooter";
 import { buildCommitFrom, sourceUrlFrom } from "../lib/siteDefaults";
@@ -150,6 +151,7 @@ export default async function RootLayout({
       <body>
         <ReferralInit params={referral} />
         <TradeLinkInit base={cleanTradeLinkBase(process.env.TRADE_LINK_BASE)} />
+        <VisitCounter />
         <SessionProvider identity={signedInAs} csvExport={csvExport}>
           <LangProvider initial={lang}>
             <ThemeProvider initial={theme}>
