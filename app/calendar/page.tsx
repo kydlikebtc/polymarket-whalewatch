@@ -844,7 +844,6 @@ export default function CalendarPage() {
                 onSort={(s) => patch({ sort: s })}
                 empty={tableEmpty}
                 cap={100}
-                capNarrow={30}
                 toolbar={
                   <>
                     <h2 className="ov-panel__title">{t("截止与开赛")}</h2>

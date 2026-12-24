@@ -11,6 +11,8 @@ import { LevelChart } from "../charts/LevelChart";
 import { Panel, PanelEmpty } from "../home/Panel";
 import { useLang } from "../i18n";
 import { indexChartModel } from "../indices/indexView";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import { CaveatChip, PageHead, StatCard } from "../ui";
 import {
   ALERT_TYPE_LABEL,
@@ -66,6 +68,8 @@ function Wallet({ wallet, name }: { wallet: string; name?: string | null }) {
 
 export function RecapIndexView({ items }: { items: RecapListItem[] }) {
   const { t } = useLang();
+  // 服务端按宽屏渲染,全部的行都在网页里(搜索引擎读得到);手机上收成 30 行。
+  const pager = useRowPager(items.length);
   return (
     <main className="ds-main">
       <PageHead
@@ -83,7 +87,7 @@ export function RecapIndexView({ items }: { items: RecapListItem[] }) {
         </div>
       ) : (
         <div className="ds-card ds-table-wrap">
-          <table className="ds-table">
+          <table className="ds-table phone-cards">
             <thead>
               <tr>
                 <th>{t("事件")}</th>
@@ -95,7 +99,7 @@ export function RecapIndexView({ items }: { items: RecapListItem[] }) {
               </tr>
             </thead>
             <tbody>
-              {items.map((r) => (
+              {items.slice(0, pager.limit).map((r) => (
                 <tr key={r.eventSlug}>
                   <td className="cell-wrap">
                     <Link href={`/recap/${r.eventSlug}`}>
@@ -125,6 +129,7 @@ export function RecapIndexView({ items }: { items: RecapListItem[] }) {
               ))}
             </tbody>
           </table>
+          <MoreRows pager={pager} />
         </div>
       )}
     </main>
@@ -146,7 +151,7 @@ function AlertRows({
   early?: boolean;
 }) {
   return (
-    <table className="ds-table">
+    <table className="ds-table phone-cards">
       <thead>
         <tr>
           <th>{t("时间（UTC）")}</th>
@@ -160,7 +165,7 @@ function AlertRows({
       <tbody>
         {rows.map((a) => (
           <tr key={a.id}>
-            <td className="num">
+            <td className="num" data-label={t("时间（UTC）")}>
               {recapTime(a.at)}
               <div className="ds-hint">
                 {t(ALERT_TYPE_LABEL[a.type] ?? a.type)}
@@ -169,7 +174,7 @@ function AlertRows({
                   : ""}
               </div>
             </td>
-            <td className="cell-wrap" data-label={t("市场")}>
+            <td className="cell-wrap">
               <Link href={`/market/${a.conditionId}`}>
                 {a.title ?? a.conditionId.slice(0, 10)}
               </Link>
@@ -514,7 +519,7 @@ export function RecapView({ recap }: { recap: EventRecap }) {
               {t("每条信号都进了当天的存证链，可以在公开战绩页自己复算")}
             </span>
           </div>
-          <table className="ds-table">
+          <table className="ds-table phone-cards">
             <thead>
               <tr>
                 <th>{t("时间（UTC）")}</th>
@@ -527,11 +532,11 @@ export function RecapView({ recap }: { recap: EventRecap }) {
             <tbody>
               {b.signals.map((s) => (
                 <tr key={s.id}>
-                  <td className="num">
+                  <td className="num" data-label={t("时间（UTC）")}>
                     {recapTime(s.at)}
                     {s.strategy && <div className="ds-hint">{s.strategy}</div>}
                   </td>
-                  <td className="cell-wrap" data-label={t("市场")}>
+                  <td className="cell-wrap">
                     <Link href={`/market/${s.conditionId}`}>
                       {s.title ?? s.conditionId.slice(0, 10)}
                     </Link>

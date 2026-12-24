@@ -25,6 +25,8 @@ import type {
 } from "../../lib/channelScorecard";
 import type { WalletTag } from "../../lib/walletTags";
 import type { WinnersCategory, WinnersPeriod } from "../../lib/bigWinners";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import WinnersSection from "./WinnersSection";
 import { marketUrl } from "../../lib/polymarketLinks";
 
@@ -281,10 +283,14 @@ function EvidenceDetailRows({
             <tbody>
               {evidence.map((e) => (
                 <tr key={`${e.channel}:${e.conditionId}`}>
-                  <td style={{ whiteSpace: "nowrap" }} data-label={t("渠道")}>
+                  <td
+                    className="pc-full"
+                    style={{ whiteSpace: "nowrap" }}
+                    data-label={t("渠道")}
+                  >
                     <Tag variant="default">{channelLabel(e.channel, t)}</Tag>
                   </td>
-                  <td className="cell-wrap" data-label={t("证据")}>
+                  <td className="cell-wrap pc-full" data-label={t("证据")}>
                     {e.note}
                   </td>
                   {/* Full market title + outcome with the standard ⧉↗ pair —
@@ -292,7 +298,7 @@ function EvidenceDetailRows({
                       Legacy rows (no stored market context) fall back to a
                       muted em-dash and self-heal on re-observation. */}
                   <td
-                    className="cell-wrap"
+                    className="cell-wrap pc-full pc-top"
                     style={{ maxWidth: 300 }}
                     data-label={t("市场 · 结果")}
                   >
@@ -832,6 +838,9 @@ export default function DiscoveryPage() {
     [rows, activeTags, q, evidence],
   );
 
+  const pager = useRowPager(filtered.length);
+  const shownRows = filtered.slice(0, pager.limit);
+
   const switchView = (v: View, presetTags?: string[]) => {
     setView(v);
     setActiveTags(new Set(presetTags ?? [])); // chips are view-specific
@@ -1186,7 +1195,7 @@ export default function DiscoveryPage() {
       )}
       {view === "candidates" ? (
         <div className="ds-table-wrap">
-          <table className="ds-table">
+          <table className="ds-table phone-cards">
             <thead>
               <tr>
                 <th style={{ width: 150 }}>{t("钱包")}</th>
@@ -1206,7 +1215,7 @@ export default function DiscoveryPage() {
               </tr>
             </thead>
             <tbody>
-              {(filtered as CandidateRow[]).map((c) => (
+              {(shownRows as CandidateRow[]).map((c) => (
                 <Fragment key={c.address}>
                   {/* 行没有任何行级强调：没有左边线、没有字号跳档、没有整行
                       染色 —— 轻重全靠状态徽章的颜色。 */}
@@ -1215,8 +1224,13 @@ export default function DiscoveryPage() {
                     style={{ cursor: "pointer" }}
                     title={t("点击展开证据明细")}
                   >
-                    <td data-label={t("钱包")}>{walletCell(c.address)}</td>
-                    <td className="cell-wrap" data-label={t("标签")}>
+                    <td className="pc-lead" data-label={t("钱包")}>
+                      {walletCell(c.address)}
+                    </td>
+                    <td
+                      className="cell-wrap pc-full pc-top"
+                      data-label={t("标签")}
+                    >
                       <WalletTagChips tags={c.tags} max={4} />
                     </td>
                     <td className="mono is-right" data-label={t("复发广度")}>
@@ -1224,7 +1238,7 @@ export default function DiscoveryPage() {
                     </td>
                     {/* 市场名 / 证据说明永不截断：换行、顶对齐，时间落到副行。 */}
                     <td
-                      className="cell-wrap"
+                      className="cell-wrap pc-wide"
                       style={{ maxWidth: 380 }}
                       data-label={t("最近证据")}
                     >
@@ -1239,7 +1253,7 @@ export default function DiscoveryPage() {
                         {fmtAgo(c.lastTs, t)}
                       </div>
                     </td>
-                    <td className="is-right" data-label={t("状态")}>
+                    <td className="is-right pc-badge" data-label={t("状态")}>
                       {statusTag(c.status, t)}
                     </td>
                   </tr>
@@ -1287,6 +1301,7 @@ export default function DiscoveryPage() {
               )}
             </tbody>
           </table>
+          <MoreRows pager={pager} />
           {/* 卡底说明条 —— 灰 = 口径 / 装载上限说明。 */}
           {data && data.counts.candidateWallets > data.candidates.length && (
             <div className="note-strip">
@@ -1299,7 +1314,7 @@ export default function DiscoveryPage() {
         </div>
       ) : view === "members" ? (
         <div className="ds-table-wrap">
-          <table className="ds-table">
+          <table className="ds-table phone-cards">
             <thead>
               <tr>
                 <th style={{ width: 130 }}>{t("钱包")}</th>
@@ -1332,15 +1347,20 @@ export default function DiscoveryPage() {
               </tr>
             </thead>
             <tbody>
-              {(filtered as MemberRow[]).map((a) => (
+              {(shownRows as MemberRow[]).map((a) => (
                 <Fragment key={a.address}>
                   <tr
                     onClick={() => toggleExpand(a.address)}
                     style={{ cursor: "pointer" }}
                     title={t("点击展开证据明细")}
                   >
-                    <td data-label={t("钱包")}>{walletCell(a.address)}</td>
-                    <td className="cell-wrap" data-label={t("标签")}>
+                    <td className="pc-lead" data-label={t("钱包")}>
+                      {walletCell(a.address)}
+                    </td>
+                    <td
+                      className="cell-wrap pc-full pc-top"
+                      data-label={t("标签")}
+                    >
                       <WalletTagChips tags={a.tags} max={4} />
                       {(a.styleTags ?? []).length > 0 && (
                         <span
@@ -1465,6 +1485,7 @@ export default function DiscoveryPage() {
               )}
             </tbody>
           </table>
+          <MoreRows pager={pager} />
           {/* 卡底说明条 —— `—` 的成因写在数据旁边（不读会把它当成零），
               压到一行:两种成因用最短句式列全。 */}
           <div className="note-strip">

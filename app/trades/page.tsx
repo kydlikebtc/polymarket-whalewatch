@@ -44,7 +44,9 @@ import { execStyle } from "../../lib/orders/execStyle";
 import { RelativeSizeCell } from "../RelativeSizeCell";
 import { useWalletIntel } from "../useWalletIntel";
 import { useWalletAges } from "../useWalletAges";
-import { capRows, tableViewState } from "../tableView";
+import { MoreRows } from "../table/MoreRows";
+import { SCAN_ROWS, useRowPager } from "../table/rowPager";
+import { tableViewState } from "../tableView";
 import { activeMoreFilters, summarizeTrades } from "../scanSummary";
 import {
   buildQueryString,
@@ -326,7 +328,9 @@ const ScanRow = memo(function ScanRow({
                 : ""}
             </td>
             <td
-              className={order?.relative ? "is-right" : "is-right col-desktop"}
+              className={
+                order?.relative ? "is-right pc-wide" : "is-right col-desktop"
+              }
               data-label={tr("相对大小")}
             >
               {order?.relative ? <RelativeSizeCell r={order.relative} /> : ""}
@@ -343,7 +347,7 @@ const ScanRow = memo(function ScanRow({
         <td data-label={tr("地址年龄")}>
           <AgeBadge ageDays={age} />
         </td>
-        <td data-label={tr("战绩")}>
+        <td className="pc-wide" data-label={tr("战绩")}>
           <WalletStatsBadge stats={stats} smart={smart} />
         </td>
         <td data-label="tx" className={t.txHash ? undefined : "col-desktop"}>
@@ -429,9 +433,6 @@ export default function Page() {
   // Flips true once the URL params have been read into state — the first fetch
   // and the URL write-back both wait for it.
   const [urlReady, setUrlReady] = useState<boolean>(false);
-  // Render cap escape hatch ("显示其余 N 行"). Sticky once expanded so the 30s
-  // auto-refresh doesn't collapse the table under the user.
-  const [showAllRows, setShowAllRows] = useState<boolean>(false);
   // Market-category filter (client-side, over the server-enriched rows).
   // null = 全部; matches on the DISPLAY label so "其他" buckets all unknowns.
   const [category, setCategory] = useState<string | null>(null);
@@ -713,10 +714,8 @@ export default function Page() {
 
   // Cap the DOM rows — sorting/filtering/stat cards above all keep operating
   // on the FULL displayedTrades set; only the rendered row count truncates.
-  const { visible: visibleTrades, hiddenCount } = capRows(
-    displayedTrades,
-    showAllRows,
-  );
+  const pager = useRowPager(displayedTrades.length, { cap: SCAN_ROWS });
+  const visibleTrades = displayedTrades.slice(0, pager.limit);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -1172,7 +1171,7 @@ export default function Page() {
                 {byOrder ? t("合单数") : t("笔数")}
               </span>
               <span className="scan-summary__v">{fmtUsd(summary.count)}</span>
-              {hiddenCount > 0 ? (
+              {pager.hidden > 0 ? (
                 <span className="muted">
                   {t("（显示前 {n} 条）", { n: fmtUsd(visibleTrades.length) })}
                 </span>
@@ -1282,7 +1281,7 @@ export default function Page() {
               </div>
             </div>
           ) : (
-            <table className="ds-table">
+            <table className="ds-table phone-cards">
               <thead>
                 <tr>
                   <th
@@ -1369,33 +1368,18 @@ export default function Page() {
               </tbody>
             </table>
           )}
-          {hiddenCount > 0 ? (
-            <div
-              className="note-strip"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "var(--s-3)",
-                flexWrap: "wrap",
-              }}
-            >
-              <button
-                className="ds-btn ds-btn--sm"
-                onClick={() => setShowAllRows(true)}
-              >
-                {t("显示其余 {n} 行", { n: fmtUsd(hiddenCount) })}
-              </button>
-              <span>
-                {byOrder
-                  ? t("汇总行已包含全部 {n} 张合单", {
-                      n: fmtUsd(displayedTrades.length),
-                    })
-                  : t("汇总行已包含全部 {n} 笔", {
-                      n: fmtUsd(displayedTrades.length),
-                    })}
-              </span>
-            </div>
-          ) : null}
+          <MoreRows
+            pager={pager}
+            note={
+              byOrder
+                ? t("汇总行已包含全部 {n} 张合单", {
+                    n: fmtUsd(displayedTrades.length),
+                  })
+                : t("汇总行已包含全部 {n} 笔", {
+                    n: fmtUsd(displayedTrades.length),
+                  })
+            }
+          />
           {/* 降级态图例 —— 「—」是「判不了」，不是零（readme §1.2 要求这条
               留在表下）。两种降级态用最短句式列全，不写成段落。灰底:它是
               读表的图例,不是异常;琥珀留给回看深度用满那种真异常。 */}

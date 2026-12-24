@@ -1178,7 +1178,6 @@ export default function WhalesPage() {
                   onSort={(s) => patch({ sort: s })}
                   empty={poolEmpty}
                   cap={100}
-                  capNarrow={30}
                   toolbar={searchBox}
                   footer={
                     <div className="note-strip">
@@ -1238,7 +1237,6 @@ export default function WhalesPage() {
                   sinkRow={query.idleInRank ? undefined : isIdleBoardRow}
                   empty={boardEmpty}
                   cap={100}
-                  capNarrow={30}
                   toolbar={
                     <>
                       {searchBox}

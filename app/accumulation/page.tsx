@@ -36,7 +36,9 @@ import { useNewRecordChime } from "../useNewRecordChime";
 import { useWalletIntel } from "../useWalletIntel";
 import { useWalletAges } from "../useWalletAges";
 import { useAutoRetryOnError } from "../autoRetry";
-import { capRows, tableViewState } from "../tableView";
+import { MoreRows } from "../table/MoreRows";
+import { SCAN_ROWS, useRowPager } from "../table/rowPager";
+import { tableViewState } from "../tableView";
 import {
   buildQueryString,
   parseChoiceParam,
@@ -288,7 +290,7 @@ const AccumRow = memo(function AccumRow({
         {/* 市场名永不截断（设计稿 §1.1）：换行、顶对齐、overflow-wrap
             anywhere —— 全站只有钱包地址与哈希做首尾省略。 */}
         <td
-          className="cell-wrap"
+          className="cell-wrap pc-full pc-top"
           data-label={t("市场 · 结果")}
           style={{ maxWidth: 360 }}
         >
@@ -459,8 +461,6 @@ export default function AccumulationPage() {
   // Flips true once the URL params have been read into state — the first fetch
   // and the URL write-back both wait for it.
   const [urlReady, setUrlReady] = useState<boolean>(false);
-  // Render cap escape hatch ("显示其余 N 行"). Sticky once expanded.
-  const [showAllRows, setShowAllRows] = useState<boolean>(false);
 
   const activeReq = useRef<number>(0);
 
@@ -635,10 +635,8 @@ export default function AccumulationPage() {
 
   // Cap the DOM rows — sorting/stat cards above keep operating on the FULL
   // sortedGroups set; only the rendered row count truncates.
-  const { visible: visibleGroups, hiddenCount } = capRows(
-    sortedGroups,
-    showAllRows,
-  );
+  const pager = useRowPager(sortedGroups.length, { cap: SCAN_ROWS });
+  const visibleGroups = sortedGroups.slice(0, pager.limit);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -908,7 +906,7 @@ export default function AccumulationPage() {
               background: "transparent",
             }}
           >
-            <table className="ds-table">
+            <table className="ds-table phone-cards">
               <thead>
                 <tr>
                   <th style={{ width: 28, padding: "var(--s-2) var(--s-1)" }} />
@@ -1010,28 +1008,10 @@ export default function AccumulationPage() {
               </tbody>
             </table>
           </div>
-          {hiddenCount > 0 ? (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "var(--s-3)",
-                flexWrap: "wrap",
-                padding: "var(--s-3) var(--s-4)",
-                borderTop: "1px solid var(--ww-border)",
-              }}
-            >
-              <button
-                className="ds-btn ds-btn--sm"
-                onClick={() => setShowAllRows(true)}
-              >
-                {t("显示其余 {n} 行", { n: hiddenCount })}
-              </button>
-              <span className="ds-hint">
-                {t("统计卡已包含全部 {n} 组", { n: sortedGroups.length })}
-              </span>
-            </div>
-          ) : null}
+          <MoreRows
+            pager={pager}
+            note={t("统计卡已包含全部 {n} 组", { n: sortedGroups.length })}
+          />
           {/* 卡底说明条已撤：它说的两件事都另有去处 —— floor 取舍进了筛选条
               「精度」标签的 title，成本敞口口径进了「净买入」列头的 title，
               「对冲?/做市? 默认沉底」进了这两个标记自己的 title 与

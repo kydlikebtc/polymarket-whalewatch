@@ -6,6 +6,8 @@ import type { VoicesBoard, VoicesQuery } from "../../lib/holderComments";
 import { count } from "../format";
 import { Panel, PanelEmpty } from "../home/Panel";
 import { useLang } from "../i18n";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import {
   CaveatChip,
   LoadError,
@@ -29,6 +31,7 @@ export default function VoicesPage() {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const [view, setView] = useState<VoicesBoard | null>(null);
+  const pager = useRowPager(view?.comments.length ?? 0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -231,7 +234,7 @@ export default function VoicesPage() {
               </PanelEmpty>
             ) : (
               <div className="voice-list voice-list--page">
-                {view.comments.map((c) => (
+                {view.comments.slice(0, pager.limit).map((c) => (
                   <VoiceQuote
                     key={c.id}
                     c={c}
@@ -242,6 +245,7 @@ export default function VoicesPage() {
                 ))}
               </div>
             )}
+            <MoreRows pager={pager} />
           </Panel>
 
           <div className="note-strip">

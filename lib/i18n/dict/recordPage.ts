@@ -2,6 +2,8 @@
 // 已有面板（合单三层、看到消息时跟单、提醒时延、战绩曲线）的字在别的分片；这里是页头、各档卡、结算雷达和
 // 存证复算。数字相关的口径句逐句对应，不意译。别的分片里已有的键不重复放。
 export const DICT_RECORD_PAGE: Record<string, string> = {
+  "「基准」是市场同价位预期的命中率，高过它才算跑赢；纸面盈亏是全部时间的。点名字看那一档的明细。":
+    "The baseline is the hit rate the market priced in at the same entry prices; only a rate above it beats the market. Paper P&L covers all time. Click a name for that strategy's detail.",
   "60 秒缓存 · 无脚本 · 自带署名回链 · 加 ?theme=dark 得深色版":
     "60-second cache · no script · carries its own credit link · add ?theme=dark for the dark version",
   "CC BY 4.0 · 署名本站": "CC BY 4.0 · credit this site",

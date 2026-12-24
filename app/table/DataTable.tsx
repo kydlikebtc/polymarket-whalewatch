@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { buildCsv, csvFileName } from "../../lib/tableCsv";
@@ -17,6 +16,8 @@ import { count } from "../format";
 import { useLang } from "../i18n";
 import { useSession } from "../session";
 import { Segmented } from "../ui";
+import { MoreRows } from "./MoreRows";
+import { useNarrow, useRowPager } from "./rowPager";
 import {
   columnsKey,
   csvMatrix,
@@ -178,22 +179,6 @@ function writeLocal(key: string, value: string | null): void {
   } catch {
     // 存不下(隐私模式等)就只在这一次访问里生效
   }
-}
-
-/** 和 globals.css 里把表折成卡片的那条断点是同一个数。 */
-const NARROW_QUERY = "(max-width: 640px)";
-
-/** 现在是不是窄屏(表折成了卡片)。服务端和首帧按宽屏算,挂载后跟着窗口走。 */
-function useNarrow(): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const mq = window.matchMedia(NARROW_QUERY);
-      mq.addEventListener("change", onChange);
-      return () => mq.removeEventListener("change", onChange);
-    },
-    () => window.matchMedia(NARROW_QUERY).matches,
-    () => false,
-  );
 }
 
 function ColumnMenu<R>({
@@ -415,7 +400,7 @@ export function DataTable<R>({
   footer?: ReactNode;
   /** 先画多少行。 */
   cap?: number;
-  /** 手机上(表折成了卡片,一行有一屏的三分之一高)先画多少行;不给就和 cap 一样。 */
+  /** 手机上(表折成了卡片)先画多少行;不给就是 30(./rowPager.ts)。点一次再添 30 行。 */
   capNarrow?: number;
   /** 「显示其余 N 行」旁边那句话;不给就是「排序和上面的合计已经算上全部 N 行」。 */
   moreNote?: ReactNode;
@@ -431,7 +416,6 @@ export function DataTable<R>({
   // 首帧用默认值(服务端渲染没有 localStorage),挂载后再读本机存的。
   const [prefs, setPrefs] = useState<ColumnPrefs>(EMPTY_PREFS);
   const [density, setDensity] = useState<Density>("compact");
-  const [showAll, setShowAll] = useState(false);
   const narrow = useNarrow();
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -519,9 +503,8 @@ export function DataTable<R>({
     return m;
   }, [columns, rows]);
 
-  const firstRows = narrow && capNarrow != null ? capNarrow : cap;
-  const visible = showAll ? sorted : sorted.slice(0, firstRows);
-  const hiddenCount = sorted.length - visible.length;
+  const pager = useRowPager(sorted.length, { cap, first: capNarrow });
+  const visible = sorted.slice(0, pager.limit);
   const firstKey = shown[0]?.key;
   const dirty = prefs.shown.length > 0 || prefs.hidden.length > 0;
 
@@ -691,23 +674,15 @@ export function DataTable<R>({
         </div>
       )}
 
-      {hiddenCount > 0 ? (
-        <div className="note-strip dt__more">
-          <button
-            type="button"
-            className="ds-btn ds-btn--sm"
-            onClick={() => setShowAll(true)}
-          >
-            {t("显示其余 {n} 行", { n: count(hiddenCount) })}
-          </button>
-          <span>
-            {moreNote ??
-              t("排序和上面的合计已经算上全部 {n} 行", {
-                n: count(sorted.length),
-              })}
-          </span>
-        </div>
-      ) : null}
+      <MoreRows
+        pager={pager}
+        note={
+          moreNote ??
+          t("排序和上面的合计已经算上全部 {n} 行", {
+            n: count(sorted.length),
+          })
+        }
+      />
       {footer}
     </div>
   );

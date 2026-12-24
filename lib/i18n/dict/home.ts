@@ -93,6 +93,7 @@ export const DICT_HOME: Record<string, string> = {
     "Settled-market win rate · realized PnL (🏆 = smart-money whitelist)",
   战绩: "Record",
   "显示其余 {n} 行": "Show remaining {n} rows",
+  "再看 {n} 行（还有 {m} 行）": "Show {n} more ({m} left)",
   "统计卡已包含全部 {n} 笔": "Stat cards already include all {n} trades",
 
   // Category labels (lib/categoryLabel.ts 产出的一级中文名;chips 与行内

@@ -543,7 +543,6 @@ export default function OpportunitiesPage() {
             sort={sort}
             onSort={onSort}
             cap={100}
-            capNarrow={30}
             empty={emptyFor(
               board.smartAt == null
                 ? t(
@@ -566,7 +565,6 @@ export default function OpportunitiesPage() {
             sort={sort}
             onSort={onSort}
             cap={100}
-            capNarrow={30}
             empty={emptyFor(
               board.outside.markets === 0
                 ? t(
@@ -591,7 +589,6 @@ export default function OpportunitiesPage() {
             sort={sort}
             onSort={onSort}
             cap={100}
-            capNarrow={30}
             empty={emptyFor(t("现在没有领先一边到 90¢、算得出年化的市场。"))}
           />
         );
@@ -606,7 +603,6 @@ export default function OpportunitiesPage() {
             sort={sort}
             onSort={onSort}
             cap={100}
-            capNarrow={30}
             empty={emptyFor(
               t(
                 "过去 24 小时没有「可跟」结论、价格又在 5¢ 到 95¢ 之间的市场。追价门槛定下来之前，结论都是不评。",

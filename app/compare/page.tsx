@@ -743,7 +743,6 @@ export default function ComparePage() {
               onSort={(s) => patch({ sort: s })}
               empty={empty}
               cap={100}
-              capNarrow={30}
               exportable={false}
               toolbar={
                 <>
