@@ -1,6 +1,7 @@
 // /record「看到消息时跟单」面板（拆单聚合 S26，P24）每一格写什么。纯函数，有测试；读数在
 // lib/orders/followLive.ts，面板在 ./FollowLivePanel.tsx。报告里的 null 画成灰色的「—」，不当 0。
 
+import type { AlertFollowReport } from "../../lib/alertFollow";
 import type { FollowLiveSummary } from "../../lib/orders/followLive";
 import type { FollowSide, RetentionKey } from "../../lib/orders/followReport";
 import type { TFn } from "../markets/marketColumns";
@@ -121,6 +122,53 @@ export function priceRows(
       hitDiff: ppText(s.cost.hit, t),
     },
   ];
+}
+
+/** 逐笔提醒那张表（R9）：读到盘口的提醒一条都没有就不画。 */
+export const hasAlertFollow = (a: AlertFollowReport | undefined): boolean =>
+  a != null && a.groups.some((g) => g.read > 0);
+
+/** 逐笔提醒每一类一行；这段时间一条提醒都没有的那一类不列。 */
+export function alertFollowRows(
+  a: AlertFollowReport,
+  t: TFn,
+): {
+  key: string;
+  name: string;
+  hint: string;
+  read: string;
+  readHint: string | null;
+  hit: { main: string; lines: string[]; small: boolean };
+  atAsk: string | null;
+  atWhale: string | null;
+  cost: string | null;
+}[] {
+  return a.groups
+    .filter((g) => g.alerts > 0)
+    .map((g) => {
+      const hit = hitCell(g.atAsk, a.minSample, t);
+      const implied = pct(g.implied);
+      return {
+        key: g.kind,
+        name: g.kind === "smart" ? t("聪明钱提醒") : t("大额提醒"),
+        hint:
+          g.lagSec == null
+            ? ""
+            : t("提醒后 {n} 秒读到盘口（中位数）", { n: Math.round(g.lagSec) }),
+        read: count(g.read),
+        readHint:
+          g.read < g.alerts ? t("共 {n} 条", { n: count(g.alerts) }) : null,
+        hit: implied
+          ? {
+              ...hit,
+              lines: [t("按卖一价该赢 {p}", { p: implied }), ...hit.lines],
+            }
+          : hit,
+        atAsk: retCell(g.atAsk),
+        atWhale: retCell(g.atWhale),
+        cost: ppText(g.cost, t),
+      };
+    });
 }
 
 /** 保留率分组的名字。 */

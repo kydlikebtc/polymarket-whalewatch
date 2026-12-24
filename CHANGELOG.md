@@ -39,6 +39,15 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — The alert record at the price a reader could get
+
+- `/record` scored alerts at the whale's own fill price, which nobody reading the alert can get. "Following when the
+  message arrives" now opens with a table for per-fill alerts: for each large and smart-money buy alert of the last 30
+  days, the best ask read right after it went out, the hit rate against what that ask implied, and the return per $1 at
+  the ask next to the return at the whale's price. The difference is the cost of following.
+- The readings were already being collected for the follow verdicts, so the table has data from the first day. The
+  existing record is unchanged. Fewer than 30 decided alerts shows a count, not a rate.
+
 ### 2026-12-24 — A strategy whose rules are re-derived every week
 
 - A new paper strategy, 分段优选 (Segment Pick), follows smart-money buys only in the slices where they have actually won
