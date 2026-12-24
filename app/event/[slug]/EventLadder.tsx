@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../../Link";
 import { useEffect, useState } from "react";
 import type { LadderView } from "../../../lib/ladderBoard";
 import type { EventPerp } from "../../../lib/perps/pairs";
@@ -53,7 +54,7 @@ function LadderBlock({
   );
   const label = (cid: string, text: string) => (
     <span className="ladder-label">
-      <a href={`/market/${cid}`}>{text}</a> {tags(cid)}
+      <SiteA href={`/market/${cid}`}>{text}</SiteA> {tags(cid)}
     </span>
   );
 

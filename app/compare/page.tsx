@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import {
   useCallback,
   useEffect,
@@ -230,7 +231,7 @@ export default function ComparePage() {
         sortValue: (r) => r.eventTitle,
         render: (r) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={
                 r.eventSlug
                   ? `/event/${encodeURIComponent(r.eventSlug)}`
@@ -243,7 +244,7 @@ export default function ComparePage() {
               }
             >
               {r.eventTitle}
-            </a>
+            </SiteA>
             {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
             <div className="mk-cell__sub">
               <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
@@ -277,7 +278,7 @@ export default function ComparePage() {
         sortValue: (r) => sideLabel(r),
         render: (r) => (
           <span className="cell-stack cell-stack--start">
-            <a
+            <SiteA
               className="cp-label"
               href={`/market/${r.conditionId}`}
               target="_blank"
@@ -285,7 +286,7 @@ export default function ComparePage() {
               title={r.marketTitle ?? t("新标签打开市场卡")}
             >
               {sideLabel(r)}
-            </a>
+            </SiteA>
             <span className="cell-sub cp-label" title={r.ticker}>
               {kalshiSideLabel(r) ?? t("Kalshi 同名")}
             </span>

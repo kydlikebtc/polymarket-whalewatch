@@ -78,7 +78,7 @@ export function TradeBubbles({
   /** 这一批是按订单的:一个泡泡一张合单。 */
   byOrder?: boolean;
 }) {
-  const { t, lang } = useLang();
+  const { t, lang, localPath } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const [box, boxWidth] = useElementWidth();
   const cap =
@@ -319,7 +319,11 @@ export function TradeBubbles({
           onOpen={(i) => {
             const cid = drawn[i]?.conditionId;
             if (cid) {
-              window.open(`/market/${cid}`, "_blank", "noopener,noreferrer");
+              window.open(
+                localPath(`/market/${cid}`),
+                "_blank",
+                "noopener,noreferrer",
+              );
             }
           }}
         />

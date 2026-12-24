@@ -13,6 +13,7 @@
 // 文字克制:卡上只留「不读就会把数字读错」的告诫(卡底两条说明条各压一行)。
 // 指标的完整定义(「池内前 X%」怎么换算、分位含不含自身)进 title;完整方法论、
 // 免责与「不是入池申请」在 /guide#selftest,不占卡面。
+import { SiteA } from "./Link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { useLang } from "./i18n";
@@ -381,9 +382,9 @@ export function SelfTestVerdictCard({ data }: { data: SelfTestResponse }) {
           alignItems: "center",
         }}
       >
-        <a className="ds-btn" href={`/wallet/${data.address}`}>
+        <SiteA className="ds-btn" href={`/wallet/${data.address}`}>
           {t("查看完整档案 →")}
-        </a>
+        </SiteA>
         <button className="ds-btn" onClick={copyEmbed}>
           {copied ? t("已复制") : t("复制嵌入卡代码")}
         </button>

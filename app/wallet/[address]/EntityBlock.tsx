@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../../Link";
 import { useEffect, useState } from "react";
 import type { WalletEntityResponse } from "../../api/wallet/[address]/entity/route";
 import { useLang } from "../../i18n";
@@ -55,13 +56,13 @@ export default function EntityBlock({ address }: { address: string }) {
         {others.map((w, i) => (
           <span key={w}>
             {i > 0 ? " · " : ""}
-            <a className="num" href={`/wallet/${w}`}>
+            <SiteA className="num" href={`/wallet/${w}`}>
               {shortAddr(w)}
-            </a>
+            </SiteA>
           </span>
         ))}
         {" · "}
-        <a href={compareHref(c, self)}>{t("并排对比")}</a>
+        <SiteA href={compareHref(c, self)}>{t("并排对比")}</SiteA>
       </div>
       {c.evidence.map((e, i) => {
         const x = evidenceText(e, t, self);

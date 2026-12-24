@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import {
   useCallback,
   useEffect,
@@ -296,7 +297,7 @@ export default function MarketsPage() {
         render: (e) => (
           <div className="mk-cell">
             <div className="mk-cell__body">
-              <a
+              <SiteA
                 href={
                   e.eventSlug
                     ? `/event/${e.eventSlug}`
@@ -309,7 +310,7 @@ export default function MarketsPage() {
                 }
               >
                 {e.title || e.eventSlug || e.key}
-              </a>
+              </SiteA>
               <div className="mk-cell__sub">
                 <span>{catLabelFineT(t, e.category, e.subcategory)}</span>
               </div>
@@ -394,14 +395,14 @@ export default function MarketsPage() {
           },
         ],
         render: (e) => (
-          <a
+          <SiteA
             href={`/market/${e.lead.conditionId}`}
             target="_blank"
             rel="noreferrer"
             title={t("新标签打开市场卡")}
           >
             {e.lead.title || e.lead.slug || e.lead.conditionId}
-          </a>
+          </SiteA>
         ),
       },
       {

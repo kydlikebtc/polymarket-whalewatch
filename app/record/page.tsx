@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useEffect, useState } from "react";
 import type { RecordFeed, RecordFeedStrategy } from "../../lib/recordFeed";
 import { formatRecordLine } from "../../lib/signalRecord";
@@ -228,7 +229,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
             {/* 空态给内容也给出路 —— 一行说完:是什么状态、去哪儿看 */}
             <div>
               {t("尚无结算样本 —— 结算回填后此表开始记账;全量纸面履历见")}{" "}
-              <a href="/follow">{t("策略中心")}</a>
+              <SiteA href="/follow">{t("策略中心")}</SiteA>
               {t("。")}
             </div>
           </div>
@@ -309,7 +310,7 @@ export default function RecordPage() {
         <div className="ds-empty">
           <div>
             {t("尚无公开发布的信号 —— 台账静默积累中;全量纸面履历见")}{" "}
-            <a href="/follow">{t("策略中心")}</a>
+            <SiteA href="/follow">{t("策略中心")}</SiteA>
             {t("。")}
           </div>
         </div>

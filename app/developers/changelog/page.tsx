@@ -7,18 +7,21 @@ import {
   InlineMd,
   readRepoFile,
 } from "../shared";
+import { langMetadata } from "../../langMeta";
 
 // API 更新日志(Y30,T23):直接读 docs/api-access.md §16「变更记录」,不另写一份 —— 两份必然漂移。
 // 正文是中文(和接口文档同一份);英文页只把页头和说明翻过来。
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "API changelog — API 更新日志",
-  description:
-    "Every change to the WhaleWatch API, newest first, read straight from the API reference's change record. 接口的每一次改动，新的在前。",
-  alternates: { canonical: "/developers/changelog" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return langMetadata({
+    title: "API changelog — API 更新日志",
+    description:
+      "Every change to the WhaleWatch API, newest first, read straight from the API reference's change record. 接口的每一次改动，新的在前。",
+    alternates: { canonical: "/developers/changelog" },
+  });
+}
 
 export default async function Page() {
   const { t, lang } = await devLang();

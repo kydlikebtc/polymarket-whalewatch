@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   FollowRow,
@@ -157,14 +158,14 @@ export default function OpportunitiesPage() {
       ],
       render: (r) => (
         <div className="mk-cell__body">
-          <a
+          <SiteA
             href={`/market/${r.conditionId}`}
             target="_blank"
             rel="noreferrer"
             title={t("新标签打开市场卡")}
           >
             {r.title ?? r.conditionId.slice(0, 10)}
-          </a>
+          </SiteA>
           <div className="mk-cell__sub">
             <span>{catLabelFineT(t, r.category, r.subcategory)}</span>
             {r.eventTitle && r.eventTitle !== r.title ? (
@@ -176,7 +177,7 @@ export default function OpportunitiesPage() {
             {r.more > 0 && r.eventSlug ? (
               <>
                 {" "}
-                <a
+                <SiteA
                   href={`/event/${encodeURIComponent(r.eventSlug)}`}
                   target="_blank"
                   rel="noreferrer"
@@ -185,7 +186,7 @@ export default function OpportunitiesPage() {
                   )}
                 >
                   {t("同场还有 {n} 个", { n: count(r.more) })}
-                </a>
+                </SiteA>
               </>
             ) : null}
           </div>
@@ -209,13 +210,13 @@ export default function OpportunitiesPage() {
       csv: [{ label: t("阶梯倒挂"), value: (r) => r.ladder?.edge ?? null }],
       render: (r) =>
         r.ladder ? (
-          <a
+          <SiteA
             href={`/event/${encodeURIComponent(r.ladder.eventSlug)}`}
             target="_blank"
             rel="noreferrer"
           >
             +{priceCents(r.ladder.edge)}
-          </a>
+          </SiteA>
         ) : (
           <Dash />
         ),

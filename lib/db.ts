@@ -47,6 +47,10 @@ import { initializeRewardsSchema } from "./rewardsSchema";
 export const ALERT_MARKET_EXPR =
   "lower(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.conditionId') END)";
 
+/** 同上,按成交的钱包查(idx_alerts_wallet):钱包页每次打开都要数近 30 天的提醒,爬虫一天开几千次(R15)。 */
+export const ALERT_WALLET_EXPR =
+  "lower(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.proxyWallet') END)";
+
 /**
  * 给按天存档里还没有事件 slug 的行补上(加列那一次,见上)。一个 condition_id 在几张表里的
  * slug 取哪个都一样(市场只属于一个事件),先放进一张带主键的临时表再一次更新,不做逐行子查询
@@ -128,6 +132,7 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS skill_pool_daily (day TEXT NOT NULL, wallet TEXT NOT NULL, nc INTEGER NOT NULL, n_rows INTEGER NOT NULL, edge REAL NOT NULL, shrunk REAL NOT NULL, eligible INTEGER NOT NULL, computed_at INTEGER NOT NULL, PRIMARY KEY (day, wallet));
     CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at);
     CREATE INDEX IF NOT EXISTS idx_alerts_market ON alerts(${ALERT_MARKET_EXPR}, created_at);
+    CREATE INDEX IF NOT EXISTS idx_alerts_wallet ON alerts(${ALERT_WALLET_EXPR}, created_at);
     CREATE INDEX IF NOT EXISTS idx_candidates_evidence_ts ON wallet_candidates(evidence_ts);
     CREATE INDEX IF NOT EXISTS idx_market_tilt_history_ts ON market_tilt_history(ts);
     CREATE INDEX IF NOT EXISTS idx_upstream_calls_bucket ON upstream_calls(bucket);
@@ -1032,10 +1037,7 @@ export function openDb(path = "data.sqlite") {
       // v7(R8,2026-12-24):「分段优选」。规则不写在这里 —— 每周用最近 50 天重推一次
       // (lib/segmentPass.ts),前 35 天和后 15 天都成立的才进来;一条都没有时这一档不开仓。
       // source 用新值,老代码不认识就整条跳过,回滚时不会变成别的档。
-      [
-        "分段优选",
-        { source: "segment", minPrice: 0.05, sizeUsd: 500 },
-      ],
+      ["分段优选", { source: "segment", minPrice: 0.05, sizeUsd: 500 }],
     ];
     for (const [name, params] of seeds) {
       ins.run(name, JSON.stringify(params), now);

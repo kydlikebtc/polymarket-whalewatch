@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import { useState } from "react";
 import {
   FLAT_PRICE_DIFF,
@@ -276,14 +276,14 @@ export function MoversPanel({
               >
                 <span className="mv-row__rank">{i + 1}</span>
                 <div className="mv-row__main">
-                  <a
+                  <SiteA
                     href={`/market/${m.conditionId}`}
                     target="_blank"
                     rel="noreferrer"
                     title={t("新标签打开市场卡")}
                   >
                     {m.title || m.conditionId}
-                  </a>
+                  </SiteA>
                   <div className="mv-row__sub">
                     <span>{catLabelFineT(t, m.category, m.subcategory)}</span>{" "}
                     <span>
@@ -340,14 +340,14 @@ export function MoversPanel({
             <li key={s.conditionId} className="mv-row">
               <span className="mv-row__rank">{i + 1}</span>
               <div className="mv-row__main">
-                <a
+                <SiteA
                   href={`/market/${s.conditionId}`}
                   target="_blank"
                   rel="noreferrer"
                   title={t("新标签打开市场卡")}
                 >
                   {s.title || s.conditionId}
-                </a>
+                </SiteA>
                 <div className="mv-row__sub">
                   <span>{catLabelFineT(t, s.category, s.subcategory)}</span>{" "}
                   <span>{t("24h 成交 {usd}", { usd: usdShort(s.vol24) })}</span>{" "}

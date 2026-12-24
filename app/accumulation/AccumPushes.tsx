@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useEffect, useState } from "react";
 import type { AccumPushesResponse } from "../api/accumulation/pushes/route";
 import { useLang } from "../i18n";

@@ -1,3 +1,4 @@
+import { SiteA } from "../Link";
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ import {
 import { openDb } from "../../lib/db";
 import {
   LANG_COOKIE,
-  pickLang,
+  requestLang,
   translate,
   type Lang,
   type TParams,
@@ -27,6 +28,7 @@ import { siteBase } from "../../lib/seo";
 import { strategyEn } from "../../lib/xComposer";
 import { PageHead, StatCard } from "../ui";
 import DocScrollSpy from "./DocScrollSpy";
+import { langMetadata } from "../langMeta";
 
 // 订阅者接入文档的站内入口 —— 运营者签发 key 后把这个 URL 一并发过去。
 //
@@ -59,15 +61,17 @@ import DocScrollSpy from "./DocScrollSpy";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
+export async function generateMetadata(): Promise<Metadata> {
+  return langMetadata({
   title: "Signals API — 接入文档",
   description:
-    "WhaleWatch 信号 API 的接入说明：鉴权、tier 语义、响应结构、数据类型与格式、失败语义与拉取频率。",
+    "How to connect to the WhaleWatch API: keys, plans, response shapes, data formats, failure behaviour and polling rates. WhaleWatch 信号 API 的接入说明：鉴权、tier 语义、响应结构、数据类型与格式、失败语义与拉取频率。",
   // canonical 要自己写:不写就沿用根布局的「/」。
   alternates: { canonical: "/api-docs" },
   // 内部对接文档,不进搜索索引。
   robots: { index: false, follow: false },
-};
+});
+}
 
 const DOC_PATH = join(process.cwd(), "docs", "api-access.md");
 
@@ -211,7 +215,7 @@ function renderPieces(pieces: Inline[], keyPrefix: string, opts?: InlineOpts) {
         );
       case "link":
         return (
-          <a
+          <SiteA
             href={piece.href}
             key={key}
             // 站外链接新标签打开并切断 opener 引用。
@@ -220,7 +224,7 @@ function renderPieces(pieces: Inline[], keyPrefix: string, opts?: InlineOpts) {
               : {})}
           >
             {piece.text}
-          </a>
+          </SiteA>
         );
       default:
         return <span key={key}>{piece.text}</span>;
@@ -696,9 +700,9 @@ function EnglishOverview({ t }: { t: T }) {
 }
 
 export default async function ApiDocsPage() {
-  const lang = pickLang(
+  const lang = requestLang(
     (await cookies()).get(LANG_COOKIE)?.value,
-    (await headers()).get("accept-language"),
+    await headers(),
   );
   const t: T = (zh, params) => translate(DICT, lang, zh, params);
   let md: string;

@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import {
   useCallback,
   useEffect,
@@ -259,7 +260,7 @@ export default function PositionsSection({
                 {watched ? "★" : "☆"}
               </button>
               <div className="mk-cell__body">
-                <a
+                <SiteA
                   href={`/market/${r.conditionId}`}
                   target="_blank"
                   rel="noreferrer"
@@ -270,12 +271,12 @@ export default function PositionsSection({
                   }
                 >
                   {label.main}
-                </a>
+                </SiteA>
                 {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
                 <div className="mk-cell__sub">
                   {label.event && r.eventSlug ? (
                     <>
-                      <a
+                      <SiteA
                         className="mk-cell__event"
                         href={`/event/${r.eventSlug}`}
                         target="_blank"
@@ -283,7 +284,7 @@ export default function PositionsSection({
                         title={t("新标签打开事件页")}
                       >
                         {label.event}
-                      </a>{" "}
+                      </SiteA>{" "}
                     </>
                   ) : null}
                   <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}

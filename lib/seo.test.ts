@@ -6,8 +6,10 @@ import {
   isValidConditionId,
   buildWalletSeoSummary,
   buildMarketSeoSummary,
-  sitemapWalletEntries,
-  sitemapMarketEntries,
+  bothLanguages,
+  sitemapEventPages,
+  sitemapMarketPages,
+  sitemapWalletPages,
   llmsTxt,
 } from "./seo";
 
@@ -183,61 +185,103 @@ describe("buildMarketSeoSummary", () => {
   });
 });
 
-describe("sitemap entries", () => {
-  it("wallets = smart_wallets ∪ wallet_stats(settled≥5)，去重小写、格式校验、带 lastModified", () => {
+describe("sitemap pages", () => {
+  /** 一个钱包在一个市场上的几条提醒。 */
+  const alerts = (
+    db: DB,
+    n: number,
+    p: { conditionId?: string; proxyWallet?: string },
+    ts = NOW - 100,
+  ) => {
+    for (let i = 0; i < n; i++) {
+      insertAlert(
+        db,
+        `${p.conditionId}-${p.proxyWallet}-${ts}-${i}`,
+        { conditionId: CID, title: "A", proxyWallet: ADDR, ...p },
+        ts - i,
+      );
+    }
+  };
+  const w = (i: number) => "0x" + i.toString(16).padStart(40, "0");
+
+  it("钱包:白名单的都列;不在白名单的要已结算仓够、提醒也够", () => {
     const db = openDb(":memory:");
-    db.prepare(
-      "INSERT INTO smart_wallets (address, score, updated_at) VALUES (?, 90, ?)",
-    ).run(ADDR, NOW);
-    // 同一钱包大小写混写:去重。
-    db.prepare(
-      "INSERT INTO wallet_stats (wallet, settled_count, fetched_at) VALUES (?, 10, ?)",
-    ).run(ADDR, NOW - 100);
-    const thin = "0x" + "11".repeat(20);
-    db.prepare(
-      "INSERT INTO wallet_stats (wallet, settled_count, fetched_at) VALUES (?, 2, ?)",
-    ).run(thin, NOW);
-    const junk = "not-an-address";
-    db.prepare(
-      "INSERT INTO smart_wallets (address, score, updated_at) VALUES (?, 50, ?)",
-    ).run(junk, NOW);
-    const entries = sitemapWalletEntries(db, "https://x.example", NOW);
-    expect(entries).toHaveLength(1);
-    expect(entries[0].url).toBe(`https://x.example/wallet/${ADDR}`);
-    expect(entries[0].lastModified).toBeInstanceOf(Date);
+    const smart = db.prepare(
+      "INSERT INTO smart_wallets (address, score, is_whitelist, updated_at) VALUES (?, 90, ?, ?)",
+    );
+    smart.run(ADDR, 1, NOW);
+    smart.run("not-an-address", 1, NOW);
+    smart.run(w(1), 0, NOW); // 池里的候选,没进白名单
+    const stats = db.prepare(
+      "INSERT INTO wallet_stats (wallet, settled_count, fetched_at) VALUES (?, ?, ?)",
+    );
+    stats.run(ADDR, 50, NOW); // 重复,只列一次
+    stats.run(w(2), 20, NOW - 5);
+    stats.run(w(3), 19, NOW); // 仓位不够
+    stats.run(w(4), 80, NOW); // 提醒不够
+    alerts(db, 3, { proxyWallet: w(2) });
+    alerts(db, 3, { proxyWallet: w(3) });
+    alerts(db, 2, { proxyWallet: w(4) });
+    alerts(db, 5, { proxyWallet: w(4) }, NOW - 200 * 86_400); // 窗口外
+    expect(sitemapWalletPages(db, NOW)).toMatchObject([
+      { path: `/wallet/${w(2)}`, lastModified: new Date((NOW - 5) * 1000) },
+      { path: `/wallet/${ADDR}` },
+    ]);
   });
-  it("markets = 近180天有告警的市场，按最近告警排序", () => {
+
+  it("市场:近 180 天至少三条提醒,最近报过的在前", () => {
     const db = openDb(":memory:");
     const cid2 = "0x" + "ef".repeat(32);
-    insertAlert(
-      db,
-      "a",
-      { conditionId: CID, title: "A", proxyWallet: ADDR },
-      NOW - 100,
-    );
-    insertAlert(
-      db,
-      "b",
-      { conditionId: cid2, title: "B", proxyWallet: ADDR },
-      NOW - 50,
-    );
-    insertAlert(
-      db,
-      "c",
-      { conditionId: CID, title: "A", proxyWallet: ADDR },
-      NOW - 200 * 86400,
-    ); // 窗口外仍有窗口内的 a
-    insertAlert(
-      db,
-      "junk",
-      { conditionId: "bad", title: "J", proxyWallet: ADDR },
-      NOW - 10,
-    );
-    const entries = sitemapMarketEntries(db, "https://x.example", NOW);
-    expect(entries.map((e) => e.url)).toEqual([
-      `https://x.example/market/${cid2}`,
-      `https://x.example/market/${CID}`,
+    alerts(db, 3, { conditionId: CID }, NOW - 500);
+    alerts(db, 3, { conditionId: cid2.toUpperCase().replace("0X", "0x") });
+    alerts(db, 2, { conditionId: "0x" + "12".repeat(32) });
+    alerts(db, 4, { conditionId: "bad" });
+    expect(sitemapMarketPages(db, NOW).map((p) => p.path)).toEqual([
+      `/market/${cid2}`,
+      `/market/${CID}`,
     ]);
+  });
+
+  it("事件:快照里至少两个市场的,按事件成交排;短线涨跌盘不列", () => {
+    const db = openDb(":memory:");
+    const put = db.prepare(
+      "INSERT INTO market_latest (condition_id, rank, seen_at, event_slug, event_vol24, short_window) VALUES (?, 1, ?, ?, ?, ?)",
+    );
+    put.run("a1", NOW, "small", 10, 0);
+    put.run("a2", NOW, "small", 10, 0);
+    put.run("b1", NOW, "big", 90, 0);
+    put.run("b2", NOW, "big", 90, 0);
+    put.run("c1", NOW, "single", 500, 0);
+    put.run("d1", NOW, "btc-updown", 900, 1);
+    put.run("d2", NOW, "btc-updown", 900, 1);
+    put.run("e1", NOW - 3 * 86_400, "old", 900, 0);
+    put.run("e2", NOW - 3 * 86_400, "old", 900, 0);
+    expect(sitemapEventPages(db).map((p) => p.path)).toEqual([
+      "/event/big",
+      "/event/small",
+    ]);
+  });
+
+  it("一页列成中英两个网址,各自写明对方;没有英文网址的不列", () => {
+    const [zh, en, ...rest] = bothLanguages("https://x.example", [
+      { path: "/markets", priority: 0.8 },
+      { path: "/me" },
+    ]);
+    expect(rest).toEqual([]);
+    expect([zh.url, en.url]).toEqual([
+      "https://x.example/markets",
+      "https://x.example/en/markets",
+    ]);
+    expect(zh.priority).toBe(0.8);
+    expect(zh.alternates).toEqual(en.alternates);
+    expect(en.alternates.languages).toEqual({
+      zh: "https://x.example/markets",
+      en: "https://x.example/en/markets",
+      "x-default": "https://x.example/en/markets",
+    });
+    expect(bothLanguages("https://x.example", [{ path: "/" }])[0].url).toBe(
+      "https://x.example",
+    );
   });
 });
 
@@ -256,11 +300,11 @@ describe("llmsTxt", () => {
     const txt = llmsTxt(db, "https://x.example");
     expect(txt.startsWith("# WhaleWatch")).toBe(true);
     expect(txt).toContain("> ");
-    expect(txt).toContain("https://x.example/follow");
-    expect(txt).toContain("https://x.example/glossary");
+    expect(txt).toContain("https://x.example/en/follow");
+    expect(txt).toContain("https://x.example/en/glossary");
     expect(txt).toContain("https://x.example/api-docs/openapi.json");
-    expect(txt).toContain("https://x.example/indices");
-    expect(txt).toContain("https://x.example/recap");
+    expect(txt).toContain("https://x.example/en/indices");
+    expect(txt).toContain("https://x.example/en/recap");
     expect(txt).toContain("1 tracked smart-money wallets");
     expect(txt).toContain("Not financial advice");
   });

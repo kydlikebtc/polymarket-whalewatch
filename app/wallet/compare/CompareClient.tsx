@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../../Link";
 import { useCallback, useEffect, useState } from "react";
 import type { WalletCompareResponse } from "../../../lib/walletCompare";
 import { LAYER_KEYS, layerCells, layerLabel } from "../../recordLayersView";

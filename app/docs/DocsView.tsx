@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import type { CSSProperties, ReactNode } from "react";
 import {
   DOCS_GROUPS,

@@ -41,7 +41,7 @@ const NARROW_WALLETS = 6;
 const LEGEND_STEPS = [-1, -0.4, -0.1, 0, 0.1, 0.4, 1];
 
 export function HoldingsMap({ map }: { map: MapData | null | undefined }) {
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const [by, setBy] = useState<MapGrouping>("cat");
   const [shown, setShown] = useState<number | null>(null);
   const onShown = useCallback((n: number) => setShown(n), []);
@@ -106,7 +106,7 @@ export function HoldingsMap({ map }: { map: MapData | null | undefined }) {
         sub: `${usdShort(g.valueUsd)} ${pctText(pnlPct(g))}`,
         onPick: () =>
           window.open(
-            `/wallet/${g.wallet.toLowerCase()}`,
+            localPath(`/wallet/${g.wallet.toLowerCase()}`),
             "_blank",
             "noopener,noreferrer",
           ),

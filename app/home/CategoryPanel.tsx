@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import type { Overview } from "../../lib/overview";
 import { filterCatKey } from "../../lib/siteFilterRules";
 import { Sparkline } from "../charts/Sparkline";

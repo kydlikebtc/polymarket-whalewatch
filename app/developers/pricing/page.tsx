@@ -1,3 +1,4 @@
+import { SiteA } from "../../Link";
 import type { Metadata } from "next";
 import { TG_CHANNEL_URL } from "../../docs";
 import { API_PLAN_LABEL, type ApiPlan } from "../../../lib/apiPlans";
@@ -10,18 +11,21 @@ import {
 import { PageHead } from "../../ui";
 import { BuyButton, FreeKeyButton } from "../BuyButton";
 import { DevNav, devLang, type DevT } from "../shared";
+import { langMetadata } from "../../langMeta";
 
 // API 价格页(Y30,T23):五个套餐此刻的值(管理页改的就是这一份),每个套餐一个按钮。按钮规则在
 // lib/developerPricing.ts;Business 跟着条款闸 api_business_open(默认关,关着是「联系我们」)。
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "API pricing — API 价格",
-  description:
-    "WhaleWatch API plans: Free, Hobby, Pro, Business and Enterprise — rate limits, data depth, realtime signals, live stream, webhooks and commercial use. 五个 API 套餐的限速、历史深度和能力。",
-  alternates: { canonical: "/developers/pricing" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return langMetadata({
+    title: "API pricing — API 价格",
+    description:
+      "WhaleWatch API plans: Free, Hobby, Pro, Business and Enterprise — rate limits, data depth, realtime signals, live stream, webhooks and commercial use. 五个 API 套餐的限速、历史深度和能力。",
+    alternates: { canonical: "/developers/pricing" },
+  });
+}
 
 const DEPTH_TEXT: Record<DataPlan, string> = {
   free: "日线，近 7 天",
@@ -156,7 +160,7 @@ export default async function Page() {
           </li>
           <li>
             {t("限速、错误码和字段见完整文档的第 26 节。")}{" "}
-            <a href="/api-docs">/api-docs</a>
+            <SiteA href="/api-docs">/api-docs</SiteA>
           </li>
         </ul>
       </div>

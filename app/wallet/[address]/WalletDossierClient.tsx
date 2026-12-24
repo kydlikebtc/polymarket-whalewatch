@@ -1,4 +1,5 @@
 "use client";
+import { SiteA } from "../../Link";
 import { WatchButton } from "../../WatchButton";
 
 import {
@@ -807,9 +808,9 @@ export default function WalletPage() {
         actions={
           <>
             <WatchButton wallet={address} />
-            <a className="ds-btn" href={`/wallet/compare?w=${address}`}>
+            <SiteA className="ds-btn" href={`/wallet/compare?w=${address}`}>
               {t("对比")}
-            </a>
+            </SiteA>
             <a
               className="ds-btn"
               href={profileUrl(address)}
@@ -1253,9 +1254,9 @@ export default function WalletPage() {
                       d: alertWindowDays,
                     })}
                     <div style={{ marginTop: "var(--s-2)" }}>
-                      <a className="ds-btn ds-btn--sm" href="/alerts">
+                      <SiteA className="ds-btn ds-btn--sm" href="/alerts">
                         {t("看全站实时告警")}
-                      </a>
+                      </SiteA>
                     </div>
                   </div>
                 </div>

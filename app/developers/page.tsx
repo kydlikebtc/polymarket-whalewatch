@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "../Link";
 import { siteBase } from "../../lib/seo";
 import { PageHead } from "../ui";
 import { DevNav, devLang, EXAMPLES, readRepoFile } from "./shared";

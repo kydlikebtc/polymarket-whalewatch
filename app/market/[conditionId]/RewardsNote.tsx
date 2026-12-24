@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../../Link";
 import { useEffect, useState } from "react";
 import type { MarketRewardsResponse } from "../../api/market/[conditionId]/rewards/route";
 import { count } from "../../format";

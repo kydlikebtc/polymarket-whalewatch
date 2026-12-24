@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useEffect, useState } from "react";
 import { SUBS, TABS, hasSubs, type SubTab, type TabId } from "./navigation";
 

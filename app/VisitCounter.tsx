@@ -1,15 +1,15 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { routeOf } from "../lib/pageRoutes";
+import { useSitePath } from "./i18n";
 
 // 打开一页就给这一种页面加一次(下一轮优化 R14)。发出去的只有页面的样子,比如 /wallet/[address],
 // 看的是哪个钱包留在浏览器里。不写 cookie,不编访客号。自动化浏览器、存过管理令牌的浏览器(站长自己)
 // 不数。
 export function VisitCounter() {
-  const pathname = usePathname();
-  const route = pathname ? routeOf(pathname) : null;
+  const pathname = useSitePath();
+  const route = routeOf(pathname);
   useEffect(() => {
     if (route == null || navigator.webdriver) return;
     try {

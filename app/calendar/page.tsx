@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import {
   useCallback,
   useEffect,
@@ -293,7 +294,7 @@ export default function CalendarPage() {
         ],
         render: (e) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={
                 e.eventSlug
                   ? `/event/${encodeURIComponent(e.eventSlug)}`
@@ -306,7 +307,7 @@ export default function CalendarPage() {
               }
             >
               {e.title || e.key}
-            </a>
+            </SiteA>
             {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
             <div className="mk-cell__sub">
               <Tag>{e.kind === "start" ? t("开赛") : t("截止")}</Tag>{" "}
@@ -442,18 +443,18 @@ export default function CalendarPage() {
         ],
         render: (s) => (
           <div className="mk-cell__body">
-            <a
+            <SiteA
               href={`/market/${s.conditionId}`}
               target="_blank"
               rel="noreferrer"
               title={t("新标签打开市场卡")}
             >
               {s.title || s.conditionId}
-            </a>
+            </SiteA>
             <div className="mk-cell__sub">
               <span>{catLabelFineT(t, s.category, s.subcategory)}</span>{" "}
               {s.eventSlug && s.eventTitle && s.eventTitle !== s.title ? (
-                <a
+                <SiteA
                   className="mk-cell__event"
                   href={`/event/${encodeURIComponent(s.eventSlug)}`}
                   target="_blank"
@@ -461,7 +462,7 @@ export default function CalendarPage() {
                   title={t("新标签打开事件页")}
                 >
                   {s.eventTitle}
-                </a>
+                </SiteA>
               ) : null}
             </div>
           </div>

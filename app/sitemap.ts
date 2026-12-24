@@ -1,9 +1,12 @@
 import type { MetadataRoute } from "next";
-import { openDb } from "../lib/db";
+import { openDb, type DB } from "../lib/db";
 import {
+  bothLanguages,
   siteBase,
-  sitemapMarketEntries,
-  sitemapWalletEntries,
+  sitemapEventPages,
+  sitemapMarketPages,
+  sitemapWalletPages,
+  type SitemapPage,
 } from "../lib/seo";
 import { publicIndexDefs } from "../lib/indexBoard";
 import { listWeeklyArchives, weekSlug } from "../lib/weeklyArchive";
@@ -84,54 +87,56 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   // 是自相矛盾的。页面仍可直达,只是不做站外推广。
 ];
 
+// 一次要数近 180 天的提醒,爬虫又会反复来取:进程里留 10 分钟。
+const KEEP_MS = 10 * 60_000;
+let kept: { at: number; entries: MetadataRoute.Sitemap } | null = null;
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = siteBase();
-  const nowSec = Math.floor(Date.now() / 1000);
+  if (kept && Date.now() - kept.at < KEEP_MS) return kept.entries;
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
-  const wallets = sitemapWalletEntries(db, base, nowSec);
-  const markets = sitemapMarketEntries(db, base, nowSec);
-  const weeks = listWeeklyArchives(db);
-  const indices = publicIndexDefs(db);
-  const recaps = recapSlugs(db);
-  const perps = perpsSlugs(db);
+  try {
+    const entries = bothLanguages(
+      siteBase(),
+      sitemapPages(db, Math.floor(Date.now() / 1000)),
+    );
+    kept = { at: Date.now(), entries };
+    return entries;
+  } finally {
+    db.close();
+  }
+}
+
+function sitemapPages(db: DB, nowSec: number): SitemapPage[] {
   return [
     ...STATIC_PAGES.map((p) => ({
-      url: `${base}${p.path === "/" ? "" : p.path}` || base,
-      priority: p.priority,
+      ...p,
       changeFrequency: "hourly" as const,
     })),
-    ...markets.map((e) => ({
-      ...e,
-      changeFrequency: "hourly" as const,
-      priority: 0.5,
-    })),
-    ...wallets.map((e) => ({
-      ...e,
-      changeFrequency: "daily" as const,
-      priority: 0.4,
-    })),
+    ...sitemapEventPages(db),
+    ...sitemapMarketPages(db, nowSec),
+    ...sitemapWalletPages(db, nowSec),
     // 指数页一天多一个点。没公开的指数(新钱包押冷门数,开关关着)不列。
-    ...indices.map((d) => ({
-      url: `${base}/indices/${d.slug}`,
+    ...publicIndexDefs(db).map((d) => ({
+      path: `/indices/${d.slug}`,
       changeFrequency: "daily" as const,
       priority: 0.6,
     })),
     // 永续品种页:已下架的不列。
-    ...perps.map((slug) => ({
-      url: `${base}/perps/${slug}`,
+    ...perpsSlugs(db).map((slug) => ({
+      path: `/perps/${slug}`,
       changeFrequency: "hourly" as const,
       priority: 0.4,
     })),
     // 复盘定稿后不再变。
-    ...recaps.map((r) => ({
-      url: `${base}/recap/${r.slug}`,
+    ...recapSlugs(db).map((r) => ({
+      path: `/recap/${r.slug}`,
       lastModified: new Date(r.frozenAt * 1000),
       changeFrequency: "yearly" as const,
       priority: 0.5,
     })),
     // 冻结了就不再变。
-    ...weeks.map((w) => ({
-      url: `${base}/weekly/${weekSlug(w.weekStart)}`,
+    ...listWeeklyArchives(db).map((w) => ({
+      path: `/weekly/${weekSlug(w.weekStart)}`,
       lastModified: new Date((w.weekStart + 7 * 86_400 + 3600) * 1000),
       changeFrequency: "yearly" as const,
       priority: 0.5,

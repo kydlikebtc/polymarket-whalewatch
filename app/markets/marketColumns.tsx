@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import type { ReactNode } from "react";
 import { isNewListing, surgeRankable, surgeRatio } from "../../lib/boardLists";
 import type { BoardRow } from "../../lib/marketsBoard";
@@ -226,20 +227,20 @@ export function buildMarketColumns(
               {watched ? "★" : "☆"}
             </button>
             <div className="mk-cell__body">
-              <a
+              <SiteA
                 href={`/market/${r.conditionId}`}
                 target="_blank"
                 rel="noreferrer"
                 title={t("新标签打开市场卡")}
               >
                 {r.title || r.slug || r.conditionId}
-              </a>
+              </SiteA>
               {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
               <div className="mk-cell__sub">
                 <span>{cat}</span>{" "}
                 {r.eventSlug && r.eventTitle && r.eventTitle !== r.title ? (
                   <>
-                    <a
+                    <SiteA
                       className="mk-cell__event"
                       href={`/event/${r.eventSlug}`}
                       target="_blank"
@@ -247,7 +248,7 @@ export function buildMarketColumns(
                       title={t("新标签打开事件页")}
                     >
                       {r.eventTitle}
-                    </a>{" "}
+                    </SiteA>{" "}
                   </>
                 ) : null}
                 {r.shortWindow ? (

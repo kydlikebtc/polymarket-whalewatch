@@ -1,10 +1,10 @@
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import { cookies, headers } from "next/headers";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   LANG_COOKIE,
-  pickLang,
+  requestLang,
   translate,
   type Lang,
   type TParams,
@@ -20,7 +20,7 @@ export type DevT = (zh: string, params?: TParams) => string;
 export async function devLang(): Promise<{ lang: Lang; t: DevT }> {
   const c = await cookies();
   const h = await headers();
-  const lang = pickLang(c.get(LANG_COOKIE)?.value, h.get("accept-language"));
+  const lang = requestLang(c.get(LANG_COOKIE)?.value, h);
   return { lang, t: (zh, params) => translate(DICT, lang, zh, params) };
 }
 
@@ -67,9 +67,9 @@ export function InlineMd({ text }: { text: string }) {
       if (n.kind === "link") {
         const safe = /^(https?:\/\/|\/|#)/.test(n.href) ? n.href : "#";
         return (
-          <a key={k} href={safe}>
+          <SiteA key={k} href={safe}>
             {n.text}
-          </a>
+          </SiteA>
         );
       }
       return <span key={k}>{n.text}</span>;

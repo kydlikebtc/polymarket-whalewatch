@@ -4,6 +4,7 @@ import { catLabel, KNOWN_CATEGORIES } from "../../../lib/categoryLabel";
 import { findCategory, parseCategorySlug } from "../../../lib/categoryRules";
 import { FILTER_CAT_OTHER } from "../../../lib/siteFilterRules";
 import CategoryPageClient from "./CategoryPageClient";
+import { langMetadata } from "../../langMeta";
 
 // 品类页的服务端外壳(Coinglass 方向第三期 ② G23,2026-11-11)。只校验地址里的品类名、
 // 给标题和 canonical,不读库、不打上游:内容全在客户端组件里走 /api/category 和
@@ -51,11 +52,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { en, zh } = namesOf(slug);
   // 不认得的品类中文名也是英文:和「品类看板」之间空一格。
   const zhName = /[\u4e00-\u9fff]$/.test(zh) ? zh : `${zh} `;
-  return {
+  return langMetadata({
     title: `${en} category board — ${zhName}品类看板`,
     description: `Polymarket ${en} markets on one page: 24-hour volume and open interest against a day earlier, price movers, whale actions, smart-money positions and recent settlements. Polymarket ${zhName}品类的成交、未平仓量、异动、鲸鱼动作、聪明钱持仓和近期结算。`,
     alternates: { canonical: `/category/${encodeURIComponent(slug)}` },
-  };
+  });
 }
 
 export default async function Page({ params }: Props) {

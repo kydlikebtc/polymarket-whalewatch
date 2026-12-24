@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PageHead, StatCard } from "../ui";
@@ -75,7 +75,7 @@ function FormatRow({
 
 export default function MarketLanding() {
   const router = useRouter();
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +100,7 @@ export default function MarketLanding() {
         eventSlug?: string;
         error?: string;
       };
-      if (j.conditionId) router.push(`/market/${j.conditionId}`);
+      if (j.conditionId) router.push(localPath(`/market/${j.conditionId}`));
       else if (j.candidates) {
         setCandidates(j.candidates);
         setEventSlug(j.eventSlug ?? null);
@@ -218,7 +218,9 @@ export default function MarketLanding() {
                     <tr
                       key={c.conditionId}
                       style={{ cursor: "pointer" }}
-                      onClick={() => router.push(`/market/${c.conditionId}`)}
+                      onClick={() =>
+                        router.push(localPath(`/market/${c.conditionId}`))
+                      }
                     >
                       {/* 市场名永不截断（§1.1）—— 换行，顶对齐 */}
                       <td className="cell-wrap">

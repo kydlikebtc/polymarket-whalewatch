@@ -2,7 +2,7 @@
 import { WatchButton } from "../WatchButton";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "../Link";
 import {
   CopyButton,
   fmtSignedUsdCompact,

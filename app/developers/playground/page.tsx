@@ -11,18 +11,21 @@ import { siteBase } from "../../../lib/seo";
 import { PageHead } from "../../ui";
 import { DevNav, devLang } from "../shared";
 import { Playground } from "./Playground";
+import { langMetadata } from "../../langMeta";
 
 // API 试用台（Z11）：OpenAPI 操作表（lib/openapi/operations.ts）的每一条一张表单。服务端把操作表压成表单描述
 // （lib/openapi/playground.ts）、从本地库挑几个路径参数的例子，浏览器里发同源请求、生成三段代码。
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "API playground — 接口试用台",
-  description:
-    "Try every WhaleWatch API endpoint in the browser: fill in the parameters, send the request, read the status, timing and JSON, and copy the same call as curl, TypeScript or Python. 在浏览器里试每个接口。",
-  alternates: { canonical: "/developers/playground" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return langMetadata({
+    title: "API playground — 接口试用台",
+    description:
+      "Try every WhaleWatch API endpoint in the browser: fill in the parameters, send the request, read the status, timing and JSON, and copy the same call as curl, TypeScript or Python. 在浏览器里试每个接口。",
+    alternates: { canonical: "/developers/playground" },
+  });
+}
 
 function samples(): PlaySamples {
   let db: ReturnType<typeof openDb> | null = null;

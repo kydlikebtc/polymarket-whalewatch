@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../../Link";
 import { useEffect, useState } from "react";
 import { useLang } from "../../i18n";
 import type { MarketVoicesResponse } from "../../api/market/[conditionId]/voices/route";
@@ -66,7 +67,7 @@ export function HolderCommentsNote({ conditionId }: { conditionId: string }) {
         {t(
           "来自 Polymarket 评论区，不代表本站观点。只列作者在聪明钱池里、或在这个市场持仓不少于 $1,000 的发言；持仓是本站读到时的数。",
         )}{" "}
-        <a href="/voices">{t("全站持仓者发言")} →</a>
+        <SiteA href="/voices">{t("全站持仓者发言")} →</SiteA>
       </div>
     </div>
   );

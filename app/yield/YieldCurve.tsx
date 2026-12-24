@@ -36,7 +36,7 @@ export function YieldCurve({
   rows: readonly TailRow[];
   locale: string;
 }) {
-  const { t } = useLang();
+  const { t, localPath } = useLang();
   const model = useMemo(() => yieldCurve(rows), [rows]);
   const drawn = model.drawn;
 
@@ -244,7 +244,11 @@ export function YieldCurve({
             onOpen={(i) => {
               const cid = drawn[i]?.row.conditionId;
               if (cid) {
-                window.open(`/market/${cid}`, "_blank", "noopener,noreferrer");
+                window.open(
+                  localPath(`/market/${cid}`),
+                  "_blank",
+                  "noopener,noreferrer",
+                );
               }
             }}
           />

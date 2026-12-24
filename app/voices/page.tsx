@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { VoicesBoard, VoicesQuery } from "../../lib/holderComments";
 import { count } from "../format";

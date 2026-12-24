@@ -43,7 +43,7 @@ export function AccumTimeline({
   days: number;
   truncated: boolean;
 }) {
-  const { t, lang } = useLang();
+  const { t, lang, localPath } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const from = nowSec - days * 86_400;
   const maxExposure = points.reduce((m, p) => Math.max(m, p.exposureUsd), 0);
@@ -213,7 +213,11 @@ export function AccumTimeline({
         onOpen={(i) => {
           const cid = points[i]?.conditionId;
           if (cid) {
-            window.open(`/market/${cid}`, "_blank", "noopener,noreferrer");
+            window.open(
+              localPath(`/market/${cid}`),
+              "_blank",
+              "noopener,noreferrer",
+            );
           }
         }}
       />

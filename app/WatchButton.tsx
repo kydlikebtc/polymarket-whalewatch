@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "./Link";
 import { useLang } from "./i18n";
 /** A website selection becomes a prefilled rule; saving still requires a real user session. */
 export function WatchButton({ kind, wallet, market }: { kind?: string; wallet?: string; market?: string }) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
+import Link from "../Link";
 import { useLang } from "../i18n";
 import { ruleDraftFromSearch } from "../../lib/savedScreensRules";
 

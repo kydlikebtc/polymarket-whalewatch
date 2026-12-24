@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FeedView } from "../../lib/feedViewRules";
 import {
@@ -240,7 +240,7 @@ function FeedRow({
         ) : null}
         <span className="muted"> · </span>
         {href ? (
-          <a
+          <SiteA
             href={href}
             target="_blank"
             rel="noreferrer"
@@ -249,7 +249,7 @@ function FeedRow({
             }
           >
             {title}
-          </a>
+          </SiteA>
         ) : (
           <span>{title}</span>
         )}

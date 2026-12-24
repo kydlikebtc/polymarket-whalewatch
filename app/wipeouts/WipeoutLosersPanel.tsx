@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useState } from "react";
 import type { WipeoutLoserRow } from "../../lib/wipeoutBoard";
 import { AmountBar } from "../charts/Bars";
@@ -111,14 +112,14 @@ export function WipeoutLosersPanel({
                   </span>
                 </td>
                 <td className="wo-loser-table__market">
-                  <a
+                  <SiteA
                     href={`/market/${r.conditionId}`}
                     target="_blank"
                     rel="noreferrer"
                     title={t("新标签打开市场卡")}
                   >
                     {r.title || r.slug || r.conditionId}
-                  </a>
+                  </SiteA>
                   <span className="cell-sub">
                     <span className="wo-loser-table__who">
                       <WalletLink address={r.wallet}>

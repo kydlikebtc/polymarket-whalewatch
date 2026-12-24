@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteA } from "../Link";
 import { useEffect, useState } from "react";
 import type { RadarRow, SettlementRadar } from "../../lib/settlementRadar";
 import { strategyEn } from "../../lib/xComposer";
@@ -49,13 +50,13 @@ function MarketCell({ r }: { r: RadarRow }) {
     (lang === "en" ? xs.map(strategyEn) : xs).join(lang === "en" ? ", " : "、");
   return (
     <td className="cell-wrap">
-      <a
+      <SiteA
         href={`/market/${r.conditionId}`}
         style={{ display: "block" }}
         title={t("打开市场卡")}
       >
         {r.title || r.conditionId}
-      </a>
+      </SiteA>
       <span
         style={{
           display: "flex",

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link, { SiteA } from "../Link";
 import type { ReactNode } from "react";
 import {
   amountPct,
@@ -257,9 +257,9 @@ export function BarList({
               r.href.startsWith("/") ? (
                 <Link href={r.href}>{r.label}</Link>
               ) : (
-                <a href={r.href} target="_blank" rel="noreferrer">
+                <SiteA href={r.href} target="_blank" rel="noreferrer">
                   {r.label}
-                </a>
+                </SiteA>
               )
             ) : (
               r.label
@@ -330,9 +330,9 @@ export function Dumbbell({
                 r.href.startsWith("/") ? (
                   <Link href={r.href}>{r.label}</Link>
                 ) : (
-                  <a href={r.href} target="_blank" rel="noreferrer">
+                  <SiteA href={r.href} target="_blank" rel="noreferrer">
                     {r.label}
-                  </a>
+                  </SiteA>
                 )
               ) : (
                 r.label

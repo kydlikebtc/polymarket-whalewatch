@@ -15,7 +15,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { LANG_COOKIE, type Lang, type TParams } from "../lib/i18n/core";
+import {
+  englishPath,
+  hasEnglishUrl,
+  localHref,
+  splitLangPath,
+} from "../lib/i18n/paths";
 import { loadFullDict, translateText } from "../lib/i18n/registry";
 
 // 接口给的钱包标签和策略名,好几页都显示,所以记在这里(规则见 scripts/i18n/client-dict-loader.cjs):
@@ -26,23 +33,42 @@ interface LangCtx {
   lang: Lang;
   setLang: (l: Lang) => void;
   t: (zh: string, params?: TParams) => string;
+  /** 站内链接在当前网址下的写法:英文网址下补 /en(lib/i18n/paths.ts)。 */
+  localPath: (href: string) => string;
 }
 
 const Ctx = createContext<LangCtx | null>(null);
 
 export function LangProvider({
   initial,
+  englishUrl,
   children,
 }: {
   initial: Lang;
+  /** 打开的是不是 /en 下面的网址。 */
+  englishUrl: boolean;
   children: ReactNode;
 }) {
   const [lang, setLangState] = useState<Lang>(initial);
+  const [english, setEnglish] = useState(englishUrl);
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
     document.cookie = `${LANG_COOKIE}=${l}; path=/; max-age=31536000; samesite=lax`;
     document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    // 地址跟着换(不重新加载):选了英文再复制地址,对方打开的也是英文。
+    const { pathname, search, hash } = window.location;
+    const { path } = splitLangPath(pathname);
+    if (!hasEnglishUrl(path)) return;
+    setEnglish(l === "en");
+    const to = l === "en" ? englishPath(path) : path;
+    if (to !== pathname) {
+      window.history.replaceState(null, "", `${to}${search}${hash}`);
+    }
   }, []);
+  const localPath = useCallback(
+    (href: string) => localHref(href, english),
+    [english],
+  );
   // 补拉到整本字典的次数:变了就换一个新的 t,用到它的组件都重渲。
   const [loads, setLoads] = useState(0);
   const asked = useRef(false);
@@ -62,7 +88,10 @@ export function LangProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lang, onMiss, loads],
   );
-  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  const value = useMemo(
+    () => ({ lang, setLang, t, localPath }),
+    [lang, setLang, t, localPath],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -70,4 +99,9 @@ export function useLang(): LangCtx {
   const v = useContext(Ctx);
   if (!v) throw new Error("useLang must be used inside LangProvider");
   return v;
+}
+
+/** 现在这一页的地址,去掉 /en。拿它比对页面(菜单高亮、骨架、计数),不用 usePathname()。 */
+export function useSitePath(): string {
+  return splitLangPath(usePathname() ?? "/").path;
 }
