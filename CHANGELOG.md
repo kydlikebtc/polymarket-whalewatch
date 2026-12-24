@@ -39,6 +39,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — A second smart-money list, chosen by skill and run next to the current one
+
+- The current pool is picked mostly by profit, and 30 days of its alerts won exactly as often as their entry prices said
+  they should (3,764 of 7,105 against an expected 3,762.5). A new list picks wallets whose results are hard to explain by
+  luck. For each wallet the last year of positions is re-run up to 10,000 times, once with the sign of every event's P&L
+  flipped at random and once with every settled bet redrawn at its entry price; the real result has to beat both. Because
+  many wallets are tested at once, the cut-off keeps the expected share of lucky accounts on the list at 10% or less.
+- Candidates are the current pool plus wallets that made buys of $2,000 or more on at least three days. Twelve wallets are
+  tested every ten minutes and re-tested weekly.
+- Both lists are recorded side by side: the first buy of $2,000 or more per wallet and outcome, at the price paid, and
+  whether it won. The card is under Manage → 阈值重推 → 信号健康度.
+- Nothing published changes. One switch, off by default, makes smart-money alerts use the new list; its gate asks for 30
+  days, 30 settled events on each list and a lead larger than luck explains. Consensus, strategy signals and scores keep
+  using the current pool either way.
+
 ### 2026-12-24 — Opportunities and Movers list live markets only, and categories are the main ones
 
 - Movers and Volume surge (home and category pages, and the 4-hourly overview) only rank markets priced between 5¢ and

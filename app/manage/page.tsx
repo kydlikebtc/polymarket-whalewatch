@@ -27,6 +27,7 @@ import MmLeadCard from "./MmLeadCard";
 import FreshLongshotCard from "./FreshLongshotCard";
 import LiveEdgeCard from "./LiveEdgeCard";
 import AiExplainCard from "./AiExplainCard";
+import AbilityListCard from "./AbilityListCard";
 import FollowVerdictCard from "./FollowVerdictCard";
 import SettleRiskCard from "./SettleRiskCard";
 import MyPositionExitCard from "./MyPositionExitCard";
@@ -594,6 +595,7 @@ export default function ManagePage() {
               {wfSub === "signal-health" && (
                 <>
                   <SignalHealthSection token={token} />
+                  <AbilityListCard token={token} />
                   <FreshLongshotCard token={token} />
                   <LiveEdgeCard token={token} />
                   <AiExplainCard token={token} />

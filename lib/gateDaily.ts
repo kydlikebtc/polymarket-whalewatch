@@ -4,6 +4,8 @@ import {
   getAiExplain,
 } from "./aiExplain";
 import { getApiBusinessOpen, getApiFreeKeysOpen } from "./apiPlanStore";
+import { abilityGate } from "./abilityGate";
+import { compareAbility, getAbilityLive } from "./abilityList";
 import type { DB } from "./db";
 import { listDiscordRoutes } from "./discordConfig";
 import { freshLongshotReport } from "./freshLongshots";
@@ -387,6 +389,28 @@ function readVerdictPushGate(ctx: GateCtx): GateResult {
       followRet: follow?.ret.ret ?? null,
       avoidMarkets: avoid?.markets ?? 0,
       avoidRet: avoid?.ret.ret ?? null,
+    },
+  };
+}
+
+function readAbilityGate(ctx: GateCtx): GateResult {
+  const state: GateState = getAbilityLive(ctx.db) ? "on" : "off";
+  const c = compareAbility(ctx.db, ctx.nowSec);
+  const g = abilityGate(c);
+  return {
+    verdict: g.verdict,
+    state,
+    text: g.text,
+    waitDays: g.waitDays,
+    reading: {
+      days: c.days,
+      abilityEvents: c.ability.excess.markets,
+      abilityExcess: c.ability.excess.ret,
+      poolEvents: c.pool.excess.markets,
+      poolExcess: c.pool.excess.ret,
+      diff: c.diff,
+      lo: c.lo,
+      hi: c.hi,
     },
   };
 }
@@ -864,6 +888,21 @@ export const GATES: readonly GateSpec[] = [
     where: ORDER_ENGINE_WHERE,
     manual: false,
     read: readVerdictPushGate,
+  },
+  {
+    id: "ability_list_live",
+    kind: "switch",
+    label: "聪明钱提醒按能力名单认",
+    changes: "「聪明钱」提醒认能力名单上的钱包，不再认按盈亏选的池子",
+    basis:
+      "两份名单并排满 30 天、各 30 个已结算事件，新名单赢得更多而且超过运气能解释的范围",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: false,
+    read: readAbilityGate,
   },
   {
     id: "settle_risk_public",
