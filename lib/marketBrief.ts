@@ -18,6 +18,7 @@ import {
   netShares,
   type PositionAcc,
 } from "./netPosition";
+import { newCacheBust } from "./dataApiV2";
 import { fetchWithRetry } from "./fetchWithRetry";
 import {
   MAX_TRADES_DEPTH,
@@ -241,10 +242,11 @@ export async function fetchMarketWindow(
       fetchWithRetry(url, { timeoutMs: 12_000, label: "fetchMarketWindow" }),
   } = opts;
   const out: Trade[] = [];
+  const cacheBust = newCacheBust();
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page++) {
     const url = tradesPageUrl(
-      { minUsd, condition: conditionId },
+      { minUsd, condition: conditionId, cacheBust },
       cursor,
       PAGE_LIMIT,
     );

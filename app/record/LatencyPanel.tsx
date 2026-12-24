@@ -96,8 +96,8 @@ export default function LatencyPanel() {
         <table className="ds-table ds-table--compact">
           <thead>
             <tr>
-              <th style={{ width: "32%" }}>{t("类别")}</th>
-              <th className="is-right" style={{ width: "12%" }}>
+              <th style={{ width: "28%" }}>{t("类别")}</th>
+              <th className="is-right" style={{ width: "10%" }}>
                 {t("条数")}
               </th>
               <th className="is-right" style={{ width: "14%" }}>
@@ -106,7 +106,10 @@ export default function LatencyPanel() {
               <th className="is-right" style={{ width: "14%" }}>
                 {t("90 分位")}
               </th>
-              <th className="is-right" style={{ width: "28%" }}>
+              <th className="is-right" style={{ width: "16%" }}>
+                {t("近 24 小时中位数")}
+              </th>
+              <th className="is-right" style={{ width: "18%" }}>
                 {t("成交→读到 · 读到→发出")}
               </th>
             </tr>
@@ -116,7 +119,7 @@ export default function LatencyPanel() {
               <tr key={l.key}>
                 <td data-label={t("类别")}>{t(LABEL[l.key])}</td>
                 {l.n === 0 ? (
-                  <td colSpan={4} className="ds-hint" data-label={t("条数")}>
+                  <td colSpan={5} className="ds-hint" data-label={t("条数")}>
                     {t("还没有样本")}
                   </td>
                 ) : (
@@ -129,6 +132,12 @@ export default function LatencyPanel() {
                     </td>
                     <td className="is-right num" data-label={t("90 分位")}>
                       {fmtSec(l.totalP90, t)}
+                    </td>
+                    <td
+                      className="is-right num"
+                      data-label={t("近 24 小时中位数")}
+                    >
+                      {fmtSec(l.day?.totalP50 ?? null, t)}
                     </td>
                     <td
                       className="is-right num"

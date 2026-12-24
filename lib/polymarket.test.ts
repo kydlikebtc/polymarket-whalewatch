@@ -338,6 +338,53 @@ it("getLargeTrades does not warn when the feed has no further page", async () =>
   warnSpy.mockRestore();
 });
 
+it("every read of the feed asks a URL nobody asked before, and one walk keeps one value", async () => {
+  // The same URL kept answering from one frozen copy for minutes (2026-12-24),
+  // so two polls must never share a URL; pages of one walk must, or the cursor
+  // would be sent with filters other than the ones it was issued for.
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(okPage([trade({ timestamp: 2000 })], "c1"))
+    .mockResolvedValueOnce(okPage([]))
+    .mockResolvedValue(okPage([]));
+  vi.stubGlobal("fetch", fetchMock);
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await getLargeTrades(10000, 2, {
+    sinceSec: 1000,
+    maxPages: 2,
+    hasSeenAny: () => false,
+  });
+  await getLargeTrades(10000, 2);
+  await getTradesWindow({ minUsd: 10000, sinceSec: 1000 });
+  await getWalletTrades({ wallet: "0xW", start: 1, end: 2, takerOnly: true });
+  await getMarketTrades({ condition: "0xc", takerOnly: false });
+  const cbs = fetchMock.mock.calls.map((c) => param(c[0] as string, "_cb"));
+  expect(cbs).toHaveLength(6);
+  expect(cbs.every((v) => v != null && v !== "")).toBe(true);
+  expect(cbs[1]).toBe(cbs[0]); // page 2 of the first walk
+  expect(new Set(cbs).size).toBe(5);
+  warnSpy.mockRestore();
+});
+
+it("falls back to the plain URL when the feed refuses the cache-buster, instead of going silent", async () => {
+  const answer = (url: string) =>
+    param(url, "_cb") != null
+      ? { ok: false, status: 400, json: async () => ({}) }
+      : okPage([trade({ transaction_hash: "0xok" })]);
+  const fetchMock = vi.fn(async (url: string) => answer(url));
+  vi.stubGlobal("fetch", fetchMock);
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const trades = await getLargeTrades(10000);
+  expect(trades.map((t) => t.transactionHash)).toEqual(["0xok"]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(warnSpy).toHaveBeenCalledWith(
+    expect.stringContaining("refused the cache-buster"),
+  );
+  const win = await getTradesWindow({ minUsd: 10000, sinceSec: 1 });
+  expect(win.trades).toHaveLength(1);
+  warnSpy.mockRestore();
+});
+
 it("getLargeTrades tops up with the next cursor page when a page is entirely unseen and in-window", async () => {
   const sinceSec = 1000;
   const page0 = [

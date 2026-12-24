@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Trade } from "./types";
 import { dedupKey } from "./trades";
+import { newCacheBust } from "./dataApiV2";
 import { fetchWithRetry, TRANSIENT_STATUS } from "./fetchWithRetry";
 
 // Polymarket retired Data API v1: the docs set 2026-10-24, and from
@@ -28,6 +29,33 @@ const TRADES_V2_URL = "https://data-api.polymarket.com/v2/trades";
 const fetchTrades = (url: string) =>
   fetchWithRetry(url, { timeoutMs: 12_000, label: "fetchTrades" });
 
+// Every live read of /v2/trades carries a `_cb` nobody has used before. Without
+// one, the same URL kept answering from the same frozen copy for up to about
+// five minutes: measured through the live site on 2026-12-24, five amount
+// floors asked in the same second had their newest fill 7, 68, 206, 28 and 206
+// seconds back, and 29 seconds later each of them returned the very same rows.
+// The alert loop asks one identical URL every 4 seconds, so its median delay
+// from fill to read was 119 s while the upstream itself reported a 3 s lag.
+//
+// /v2/trades ignores parameters it does not know (200 with an unknown param,
+// probed 2026-12-24), but /v2/user-stats on the same host refuses them. If the
+// feed ever starts to, a 400 on the first page is asked once more without
+// `_cb`: a feed that can be minutes old beats alerts that stop.
+async function fetchFirstPage(
+  filters: TradesFeedFilters,
+  limit: number,
+): Promise<{ res: Response; filters: TradesFeedFilters }> {
+  const res = await fetchTrades(tradesPageUrl(filters, null, limit));
+  if (res.status !== 400 || filters.cacheBust == null) return { res, filters };
+  const bare: TradesFeedFilters = { ...filters, cacheBust: undefined };
+  const again = await fetchTrades(tradesPageUrl(bare, null, limit));
+  if (!again.ok) return { res, filters };
+  console.warn(
+    "[fetchTrades] /v2/trades refused the cache-buster (400) and accepted the same request without it — this read may be minutes old",
+  );
+  return { res: again, filters: bare };
+}
+
 // Default depth budget per walk, in raw rows. v1 hard-capped `offset` at 3000
 // (deeper requests failed with 400 "max historical activity offset of 3000
 // exceeded"). v2's keyset cursor has no such cap, so the budget is now a
@@ -42,6 +70,7 @@ export interface TradesFeedFilters {
   minUsd: number; // CASH floor: size × price ≥ minUsd
   side?: "BUY" | "SELL";
   condition?: string; // one market's conditionId (v1's `market`)
+  cacheBust?: string; // sent as `_cb`: one value per walk (see fetchFirstPage)
 }
 
 /**
@@ -62,6 +91,7 @@ export function tradesPageUrl(
   q.set("filter_amount", String(filters.minUsd));
   q.set("taker_only", "true");
   if (filters.side) q.set("side", filters.side);
+  if (filters.cacheBust) q.set("_cb", filters.cacheBust);
   if (cursor != null) q.set("cursor", cursor);
   else q.set("limit", String(limit));
   return `${TRADES_V2_URL}?${q.toString()}`;
@@ -241,7 +271,7 @@ export async function getLargeTrades(
   opts: LargeTradesOpts = {},
 ): Promise<Trade[]> {
   const { sinceSec, maxPages = 1, hasSeenAny } = opts;
-  const filters: TradesFeedFilters = { minUsd };
+  let filters: TradesFeedFilters = { minUsd, cacheBust: newCacheBust() };
   const out: Trade[] = [];
   let cursor: string | null = null;
   let walked = 0; // raw rows consumed so far — v1's offset
@@ -252,7 +282,9 @@ export async function getLargeTrades(
       );
       return out;
     }
-    const res = await fetchTrades(tradesPageUrl(filters, cursor, limit));
+    let res: Response;
+    if (cursor == null) ({ res, filters } = await fetchFirstPage(filters, limit));
+    else res = await fetchTrades(tradesPageUrl(filters, cursor, limit));
     if (!res.ok) {
       // Mid-top-up failure degrades to the fetched prefix (same policy as
       // getTradesWindow's mid-walk handling); a first-page failure is still a
@@ -313,6 +345,8 @@ export interface WalletTradesQuery {
   end: number;
   /** true：只要吃单成交（上游的默认）；false：连这个钱包自己的挂单成交一起。 */
   takerOnly: boolean;
+  /** 当 `_cb` 发：同一次读的几页用同一个值，免得拿到中间哪层缓存里的旧副本。 */
+  cacheBust?: string;
 }
 
 /** 按钱包读成交每页多少行（上游第一页最多 1,000）。 */
@@ -333,6 +367,7 @@ export function walletTradesUrl(
   p.set("start", String(Math.floor(q.start)));
   p.set("end", String(Math.ceil(q.end)));
   p.set("taker_only", q.takerOnly ? "true" : "false");
+  if (q.cacheBust) p.set("_cb", q.cacheBust);
   if (cursor != null) p.set("cursor", cursor);
   else p.set("limit", String(limit));
   return `${TRADES_V2_URL}?${p.toString()}`;
@@ -363,10 +398,11 @@ export async function getWalletTrades(
 ): Promise<WalletTradesResult> {
   const limit = opts.limit ?? WALLET_TRADES_PAGE_LIMIT;
   const maxPages = opts.maxPages ?? WALLET_TRADES_MAX_PAGES;
+  const query: WalletTradesQuery = { cacheBust: newCacheBust(), ...q };
   const rows: Trade[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < maxPages; page++) {
-    const res = await fetchWithRetry(walletTradesUrl(q, cursor, limit), {
+    const res = await fetchWithRetry(walletTradesUrl(query, cursor, limit), {
       timeoutMs: opts.timeoutMs ?? 8_000,
       attempts: opts.attempts ?? 2,
       label: "fetchWalletTrades",
@@ -398,6 +434,8 @@ export interface MarketTradesQuery {
   condition: string;
   /** false：连挂单方的行一起；true：只要吃单的行。 */
   takerOnly: boolean;
+  /** 当 `_cb` 发，见 WalletTradesQuery。 */
+  cacheBust?: string;
 }
 
 /** 按市场读成交的一页。第一页带 limit，之后的页带上一页的游标、同样的条件。 */
@@ -409,6 +447,7 @@ export function marketTradesUrl(
   const p = new URLSearchParams();
   p.set("condition", q.condition);
   p.set("taker_only", q.takerOnly ? "true" : "false");
+  if (q.cacheBust) p.set("_cb", q.cacheBust);
   if (cursor != null) p.set("cursor", cursor);
   else p.set("limit", String(limit));
   return `${TRADES_V2_URL}?${p.toString()}`;
@@ -443,11 +482,12 @@ export async function getMarketTrades(
 ): Promise<MarketTradesResult> {
   const limit = opts.limit ?? MARKET_TRADES_PAGE_LIMIT;
   const maxPages = opts.maxPages ?? MARKET_TRADES_MAX_PAGES;
+  const query: MarketTradesQuery = { cacheBust: newCacheBust(), ...q };
   const rows: Trade[] = [];
   let cursor: string | null = null;
   let oldestTs: number | null = null;
   for (let page = 0; page < maxPages; page++) {
-    const res = await fetchWithRetry(marketTradesUrl(q, cursor, limit), {
+    const res = await fetchWithRetry(marketTradesUrl(query, cursor, limit), {
       timeoutMs: opts.timeoutMs ?? 8_000,
       attempts: opts.attempts ?? 2,
       label: "fetchMarketTrades",
@@ -524,7 +564,7 @@ export async function getTradesWindow({
   maxPages = defaultWindowPages(maxDepth),
 }: TradesWindowQuery): Promise<{ trades: Trade[]; truncated: boolean }> {
   const out: Trade[] = [];
-  const filters: TradesFeedFilters = { minUsd, side };
+  let filters: TradesFeedFilters = { minUsd, side, cacheBust: newCacheBust() };
   let cursor: string | null = null;
   let walked = 0; // raw rows consumed so far — v1's offset
   for (let pages = 0; pages < maxPages; pages++) {
@@ -535,7 +575,9 @@ export async function getTradesWindow({
       return { trades: out, truncated: true };
     }
     let limit = WINDOW_PAGE_LIMIT;
-    let res = await fetchTrades(tradesPageUrl(filters, cursor, limit));
+    let res: Response;
+    if (cursor == null) ({ res, filters } = await fetchFirstPage(filters, limit));
+    else res = await fetchTrades(tradesPageUrl(filters, cursor, limit));
     // Shrink-retry: a transient status that survived fetchWithRetry's backoff
     // means the origin timed out filling this page (cold cache on an expensive
     // query) — re-ask the first page smaller before giving up.

@@ -1,4 +1,4 @@
-import { dataApiV2Url } from "./dataApiV2";
+import { dataApiV2Url, newCacheBust } from "./dataApiV2";
 import { fetchWithRetry } from "./fetchWithRetry";
 
 // 钱包总资产(第二轮 U8,2026-11-06):Data API v2 的 /v2/value。档案上「当前持仓」
@@ -20,9 +20,6 @@ export interface PortfolioValue {
 }
 
 const ADDRESS_RE = /^0x[0-9a-f]{40}$/;
-
-const newCacheBust = () =>
-  Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
 
 /** 纯函数:/v2/value 的响应 → 美元;形状不对、钱包对不上、不是有限非负数 = null。 */
 export function parsePortfolioValue(

@@ -4,7 +4,7 @@ import { fetchComboDetail, parseComboRows } from "./comboFills";
 import { COMBO_MIN_USD } from "./comboRules";
 import { readV2Page } from "./dataApiV2";
 import { EW_MIN_MARKET_VOLUME, fetchRecentlyClosedMarkets } from "./earlyWinner";
-import { dataApiV2Url } from "./dataApiV2";
+import { dataApiV2Url, newCacheBust } from "./dataApiV2";
 import { fetchWithRetry } from "./fetchWithRetry";
 import {
   fetchEventCategories,
@@ -446,8 +446,7 @@ const isEpochSec = (ts: number, nowSec: number): boolean =>
 const isoMinute = (sec: number): string =>
   new Date(sec * 1000).toISOString().slice(0, 16).replace("T", " ");
 
-const cacheBust = (): string =>
-  Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+const cacheBust = newCacheBust;
 
 const fmtUsd = (v: number): string =>
   `$${Math.round(v).toLocaleString("en-US")}`;
@@ -528,6 +527,51 @@ const TRADES_STALE_SEC = 3 * 3600;
 /** 大赢家榜最新一条比这还旧,记提醒:多半读到了某层缓存里的旧页。 */
 const WINNERS_STALE_SEC = 8 * 86_400;
 
+/** 成交流的时效用这个金额量:这一档平时几秒就有一笔,最新一笔的年龄约等于读到的延迟。 */
+const LAG_FLOOR_USD = 500;
+/** 带 `_cb` 读到的最新一笔比这还旧,记提醒:大额和聪明钱提醒会跟着一起晚。 */
+const TRADES_LAG_SEC = 90;
+
+/** 一页成交里最新一笔距今几秒;一行都没有是 null。 */
+export function newestAgeSec(rows: Trade[], nowSec: number): number | null {
+  if (rows.length === 0) return null;
+  return Math.max(0, nowSec - Math.max(...rows.map((t) => t.timestamp)));
+}
+
+/**
+ * 成交流此刻有多旧:带 `_cb` 读一次(告警就是这么读的),同一个请求不带再读一次作对照。
+ * 只有带 `_cb` 的那次会记提醒;不带的那次把中间层的缓存响应头一起写进报告,用来看 `_cb`
+ * 是不是还有必要。对照那次读不到不算问题。
+ */
+async function checkTradesLag(c: ProbeCtx): Promise<void> {
+  const nowSec = () => Math.floor(Date.now() / 1000);
+  const age = newestAgeSec(await getLargeTrades(LAG_FLOOR_USD, 250), nowSec());
+  if (age == null) return;
+  if (age > TRADES_LAG_SEC) {
+    c.warn(
+      "trades_lag",
+      `带 _cb 读到的最新一笔 ≥$${LAG_FLOOR_USD} 成交已是 ${age} 秒前:大额和聪明钱提醒会跟着晚`,
+    );
+  }
+  let bare = "没读到";
+  try {
+    const res = await fetchWithRetry(
+      tradesPageUrl({ minUsd: LAG_FLOOR_USD }, null, 250),
+      { timeoutMs: 12_000, attempts: 2, label: "canary-trades-bare" },
+    );
+    if (res.ok) {
+      const page = parseTradesPage(await res.json(), "canary-trades-bare");
+      const headers = ["cf-cache-status", "age", "cache-control"]
+        .map((k) => `${k}=${res.headers?.get?.(k) ?? "无"}`)
+        .join("、");
+      bare = `${newestAgeSec(page.rows, nowSec()) ?? "?"} 秒前(${headers})`;
+    }
+  } catch {
+    // 对照而已,读不到就写「没读到」。
+  }
+  c.info(`最新一笔 ≥$${LAG_FLOOR_USD}:带 _cb ${age} 秒前,不带 ${bare}`);
+}
+
 const tradesProbe: Probe = {
   id: "trades",
   group: "data-api",
@@ -572,6 +616,7 @@ const tradesProbe: Probe = {
         c.info(`最新一笔 ≥$5k 成交在 ${Math.max(0, Math.round(age / 60))} 分钟前`);
       }
     }
+    await checkTradesLag(c);
     const fx = pickMarketFixture(rows, c.nowSec);
     if (fx) {
       c.fx.market = fx.market;
