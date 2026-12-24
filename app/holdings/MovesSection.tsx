@@ -32,6 +32,8 @@ import {
   type TFn,
 } from "./moveCells";
 import { useLang } from "../i18n";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import {
   CopyButton,
   LoadError,
@@ -191,6 +193,7 @@ export default function MovesSection({
     `${k === "all" ? t("全部") : kindName(k, t)}${summary ? ` ${count(k)}` : ""}`;
 
   const moves = data?.moves ?? [];
+  const pager = useRowPager(moves.length);
   const run = data?.run ?? null;
   const snapshotAt = data?.snapshotAt ?? null;
   const anyNoPrice = moves.some(
@@ -321,7 +324,7 @@ export default function MovesSection({
             className="ds-table-wrap"
             style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
           >
-            <table className="ds-table">
+            <table className="ds-table phone-cards">
               <thead>
                 <tr>
                   <th>{t("市场")}</th>
@@ -352,7 +355,7 @@ export default function MovesSection({
                 </tr>
               </thead>
               <tbody>
-                {moves.map((m, i) => {
+                {moves.slice(0, pager.limit).map((m, i) => {
                   const newGroup = i === 0 || moves[i - 1].ts !== m.ts;
                   const delta = m.sizeAfter - m.sizeBefore;
                   return (
@@ -377,6 +380,7 @@ export default function MovesSection({
                       <tr>
                         <MarketCell m={m} t={t} />
                         <td
+                          className="pc-wide"
                           data-label={t("钱包")}
                           style={{ whiteSpace: "normal" }}
                         >
@@ -418,6 +422,7 @@ export default function MovesSection({
               </tbody>
             </table>
           </div>
+          <MoreRows pager={pager} />
           {run && run.exitsUnconfirmed > 0 ? (
             <div className="note-strip note-strip--warn">
               {t(

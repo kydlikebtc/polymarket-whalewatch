@@ -11,6 +11,8 @@ import { Sparkline } from "../charts/Sparkline";
 import { count, DASH, usdShort } from "../format";
 import { Panel, PanelEmpty } from "../home/Panel";
 import { useLang } from "../i18n";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import {
   CaveatChip,
   LoadError,
@@ -33,6 +35,7 @@ export default function NewMarketsPage() {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const [view, setView] = useState<NewMarketsBoard | null>(null);
+  const pager = useRowPager(view?.rows.length ?? 0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -116,7 +119,7 @@ export default function NewMarketsPage() {
             </span>
           </div>
         </td>
-        <td className="num" title={when(r.firstSeen)}>
+        <td className="num" title={when(r.firstSeen)} data-label={t("上线")}>
           {agoText(now - r.firstSeen, t)}
           {r.resolvedAt != null ? (
             <div>
@@ -127,7 +130,12 @@ export default function NewMarketsPage() {
             </div>
           ) : null}
         </td>
-        <td>
+        <td
+          className={
+            r.firstTrades.length === 0 ? "col-desktop" : "pc-full pc-last"
+          }
+          data-label={t("首批大单")}
+        >
           {r.firstTrades.length === 0 ? (
             <span className="faint">{DASH}</span>
           ) : (
@@ -160,14 +168,20 @@ export default function NewMarketsPage() {
             </div>
           )}
         </td>
-        <td className="is-right num">
+        <td
+          className={`is-right num${r.wallets === 0 ? " col-desktop" : ""}`}
+          data-label={t("新钱包 / 钱包")}
+        >
           {r.wallets === 0 ? (
             <span className="faint">{DASH}</span>
           ) : (
             `${count(r.freshWallets)} / ${count(r.wallets)}`
           )}
         </td>
-        <td>
+        <td
+          className={ps == null ? "col-desktop" : "pc-wide"}
+          data-label={t("第一小时")}
+        >
           <div className="cell-stack cell-stack--start">
             <Sparkline
               points={r.path}
@@ -185,10 +199,10 @@ export default function NewMarketsPage() {
             ) : null}
           </div>
         </td>
-        <td className="is-right num">
+        <td className="is-right num" data-label={t("现价")}>
           {r.price != null ? `${Math.round(r.price * 1000) / 10}¢` : DASH}
         </td>
-        <td className="is-right num">
+        <td className="is-right num" data-label={t("24 小时成交")}>
           {r.vol24 != null ? usdShort(r.vol24) : DASH}
         </td>
       </tr>
@@ -328,7 +342,7 @@ export default function NewMarketsPage() {
               </PanelEmpty>
             ) : (
               <div className="pw-events__scroll">
-                <table className="cat-table nm-table">
+                <table className="cat-table nm-table phone-cards">
                   <thead>
                     <tr>
                       <th scope="col">{t("市场")}</th>
@@ -346,10 +360,11 @@ export default function NewMarketsPage() {
                       </th>
                     </tr>
                   </thead>
-                  <tbody>{view.rows.map(row)}</tbody>
+                  <tbody>{view.rows.slice(0, pager.limit).map(row)}</tbody>
                 </table>
               </div>
             )}
+            <MoreRows pager={pager} />
           </Panel>
 
           <div className="note-strip">

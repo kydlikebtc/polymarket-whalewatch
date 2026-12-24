@@ -30,6 +30,8 @@ import {
   type ComboStatusFilter,
 } from "../../lib/comboRules";
 import { useLang } from "../i18n";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import { ComboDailyPanel } from "./ComboDailyPanel";
 import {
   CaveatChip,
@@ -506,7 +508,7 @@ function MarketsCard({
           className="ds-table-wrap"
           style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
         >
-          <table className="ds-table">
+          <table className="ds-table phone-cards">
             <thead>
               <tr>
                 <th>{t("市场")}</th>
@@ -758,7 +760,7 @@ function RecordCard({ record, t }: { record: ComboRecord; t: TFn }) {
           className="ds-table-wrap"
           style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
         >
-          <table className="ds-table">
+          <table className="ds-table phone-cards">
             <thead>
               <tr>
                 <th>{t("分组")}</th>
@@ -978,6 +980,7 @@ export default function CombosPage() {
 
   const run = data?.run ?? null;
   const fills = data?.fills ?? [];
+  const pager = useRowPager(fills.length);
   const day = data?.day ?? null;
   const record = data?.record ?? null;
   const filtered = minUsd !== DEFAULT_MIN || status !== "all" || q !== "";
@@ -1187,7 +1190,7 @@ export default function CombosPage() {
             className="ds-table-wrap"
             style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
           >
-            <table className="ds-table">
+            <table className="ds-table phone-cards">
               <thead>
                 <tr>
                   <th style={{ width: 28, padding: "var(--s-2) var(--s-1)" }} />
@@ -1214,7 +1217,7 @@ export default function CombosPage() {
                 </tr>
               </thead>
               <tbody>
-                {fills.map((f) => {
+                {fills.slice(0, pager.limit).map((f) => {
                   const open = expanded.has(f.key);
                   return (
                     <Fragment key={f.key}>
@@ -1242,6 +1245,7 @@ export default function CombosPage() {
                           <ComboCell f={f} t={t} />
                         </td>
                         <td
+                          className="pc-wide"
                           style={{ whiteSpace: "normal" }}
                           data-label={t("钱包")}
                         >
@@ -1292,6 +1296,7 @@ export default function CombosPage() {
               </tbody>
             </table>
           </div>
+          <MoreRows pager={pager} />
           {run?.gap ? (
             <div className="note-strip note-strip--warn">
               {t("上一轮成交流积压超过能翻的页数，中间可能漏了一段组合单。")}

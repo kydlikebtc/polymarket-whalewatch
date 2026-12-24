@@ -1348,7 +1348,6 @@ export default function YieldPage() {
                 onSort={(s) => patch({ sort: s })}
                 empty={tailEmpty}
                 cap={100}
-                capNarrow={30}
                 toolbar={
                   <>
                     <h2 className="ov-panel__title">{t("尾盘年化")}</h2>

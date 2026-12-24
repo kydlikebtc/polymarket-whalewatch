@@ -35,6 +35,8 @@ import type {
 } from "../../lib/smartPositions";
 import { SplitBar, SplitSwatch } from "../charts/Bars";
 import { useLang } from "../i18n";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import {
   CaveatChip,
   CopyButton,
@@ -473,6 +475,7 @@ export default function HoldingsPage() {
       : null;
   const run = data?.run ?? null;
   const markets = data?.markets ?? [];
+  const pager = useRowPager(markets.length);
 
   const viewSwitch = (
     <div className="filter-row">
@@ -792,7 +795,7 @@ export default function HoldingsPage() {
                 </tr>
               </thead>
               <tbody>
-                {markets.map((m) => {
+                {markets.slice(0, pager.limit).map((m) => {
                   const open = expanded.has(m.conditionId);
                   const label = marketLabel(m);
                   return (
@@ -962,6 +965,7 @@ export default function HoldingsPage() {
               </tbody>
             </table>
           </div>
+          <MoreRows pager={pager} />
           {run && run.failed > 0 ? (
             <div className="note-strip note-strip--warn">
               {t(

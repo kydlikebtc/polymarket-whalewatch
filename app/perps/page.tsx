@@ -471,7 +471,6 @@ export default function PerpsPage() {
             sort={sort}
             onSort={setSort}
             cap={200}
-            capNarrow={40}
             exportable={false}
             empty={
               <div className="ds-empty">{t("这个品类现在没有品种。")}</div>

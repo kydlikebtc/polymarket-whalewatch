@@ -37,6 +37,8 @@ import {
   type OutcomeStat,
 } from "../../lib/outcomeStats";
 import { AlertHitRates } from "./AlertHitRates";
+import { MoreRows } from "../table/MoreRows";
+import { useRowPager } from "../table/rowPager";
 import { marketUrl } from "../../lib/polymarketLinks";
 
 type AlertView = {
@@ -406,6 +408,7 @@ export default function Page() {
   // Ids POSTed at least once — a new id bypasses the 60s throttle.
   const outcomesKnownIds = useRef<Set<number>>(new Set());
   const [outcomesTick, setOutcomesTick] = useState(0);
+  const pager = useRowPager(data.alerts.length);
   useEffect(() => {
     const id = setInterval(() => {
       if (!document.hidden) setOutcomesTick((t) => t + 1);
@@ -710,7 +713,7 @@ export default function Page() {
             className="ds-table-wrap"
             style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
           >
-            <table className="ds-table">
+            <table className="ds-table phone-cards">
               <thead>
                 <tr>
                   <th>{t("市场")}</th>
@@ -730,7 +733,7 @@ export default function Page() {
                 </tr>
               </thead>
               <tbody>
-                {data.alerts.map((a, i) => {
+                {data.alerts.slice(0, pager.limit).map((a, i) => {
                   const whale = a.usd >= 50000 && a.type === "large";
                   const o = outcomes[a.id];
                   // 结算判定（resolved 才有）：绿=命中 / 红=未中 /
@@ -840,7 +843,7 @@ export default function Page() {
                           <span className="faint">—</span>
                         )}
                       </td>
-                      <td data-label={t("验证")}>
+                      <td className="pc-full pc-last" data-label={t("验证")}>
                         {/* Consensus rows validate too: entry = the group's
                             avgBuyPrice, timed at the last member fill. */}
                         <span
@@ -909,6 +912,7 @@ export default function Page() {
             </table>
           </div>
         )}
+        <MoreRows pager={pager} />
 
         {/* 灰底等待态 —— 流的尾巴 / 空态二合一，两行：什么状态，以及下一步
             能做什么。第二行同时是「条件在哪配置」的去处（原在页头描述里）。 */}

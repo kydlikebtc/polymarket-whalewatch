@@ -6,13 +6,70 @@
 import type { RecordWindow, RecordWindowKey } from "../../lib/recordFeed";
 import { MIN_RATE_SAMPLE } from "../../lib/signalRecord";
 import { useLang } from "../i18n";
-import { recordWindowCells } from "./recordWindowsView";
+import { recordWindowCells, type RecordWindowCells } from "./recordWindowsView";
 
 const LABEL: Record<RecordWindowKey, string> = {
   "30d": "近 30 天",
   "90d": "近 90 天",
   all: "全部",
 };
+
+/** 命中率 · 基准，下面一行超额；不到给百分数的条数时写几中几。 */
+export function RateCell({
+  c,
+  brief,
+}: {
+  c: RecordWindowCells;
+  /** 顶上的总表：不写超额那一行。 */
+  brief?: boolean;
+}) {
+  const { t } = useLang();
+  if (c.hits == null) return <span className="faint">—</span>;
+  return (
+    <span className="rec-win__rate">
+      {c.rate != null ? (
+        <span>
+          <b>{c.rate}</b>{" "}
+          <span className="muted rec-win__base">
+            {t("基准 {pct}", { pct: c.baseline ?? "—" })}
+          </span>
+        </span>
+      ) : (
+        <span
+          title={t("不到 {n} 条,只写几中几,不给百分数", {
+            n: MIN_RATE_SAMPLE,
+          })}
+        >
+          {t("{hits} 中", { hits: c.hits })}{" "}
+          <span className="muted rec-win__base">{t("样本少")}</span>
+        </span>
+      )}
+      {c.excess != null && !brief ? (
+        <span className="rec-win__sub">
+          {t("超额 {x}", { x: c.excess })}
+          {c.sigma != null ? (
+            <span className="rec-win__sigma"> · {c.sigma}</span>
+          ) : null}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export function PnlCell({
+  pnl,
+  money,
+}: {
+  pnl: number | null;
+  money: (n: number) => string;
+}) {
+  if (pnl == null) return <span className="faint">—</span>;
+  return (
+    <span className={pnl > 0 ? "up" : pnl < 0 ? "down" : undefined}>
+      {money(pnl)}
+    </span>
+  );
+}
 
 export function RecordWindowsTable({
   windows,
@@ -60,52 +117,10 @@ export function RecordWindowsTable({
                 {c.settled} <span className="muted">/ {c.pushed}</span>
               </td>
               <td>
-                {c.hits == null ? (
-                  <span className="faint">—</span>
-                ) : (
-                  <span className="rec-win__rate">
-                    {c.rate != null ? (
-                      <span>
-                        <b>{c.rate}</b>{" "}
-                        <span className="muted rec-win__base">
-                          {t("基准 {pct}", { pct: c.baseline ?? "—" })}
-                        </span>
-                      </span>
-                    ) : (
-                      <span
-                        title={t("不到 {n} 条,只写几中几,不给百分数", {
-                          n: MIN_RATE_SAMPLE,
-                        })}
-                      >
-                        {t("{hits} 中", { hits: c.hits })}{" "}
-                        <span className="muted rec-win__base">
-                          {t("样本少")}
-                        </span>
-                      </span>
-                    )}
-                    {c.excess != null ? (
-                      <span className="rec-win__sub">
-                        {t("超额 {x}", { x: c.excess })}
-                        {c.sigma != null ? (
-                          <span className="rec-win__sigma"> · {c.sigma}</span>
-                        ) : null}
-                      </span>
-                    ) : null}
-                  </span>
-                )}
+                <RateCell c={c} />
               </td>
               <td>
-                {c.pnl == null ? (
-                  <span className="faint">—</span>
-                ) : (
-                  <span
-                    className={
-                      c.pnl > 0 ? "up" : c.pnl < 0 ? "down" : undefined
-                    }
-                  >
-                    {money(c.pnl)}
-                  </span>
-                )}
+                <PnlCell pnl={c.pnl} money={money} />
               </td>
             </tr>
           );

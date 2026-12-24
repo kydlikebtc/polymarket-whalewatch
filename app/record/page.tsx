@@ -5,11 +5,13 @@ import type { RecordFeed, RecordFeedStrategy } from "../../lib/recordFeed";
 import { formatRecordLine } from "../../lib/signalRecord";
 import { strategyEn } from "../../lib/xComposer";
 import { useLang } from "../i18n";
+import { useNarrow } from "../table/rowPager";
 import { CaveatChip, CopyButton, LoadError, PageHead, Tag } from "../ui";
 import AlertLayersPanel from "./AlertLayersPanel";
 import FollowLivePanel from "./FollowLivePanel";
 import LatencyPanel from "./LatencyPanel";
 import { RecordCurve } from "./RecordCurve";
+import { RecordSummary, tierAnchor } from "./RecordSummary";
 import { RecordWindowsTable } from "./RecordWindowsTable";
 import SettlementRadarCard from "./SettlementRadar";
 import VerifyBlock from "./VerifyBlock";
@@ -60,15 +62,17 @@ const SOURCE_LABEL: Record<string, string> = {
 
 function StrategyCard({ s }: { s: RecordFeedStrategy }) {
   const { t, lang } = useLang();
+  // 手机上每一档收成一行标题：先看上面的总表，要看哪一档再点开。
+  const narrow = useNarrow();
   const name = lang === "en" ? strategyEn(s.name) : s.name;
   const line = formatRecordLine(name, s.record, lang === "en" ? "en" : "zh");
   return (
-    <section style={{ marginBottom: "var(--s-10)" }}>
+    <details className="rec-tier" id={tierAnchor(s.id)} open={!narrow}>
       {/* 档位标识行 —— 占设计稿的「筛选条」槽位:20px 区块标题 + 灰底来源
           名称标签,行里只留身份,不留说明。原来右侧挂着「已发布 N 条」,与
           紧邻其下的「已发布」KPI 格是同一个数的第二次印刷,已删。
           层级来自 12px 小标与 1px 分格线,不靠再加大字号。 */}
-      <div className="filter-bar">
+      <summary className="filter-bar">
         <h2
           style={{
             margin: 0,
@@ -93,7 +97,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
         )}
         {s.status === "retired" && <Tag>{t("已退役")}</Tag>}
         {s.status === "paused" && <Tag>{t("已停推")}</Tag>}
-      </div>
+      </summary>
       {s.retired && (
         <p className="ds-hint" style={{ margin: "0 0 var(--s-3)" }}>
           {t(
@@ -137,7 +141,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
           </span>
         </summary>
         {s.settledRecent.length > 0 ? (
-          <table className="ds-table">
+          <table className="ds-table phone-cards">
             <thead>
               <tr>
                 {/* 有口径的列头把口径写在自己的 title 里(设计系统 §6),
@@ -239,7 +243,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
           </div>
         )}
       </details>
-    </section>
+    </details>
   );
 }
 
@@ -312,6 +316,9 @@ export default function RecordPage() {
       )}
       {/* 战绩曲线(图表化 V28):各档累计等额纸面盈亏和挑中那一档的每月命中率。自己单独取数,
           失败只影响这一块。 */}
+      {feed && feed.strategies.length > 0 && (
+        <RecordSummary strategies={feed.strategies} money={usdSigned} />
+      )}
       {feed && feed.strategies.length > 0 && <RecordCurve />}
       {feed?.strategies.map((s) => (
         <StrategyCard key={s.id} s={s} />

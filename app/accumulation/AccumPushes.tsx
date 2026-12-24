@@ -106,7 +106,7 @@ export default function AccumPushes() {
               background: "transparent",
             }}
           >
-            <table className="ds-table">
+            <table className="ds-table phone-cards">
               <thead>
                 <tr>
                   <th>{t("记下时间")}</th>
@@ -158,11 +158,7 @@ export default function AccumPushes() {
                         ) : null}
                       </span>
                     </td>
-                    <td
-                      className="cell-wrap"
-                      style={{ maxWidth: 360 }}
-                      data-label={t("市场 · 结果")}
-                    >
+                    <td className="cell-wrap" style={{ maxWidth: 360 }}>
                       <Link href={`/market/${p.conditionId}`}>
                         {p.title || p.conditionId}
                       </Link>

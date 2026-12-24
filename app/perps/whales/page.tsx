@@ -449,7 +449,6 @@ export default function PerpsWhalesPage() {
             sort={sort}
             onSort={setSort}
             cap={300}
-            capNarrow={40}
             exportable={false}
             empty={<div className="ds-empty">{t("没有符合筛选的仓位。")}</div>}
             toolbar={

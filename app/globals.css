@@ -2447,6 +2447,116 @@ tr:hover .copy-btn,
     margin-bottom: var(--s-1);
   }
 
+  /* 紧凑卡片(下一轮优化 R13):一行折成的卡片里,短字段一排三个、小标在上值在下,和共用总表
+     (.dt)同一种样子。原来一个字段占一行,一张卡两百六十多像素,长列表要划几十屏。
+     没有 data-label 的格是卡头,排在最前、占满一行;td.pc-wide 占两格,td.pc-full 占满一行。
+     写两遍类名是为了压过各张表自己的格子留白。 */
+  .phone-cards.phone-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .phone-cards.phone-cards,
+  .phone-cards.phone-cards tbody {
+    display: block;
+  }
+  .phone-cards.phone-cards tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s-2) var(--s-3);
+    margin-bottom: var(--s-2);
+    padding: var(--s-3);
+    border: 1px solid var(--ww-border);
+    border-radius: var(--r-md);
+    background: var(--ww-surface);
+  }
+  .phone-cards.phone-cards tbody td {
+    display: block;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 0 !important;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .phone-cards.phone-cards tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 1px;
+    font-size: var(--t-xs);
+    color: var(--ww-text-muted);
+    text-align: left;
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: normal;
+  }
+  /* 三分之一宽的格里,长标签换行不伸到隔壁;叠放的小字跟着靠左。 */
+  .phone-cards.phone-cards tbody td .ds-tag {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--h-tag-s);
+    padding-block: 2px;
+    line-height: 1.35;
+    white-space: normal;
+  }
+  .phone-cards.phone-cards tbody td .cell-stack {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .phone-cards.phone-cards tbody td .cell-sub {
+    max-width: none;
+    text-align: left;
+  }
+  .phone-cards.phone-cards tbody td:not([data-label]) {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+  .phone-cards.phone-cards tbody td:not([data-label])::before {
+    content: none;
+  }
+  .phone-cards.phone-cards tbody td.pc-full {
+    grid-column: 1 / -1;
+  }
+  /* 排的先后:pc-lead(钱包这类当卡头的格,不写小标,占两格)和 pc-badge(卡头右上角那枚
+     状态)最前,其次 pc-top,然后是没写的,pc-last 垫底。 */
+  .phone-cards.phone-cards tbody td.pc-lead,
+  .phone-cards.phone-cards tbody td.pc-badge {
+    order: -2;
+  }
+  .phone-cards.phone-cards tbody td.pc-lead {
+    grid-column: span 2;
+  }
+  .phone-cards.phone-cards tbody td.pc-badge {
+    display: flex;
+    grid-column: 3;
+    justify-content: flex-end;
+  }
+  .phone-cards.phone-cards tbody td.pc-badge .ds-tag {
+    flex: none;
+    max-width: none;
+    white-space: nowrap;
+  }
+  .phone-cards.phone-cards tbody td.pc-lead::before,
+  .phone-cards.phone-cards tbody td.pc-badge::before {
+    content: none;
+  }
+  .phone-cards.phone-cards tbody td.pc-top {
+    order: -1;
+  }
+  .phone-cards.phone-cards tbody td.pc-last {
+    order: 1;
+  }
+  .phone-cards.phone-cards tbody td.pc-wide {
+    grid-column: span 2;
+  }
+  .phone-cards.phone-cards tbody td.col-desktop,
+  .phone-cards.phone-cards tbody td.col-expand {
+    display: none;
+  }
+
   /* 触屏没有 hover：让 ⧉ / ↗ 保持可见。 */
   .copy-btn {
     opacity: 0.7;
@@ -7642,9 +7752,29 @@ button.heat__group-head:focus-visible {
   color: var(--ww-text-muted);
   font-size: var(--t-base);
 }
+/* 顶上的总表：每一档一行，点名字跳到那一档的卡。 */
+.rec-sum {
+  margin-bottom: var(--s-6);
+}
+.rec-sum .rec-win tbody th {
+  white-space: normal;
+}
+/* 每一档一块，桌面摊开、手机上收成一行标题。滚到锚点时让出顶栏。 */
+.rec-tier {
+  margin-bottom: var(--s-10);
+  scroll-margin-top: 80px;
+}
+.rec-tier > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.rec-tier > summary::-webkit-details-marker {
+  display: none;
+}
 .rec-settled > summary {
   cursor: pointer;
 }
+.rec-tier > summary::after,
 .rec-settled > summary::after {
   content: "";
   width: 7px;
@@ -7655,6 +7785,7 @@ button.heat__group-head:focus-visible {
   border-bottom: 1.5px solid var(--ww-text-muted);
   transform: rotate(45deg);
 }
+.rec-tier[open] > summary::after,
 .rec-settled[open] > summary::after {
   transform: rotate(-135deg);
 }
@@ -7683,6 +7814,30 @@ button.heat__group-head:focus-visible {
   .rec-win__base {
     display: block;
     font-size: var(--t-base);
+  }
+  /* 总表四列在 360px 宽里要放得下(英文的「baseline」比中文长一截)。 */
+  .rec-sum .rec-win {
+    font-size: var(--t-base);
+  }
+  .rec-sum .rec-win th,
+  .rec-sum .rec-win td {
+    padding-inline: 6px;
+  }
+  .rec-sum .rec-win th:first-child {
+    padding-left: var(--s-3);
+  }
+  .rec-sum .rec-win td:last-child {
+    padding-right: var(--s-3);
+  }
+  .rec-sum .rec-win__base {
+    font-size: var(--t-xs);
+    white-space: normal;
+  }
+  .rec-tier {
+    margin-bottom: var(--s-3);
+  }
+  .rec-tier[open] {
+    margin-bottom: var(--s-6);
   }
   .rec-settled > summary {
     border: 1px solid var(--ww-border);

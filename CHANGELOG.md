@@ -39,6 +39,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-24 — Lists a phone can scroll
+
+- Long lists on a phone now start with 30 rows and add 30 per tap. `/trades` was 78,000 pixels tall on a phone and is
+  now about 7,700; `/discovery`, `/combos`, `/alerts`, `/new`, `/markets`, `/holdings`, `/accumulation`, `/voices` and
+  `/recap` follow the same rule, and so does every page built on the shared table. Sorting, filters and totals still use
+  all rows, and the lists are unchanged on a desktop.
+- A row folded into a card puts three short fields side by side instead of one per line, with the market name on top.
+  Fields that have nothing to show are left out on `/new`.
+- `/record` opens with one table: every public strategy on a line, its hit rate for 30 days and for all time against the
+  market baseline, and its paper P&L. On a phone each strategy below it is folded to its name until opened.
+
 ### 2026-12-24 — Pages that load less than half as much script
 
 - Every page downloaded the whole site's text in both languages, about 750 kB of compressed script before anything
