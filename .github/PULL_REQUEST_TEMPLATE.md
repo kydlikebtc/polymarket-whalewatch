@@ -31,7 +31,7 @@ ran, a row you inspected in SQLite).
 
 ## Checklist
 
-- [ ] `npm test` is green (state the count you saw — the suite is 1346 tests / 105 files as of `main`)
+- [ ] `npm test` is green (report the test and file counts from your run)
 - [ ] `npm run typecheck` is clean
 - [ ] New logic has tests next to the module it lives in (`lib/yourModule.test.ts`)
 - [ ] Externally visible changes are reflected in `README.md` and/or `docs/` — field semantics live in `docs/api-access.md` and that file wins on conflict
