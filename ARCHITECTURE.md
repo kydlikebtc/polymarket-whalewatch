@@ -84,11 +84,11 @@ consumer per token, so run one or the other.
 
 ## Subsystems
 
-`lib/` holds 133 non-test TypeScript modules at the top level plus 15 in `lib/i18n/`. The top-level
+`lib/` contains TypeScript modules at the top level and in `lib/i18n/`. The top-level
 modules group into eleven functional clusters (A–K); `lib/i18n/` is described separately as L, and the
 theme, which is mostly `app/` code, as M.
 Nearly every module has a pure-function core with I/O injected, which is why
-the suite runs 2114 tests across 163 files in about three seconds with no network and no fixtures server.
+the suite can run without network access or a fixture server.
 
 ### A. Upstream clients
 

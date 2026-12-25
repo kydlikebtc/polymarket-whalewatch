@@ -308,7 +308,7 @@ Requires **Node 22**, the version the image builds and ships on.
 npm install
 npm run demo              # invented data, offline → http://localhost:3000
 npm run dev               # site + embedded engine → http://localhost:3000
-npm test                  # about 8,700 tests, no network, a few minutes
+npm test                  # run the full test suite offline
 npm run typecheck
 npx tsx scripts/dry-run.ts  # live smoke test of the pipeline, no credentials
 ```
@@ -331,7 +331,7 @@ npx tsx scripts/dry-run.ts  # live smoke test of the pipeline, no credentials
 Full walkthrough with diagrams: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
-app/        Next.js site: 64 pages, 227 route handlers (217 under /api)
+app/        Next.js pages and route handlers, including the API under /api
 lib/        upstream clients, detection, scoring, market-data series, delivery, billing, i18n
 worker/     the engine loops
 mcp/        MCP server, published to npm as whalewatch-mcp (MIT)

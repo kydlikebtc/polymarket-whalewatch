@@ -281,7 +281,7 @@ docker compose logs -f      # 看引擎心跳
 npm install
 npm run demo              # 虚构数据，不联网 → http://localhost:3000
 npm run dev               # 网站 + 内嵌引擎 → http://localhost:3000
-npm test                  # 约 8,700 个测试，不联网，几分钟
+npm test                  # 离线运行完整的测试套件
 npm run typecheck
 npx tsx scripts/dry-run.ts  # 不需要任何密钥，把整条流程实跑一遍
 ```
@@ -298,7 +298,7 @@ npx tsx scripts/dry-run.ts  # 不需要任何密钥，把整条流程实跑一�
 带图的完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ```
-app/        Next.js 网站：64 个页面，227 个路由处理器（217 个在 /api 下）
+app/        Next.js 页面和路由处理器，包括 /api 下的接口
 lib/        上游客户端、识别、打分、市场数据序列、推送、付费、中英文词典
 worker/     引擎循环
 mcp/        MCP 服务，以 whalewatch-mcp 发布在 npm（MIT）
