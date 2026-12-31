@@ -47,6 +47,15 @@ export interface DemoMarket {
   negRisk: boolean;
 }
 
+/** A market that opened during the last days, for the new-markets page. */
+export interface DemoLaunch extends DemoMarket {
+  openedSec: number;
+  /** Price of outcome 0 when it opened. */
+  openPrice: number;
+  /** How many large trades it saw soon after opening. */
+  whales: number;
+}
+
 export interface DemoWallet {
   address: string;
   name: string | null;
@@ -78,10 +87,17 @@ export interface DemoFill {
 export interface DemoWorld {
   nowSec: number;
   markets: DemoMarket[];
+  /** Kept apart from `markets`, so nothing trades or holds them before they opened. */
+  launches: DemoLaunch[];
   wallets: DemoWallet[];
   /** Everything the demo has traded so far; lib/demo/seed.ts fills it. */
   fills: DemoFill[];
 }
+
+export const demoMarkets = (w: DemoWorld): DemoMarket[] => [
+  ...w.markets,
+  ...w.launches,
+];
 
 const hex = (r: () => number, len: number): string => {
   let out = "";
@@ -561,6 +577,197 @@ function longEvents(nowSec: number): EventSpec[] {
   ];
 }
 
+/** Newest first. `firstId` continues the numbering of the older markets. */
+function newLaunches(nowSec: number, firstId: number): DemoLaunch[] {
+  const at = (days: number) => dateLabel(nowSec + days * DAY);
+  // title, category, subcategory, opened (hours ago), ends (days from now),
+  // 24 h volume, price at the opening, price now, large early trades
+  const rows: [
+    string,
+    string,
+    string,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ][] = [
+    [
+      `Will the Norland rail strike start by ${at(9)}?`,
+      "World",
+      "Labour",
+      0.4,
+      9,
+      21_000,
+      0.5,
+      0.46,
+      0,
+    ],
+    [
+      `Orbcoin sets a new high by ${at(12)}?`,
+      "Crypto",
+      "Orbcoin",
+      1.4,
+      12,
+      190_000,
+      0.5,
+      0.38,
+      2,
+    ],
+    [
+      "Will Ada Quill name a running mate this week?",
+      "Politics",
+      "Elections",
+      2.7,
+      6,
+      240_000,
+      0.42,
+      0.61,
+      3,
+    ],
+    [
+      "Harbor Gulls change head coach before the playoffs?",
+      "Sports",
+      "Basketball",
+      4.1,
+      40,
+      34_000,
+      0.3,
+      0.22,
+      0,
+    ],
+    [
+      `Eastmark central bank calls an extra meeting by ${at(15)}?`,
+      "Economy",
+      "Rates",
+      5.6,
+      15,
+      160_000,
+      0.2,
+      0.33,
+      1,
+    ],
+    [
+      "Frostgate Wolves sign a new goaltender this month?",
+      "Sports",
+      "Hockey",
+      8.3,
+      25,
+      18_000,
+      0.5,
+      0.57,
+      0,
+    ],
+    [
+      `Will the Meridian union hold a summit by ${at(30)}?`,
+      "World",
+      "Diplomacy",
+      11.5,
+      30,
+      47_000,
+      0.6,
+      0.71,
+      0,
+    ],
+    [
+      `Orbcoin exchange listing in Norland by ${at(20)}?`,
+      "Crypto",
+      "Orbcoin",
+      15.2,
+      20,
+      210_000,
+      0.35,
+      0.29,
+      2,
+    ],
+    [
+      "Second Norland television debate takes place?",
+      "Politics",
+      "Elections",
+      19.6,
+      18,
+      62_000,
+      0.7,
+      0.83,
+      0,
+    ],
+    [
+      `Eastmark port reopens to cargo by ${at(5)}?`,
+      "World",
+      "Labour",
+      22.4,
+      5,
+      150_000,
+      0.45,
+      0.27,
+      1,
+    ],
+    [
+      "Ashford United sold before the season ends?",
+      "Sports",
+      "Soccer",
+      33,
+      90,
+      26_000,
+      0.25,
+      0.19,
+      0,
+    ],
+    [
+      `Norland publishes its budget by ${at(11)}?`,
+      "Economy",
+      "Budget",
+      49,
+      11,
+      140_000,
+      0.55,
+      0.68,
+      1,
+    ],
+    [
+      `Orbcoin network upgrade goes live by ${at(28)}?`,
+      "Crypto",
+      "Orbcoin",
+      68,
+      28,
+      39_000,
+      0.6,
+      0.52,
+      0,
+    ],
+  ];
+  const r = demoRandom(505);
+  return rows.map(
+    ([title, category, sub, ago, days, vol24, openPrice, price, whales], i) => {
+      const n = firstId + i;
+      const slug = `${DEMO_SLUG_PREFIX}${slugify(title)}`;
+      return {
+        n,
+        conditionId: `0xde30${hex(r, 60)}`,
+        slug,
+        title,
+        label: null,
+        eventSlug: slug,
+        eventTitle: title,
+        category,
+        subcategory: sub,
+        outcomes: ["Yes", "No"],
+        tokens: [`9000${n}1`, `9000${n}2`],
+        price,
+        vol24,
+        liquidity: Math.round(vol24 * 0.4 + 5_000),
+        endSec: nowSec + days * DAY,
+        startSec: null,
+        negRisk: false,
+        openedSec: nowSec - Math.round(ago * HOUR),
+        openPrice,
+        whales,
+      };
+    },
+  );
+}
+
 export function demoWorld(nowSec: number): DemoWorld {
   // One stream per part, so adding a market does not reshuffle the wallets.
   const rm = demoRandom(20_261_224);
@@ -634,5 +841,6 @@ export function demoWorld(nowSec: number): DemoWorld {
         : Math.round(1 + rw() * rw() * 500),
     });
   }
-  return { nowSec, markets, wallets, fills: [] };
+  const launches = newLaunches(nowSec, markets.length + 1);
+  return { nowSec, markets, launches, wallets, fills: [] };
 }

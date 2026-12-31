@@ -16,6 +16,7 @@ import { getEngineStart, getHeartbeats } from "../heartbeat";
 import { fetchBook } from "../marketBook";
 import { fetchMarketMeta } from "../gamma";
 import { fetchMarketHolders } from "../marketHolders";
+import { readNewMarkets } from "../newMarketsBoard";
 import { getLargeTrades } from "../polymarket";
 import { fetchHourlySeries } from "../priceHistoryV2";
 import { isFirstDay } from "../firstDay";
@@ -25,7 +26,7 @@ import { DemoOfflineError, offlineFetch } from "./offlineFetch";
 import { buildDemoDb } from "./run";
 import { demoSlot, seedDemo, tickDemo } from "./seed";
 import type { DemoSource } from "./upstream";
-import { demoWorld } from "./world";
+import { demoMarkets, demoWorld } from "./world";
 
 const NOW = 1_798_100_000;
 
@@ -109,11 +110,10 @@ describe("the invented world", () => {
   test("is the same every time and names nothing real", () => {
     const a = demoWorld(NOW);
     expect(demoWorld(NOW)).toEqual(a);
-    expect(new Set(a.markets.map((m) => m.slug)).size).toBe(a.markets.length);
-    expect(new Set(a.markets.map((m) => m.conditionId)).size).toBe(
-      a.markets.length,
-    );
-    for (const m of a.markets) {
+    const all = demoMarkets(a);
+    for (const key of ["n", "slug", "conditionId"] as const)
+      expect(new Set(all.map((m) => m[key])).size).toBe(all.length);
+    for (const m of all) {
       expect(m.eventSlug).toMatch(/^demo-/);
       expect(m.conditionId).toMatch(/^0xde30[0-9a-f]{60}$/);
       expect(m.price).toBeGreaterThan(0);
@@ -138,6 +138,39 @@ describe("the invented world", () => {
     const health = evaluateHealth(getHeartbeats(db), NOW, getEngineStart(db));
     expect(health.staleLoops).toEqual([]);
     expect(health.ok).toBe(true);
+  });
+
+  test("fills the new-markets page with launches of the last day", () => {
+    const board = readNewMarkets(db, NOW);
+    expect(board.feed).toMatchObject({ connected: true, stale: false });
+    expect(board.rows.length).toBeGreaterThan(8);
+    expect(readNewMarkets(db, NOW, { hours: 6 }).rows.length).toBeGreaterThan(
+      3,
+    );
+    // Most launches see no large trade; the page can show both kinds.
+    expect(board.withBig).toBeGreaterThan(2);
+    expect(board.withBig).toBeLessThan(board.total);
+    expect(board.rows.some((x) => x.smartCount > 0)).toBe(true);
+    expect(board.rows.some((x) => x.freshWallets > 0)).toBe(true);
+    expect(board.rows.some((x) => x.pathSource === "snapshot")).toBe(true);
+    for (const x of board.rows) {
+      expect(x.slug).toMatch(/^demo-/);
+      expect(x.category).not.toBeNull();
+      expect(x.path?.filter((p) => p != null).length).toBeGreaterThan(10);
+      expect(x.bigUsd).toBeLessThan(x.vol24!);
+    }
+  });
+
+  test("nobody trades a launch before it opened", () => {
+    const opened = new Map(
+      src.world.launches.map((m) => [m.conditionId, m.openedSec]),
+    );
+    const early = src.world.fills.filter((f) => opened.has(f.m.conditionId));
+    expect(early.length).toBeGreaterThan(5);
+    for (const f of early) {
+      expect(f.ts).toBeGreaterThan(opened.get(f.m.conditionId)!);
+      expect(f.ts).toBeLessThan(NOW);
+    }
   });
 
   test("past whale alerts win about as often as their price said", () => {

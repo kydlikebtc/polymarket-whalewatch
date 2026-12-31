@@ -58,7 +58,7 @@ Two things worth knowing about `npm run dev`:
 A fresh database is empty for hours, so for anything you look at in a browser use the demo. It serves an invented world
 from [`lib/demo/`](lib/demo): some 230 markets, 170 wallets, a week of whale fills and 90 days of graded alerts. The
 engine is off, no request leaves your machine, and the data is rebuilt on every start, always the same apart from its
-dates. Pages that are still empty in it (perpetuals, combos, new markets, rewards, cross-platform prices) are good first
+dates. Pages that are still empty in it (perpetuals, combos, rewards, cross-platform prices) are good first
 contributions: add the rows to `lib/demo/seed.ts` and, for data a page fetches on demand, the route to
 `lib/demo/upstream.ts`.
 
