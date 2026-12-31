@@ -6,7 +6,7 @@
 // engine alone uses are missing on purpose: the engine is off in a demo.
 import type { DB } from "../db";
 import type { DemoFill, DemoMarket, DemoWorld } from "./world";
-import { demoRandom } from "./world";
+import { demoMarkets, demoRandom } from "./world";
 
 const HOUR = 3_600;
 const DAY = 86_400;
@@ -59,7 +59,7 @@ function gammaMarket(m: DemoMarket) {
 }
 
 function gammaEvent(w: DemoWorld, slug: string) {
-  const ms = w.markets.filter((m) => m.eventSlug === slug);
+  const ms = demoMarkets(w).filter((m) => m.eventSlug === slug);
   if (ms.length === 0) return null;
   const sum = (f: (m: DemoMarket) => number) =>
     ms.reduce((a, m) => a + f(m), 0);
@@ -176,7 +176,7 @@ function holdings({ db }: DemoSource, q: URLSearchParams): HoldingRow[] {
 
 function holders(src: DemoSource, q: URLSearchParams) {
   const cid = q.get("condition")?.toLowerCase();
-  const m = src.world.markets.find((x) => x.conditionId === cid);
+  const m = demoMarkets(src.world).find((x) => x.conditionId === cid);
   if (!m) return [];
   const limit = Number(q.get("limit") ?? 50);
   const known = holdings(src, q);
@@ -224,7 +224,9 @@ function holders(src: DemoSource, q: URLSearchParams) {
 
 /** Asks and bids that thin out away from the price. */
 function book(w: DemoWorld, token: string | null) {
-  const m = w.markets.find((x) => token != null && x.tokens.includes(token));
+  const m = demoMarkets(w).find(
+    (x) => token != null && x.tokens.includes(token),
+  );
   if (!m) return null;
   const price = priceOf(m, m.tokens[0] === token ? 0 : 1);
   const r = demoRandom(m.n * 131);
@@ -248,7 +250,7 @@ function book(w: DemoWorld, token: string | null) {
 
 function priceHistory({ world, db }: DemoSource, q: URLSearchParams) {
   const token = q.get("token_id");
-  const m = world.markets.find(
+  const m = demoMarkets(world).find(
     (x) => token != null && x.tokens.includes(token),
   );
   if (!m) return [];
@@ -350,7 +352,7 @@ function gamma(w: DemoWorld, url: URL): unknown {
     const slug = url.searchParams.get("slug");
     rows = closed
       ? []
-      : w.markets
+      : demoMarkets(w)
           .filter((m) => ids.has(m.conditionId) || m.slug === slug)
           .map(gammaMarket);
   } else if (kind === "events") {

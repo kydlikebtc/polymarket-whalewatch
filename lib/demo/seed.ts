@@ -9,11 +9,18 @@
 // Never call this on a database that holds anything else. lib/demo/mode.ts
 // gives demo mode its own file and refuses to seed one it did not create.
 import type { DB } from "../db";
+import {
+  PATH_MINUTES,
+  STATUS_KEY,
+  type NewMarketsRunStatus,
+} from "../newMarkets";
 import { insertStory, storyDay } from "../story";
 import {
+  demoMarkets,
   demoRandom,
   demoWorld,
   type DemoFill,
+  type DemoLaunch,
   type DemoMarket,
   type DemoWallet,
   type DemoWorld,
@@ -31,6 +38,7 @@ const floorTo = (sec: number, step: number): number =>
 const clamp = (x: number, lo: number, hi: number): number =>
   Math.min(hi, Math.max(lo, x));
 const cents = (x: number): number => Math.round(x * 100) / 100;
+const mills = (x: number): number => Math.round(x * 1000) / 1000;
 const utcDay = (sec: number): string =>
   new Date(sec * 1000).toISOString().slice(0, 10);
 /** Prices are stored as integers of 1/10,000 dollar in the series tables. */
@@ -57,6 +65,15 @@ const MARKET_LATEST_SQL = `INSERT OR REPLACE INTO market_latest
    @eventLiq, @oi, @oiAt, @endTs, @startTs, @negRisk, 1, 0, @fees, @feeRate,
    @feeExp, '', @token0, @token1)`;
 
+const SERIES_MARKET_SQL = `INSERT OR REPLACE INTO series_market
+  (id, condition_id, slug, title, event_slug, outcome0, outcome1, end_ts, first_seen, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const SERIES_1H_SQL = `INSERT OR REPLACE INTO series_market_1h
+  (market_id, ts, o, h, l, c, vol, liq, spread, oi, n)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 12)`;
+const SERIES_5M_SQL =
+  "INSERT OR REPLACE INTO series_market_5m (ts, market_id, price, spread, liq, vol) VALUES (?, ?, ?, ?, ?, ?)";
+
 interface MarketNow {
   m: DemoMarket;
   volTotal: number;
@@ -71,22 +88,13 @@ function seedMarkets(db: DB, w: DemoWorld): MarketNow[] {
   const hour = floorTo(now, HOUR);
   const rolled = hour - HOUR;
   const latest = db.prepare(MARKET_LATEST_SQL);
-  const market = db.prepare(
-    `INSERT OR REPLACE INTO series_market
-       (id, condition_id, slug, title, event_slug, outcome0, outcome1, end_ts, first_seen, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  const h1 = db.prepare(
-    `INSERT OR REPLACE INTO series_market_1h (market_id, ts, o, h, l, c, vol, liq, spread, oi, n)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 12)`,
-  );
+  const market = db.prepare(SERIES_MARKET_SQL);
+  const h1 = db.prepare(SERIES_1H_SQL);
   const d1 = db.prepare(
     `INSERT OR REPLACE INTO series_market_1d (market_id, ts, o, h, l, c, vol, liq, spread, oi, n)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 24)`,
   );
-  const m5 = db.prepare(
-    "INSERT OR REPLACE INTO series_market_5m (ts, market_id, price, spread, liq, vol) VALUES (?, ?, ?, ?, ?, ?)",
-  );
+  const m5 = db.prepare(SERIES_5M_SQL);
   const eventTotals = new Map<
     string,
     { vol: number; liq: number; oi: number }
@@ -357,6 +365,188 @@ function seedMarkets(db: DB, w: DemoWorld): MarketNow[] {
   return nowRows;
 }
 
+/**
+ * Price of a launch at any moment since it opened: from the opening price to
+ * today's, wobbling most in the first two hours. Same market, same path.
+ */
+function launchPrice(m: DemoLaunch, nowSec: number): (sec: number) => number {
+  const r = demoRandom(m.n * 151);
+  const n = Math.max(1, Math.floor((nowSec - m.openedSec) / 60));
+  const walk = [0];
+  for (let i = 1; i <= n; i++)
+    walk.push(
+      walk[i - 1] + (r() - 0.5) * 2 * (0.0008 + 0.006 * Math.exp(-i / 120)),
+    );
+  const settle = (i: number) => 1 - Math.exp(-i / 90);
+  return (sec) => {
+    const i = clamp(Math.floor((sec - m.openedSec) / 60), 0, n);
+    const wobble = walk[i] - (walk[n] * i) / n;
+    const trend = ((m.price - m.openPrice) * settle(i)) / settle(n);
+    return mills(clamp(m.openPrice + trend + wobble, 0.02, 0.98));
+  };
+}
+
+/** Markets that just opened: what /new lists, and the prices behind their own pages. */
+function seedLaunches(db: DB, w: DemoWorld): void {
+  const now = w.nowSec;
+  const slot = demoSlot(now);
+  const rolled = floorTo(now, HOUR) - HOUR;
+  const spread = 0.01;
+  const launch = db.prepare(
+    `INSERT OR REPLACE INTO new_markets
+       (condition_id, market_id, question, slug, event_slug, event_title, outcomes, assets, tags, first_seen, ws_ts, path, path_done)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const latest = db.prepare(MARKET_LATEST_SQL);
+  const market = db.prepare(SERIES_MARKET_SQL);
+  const h1 = db.prepare(SERIES_1H_SQL);
+  const m5 = db.prepare(SERIES_5M_SQL);
+  w.launches.forEach((m, i) => {
+    const price = launchPrice(m, now);
+    const age = now - m.openedSec;
+    const volTotal = Math.round(m.vol24 * Math.max(1, (age / DAY) * 0.8));
+    const oi = Math.round(volTotal * 0.6);
+    const volAt = (sec: number) =>
+      Math.round((volTotal * Math.max(0, sec - m.openedSec)) / age);
+    // Like the live feed: a point for each minute in which the price moved.
+    const path: [number, number][] = [];
+    for (let k = 0; k <= Math.min(PATH_MINUTES, Math.floor(age / 60)); k++) {
+      const p = px(price(m.openedSec + k * 60));
+      if (p !== path.at(-1)?.[1]) path.push([k, p]);
+    }
+    launch.run(
+      m.conditionId,
+      String(m.n),
+      m.title,
+      m.slug,
+      m.eventSlug,
+      m.eventTitle,
+      JSON.stringify(m.outcomes),
+      JSON.stringify(m.tokens),
+      JSON.stringify([m.category, m.subcategory]),
+      m.openedSec,
+      m.openedSec - 1,
+      // One the feed missed: its chart comes from the 5-minute snapshots.
+      i === 6 ? null : JSON.stringify(path),
+      age > PATH_MINUTES * 60 ? 1 : 0,
+    );
+    market.run(
+      m.n,
+      m.conditionId,
+      m.slug,
+      m.title,
+      m.eventSlug,
+      m.outcomes[0],
+      m.outcomes[1],
+      m.endSec,
+      m.openedSec,
+      now,
+    );
+    for (let t = floorTo(m.openedSec, SLOT) + SLOT; t <= slot; t += SLOT)
+      m5.run(
+        t,
+        m.n,
+        px(t === slot ? m.price : price(t)),
+        px(spread),
+        m.liquidity,
+        volAt(t),
+      );
+    for (let t = floorTo(m.openedSec, HOUR); t <= rolled; t += HOUR) {
+      const marks = Array.from({ length: 13 }, (_, k) =>
+        px(price(t + k * SLOT)),
+      );
+      h1.run(
+        m.n,
+        t,
+        marks[0],
+        Math.max(...marks),
+        Math.min(...marks),
+        marks[12],
+        volAt(t + HOUR),
+        m.liquidity,
+        px(spread),
+        oi,
+      );
+    }
+    const change = (back: number): number | null =>
+      age < back ? null : mills(m.price - price(now - back));
+    latest.run({
+      cid: m.conditionId,
+      n: m.n,
+      seen: slot + 20,
+      slug: m.slug,
+      title: m.title,
+      eventSlug: m.eventSlug,
+      eventTitle: m.eventTitle,
+      category: m.category,
+      subcategory: m.subcategory,
+      o0: m.outcomes[0],
+      o1: m.outcomes[1],
+      price: m.price,
+      price1: mills(1 - m.price),
+      bid: mills(m.price - spread / 2),
+      ask: mills(m.price + spread / 2),
+      spread,
+      ch1h: change(HOUR),
+      ch24h: change(DAY),
+      ch7d: null,
+      vol24: m.vol24,
+      vol1w: volTotal,
+      vol1m: volTotal,
+      volTotal,
+      liq: m.liquidity,
+      eventOi: oi,
+      eventVol24: m.vol24,
+      eventLiq: m.liquidity,
+      oi,
+      oiAt: now - 900,
+      endTs: m.endSec,
+      startTs: null,
+      negRisk: 0,
+      fees: 0,
+      feeRate: null,
+      feeExp: null,
+      token0: m.tokens[0],
+      token1: m.tokens[1],
+    });
+  });
+}
+
+/** The first large trades in the launches; some come from days-old wallets. */
+function launchOrders(w: DemoWorld): DemoFill[][] {
+  const r = demoRandom(18);
+  const now = w.nowSec;
+  const smart = w.wallets.filter((x) => x.smart);
+  const out: DemoFill[][] = [];
+  for (const m of w.launches) {
+    const price = launchPrice(m, now);
+    let ts = m.openedSec;
+    for (let k = 0; k < m.whales; k++) {
+      ts += Math.round((4 + r() * 22) * 60);
+      // Days old now, but already trading when this order went in.
+      const fresh = w.wallets.filter(
+        (x) => x.ageDays <= 7 && now - x.ageDays * DAY < ts,
+      );
+      const pool = k === 0 && fresh.length > 0 ? fresh : smart;
+      const side: 0 | 1 = r() < 0.6 ? 0 : 1;
+      const p = price(ts);
+      out.push([
+        {
+          wallet: pool[Math.floor(r() * pool.length)],
+          m,
+          side,
+          action: "BUY",
+          usd: Math.max(10_500, m.vol24 * (0.05 + r() * 0.1)),
+          price: side === 0 ? p : mills(1 - p),
+          ts,
+          tx: TX(r),
+        },
+      ]);
+    }
+  }
+  return out;
+}
+
 const TX = (r: () => number): string =>
   `0xde30${Array.from({ length: 60 }, () => Math.floor(r() * 16).toString(16)).join("")}`;
 
@@ -472,6 +662,7 @@ function seedWhales(db: DB, w: DemoWorld): void {
     const back = Math.pow(r(), 1.35) * 7 * DAY;
     orders.push(demoOrder(r, w, Math.round(now - 90 - back)));
   }
+  orders.push(...launchOrders(w));
   for (const o of orders) writeOrder(db, o);
 
   // Hourly flow per market and for the whole site, from the same orders plus the
@@ -1426,6 +1617,41 @@ export function touchDemo(db: DB, nowSec: number): void {
   set.run("series_rolled_hour", String(hour - HOUR));
   set.run("wipeout_run_at", String(nowSec - 30));
   set.run("wipeout_cursor", String(nowSec - 30));
+  set.run(STATUS_KEY, JSON.stringify(launchFeed(db, nowSec)));
+}
+
+/** The state the new-markets connection would report; /new calls it stale after five minutes. */
+function launchFeed(db: DB, nowSec: number): NewMarketsRunStatus {
+  const { n, last } = db
+    .prepare("SELECT COUNT(*) AS n, MAX(first_seen) AS last FROM new_markets")
+    .get() as { n: number; last: number | null };
+  const started = db
+    .prepare("SELECT value FROM config WHERE key = 'engine_started_at'")
+    .get() as { value: string } | undefined;
+  return {
+    connected: true,
+    startedAtMs: started ? Number(started.value) * 1000 : null,
+    msgs: n,
+    parsed: n,
+    skipped: 0,
+    newMarkets: n,
+    resolved: 0,
+    quotes: 0,
+    reconnects: 0,
+    errors: 0,
+    subscribed: 1,
+    lastMsgMs: nowSec * 1000,
+    lastNewMarketMs: last == null ? null : last * 1000,
+    lastResolvedMs: null,
+    lastClose: null,
+    at: nowSec,
+    stored: n,
+    shortSkipped: 0,
+    tracked: 0,
+    pathSkipped: 0,
+    settleNudges: 0,
+    wipeoutWakes: 0,
+  };
 }
 
 /** Builds the whole demo in one transaction. The database must be empty. */
@@ -1436,6 +1662,7 @@ export function seedDemo(db: DB, nowSec: number): DemoWorld {
   );
   db.transaction(() => {
     seedMarkets(db, w);
+    seedLaunches(db, w);
     seedWallets(db, w);
     seedWhales(db, w);
     seedHistory(db, w);
@@ -1475,7 +1702,7 @@ export function tickDemo(db: DB, w: DemoWorld, nowSec: number): void {
       `INSERT OR REPLACE INTO series_market_5m (ts, market_id, price, spread, liq, vol)
        SELECT ?, market_id, ?, ?, liq, vol FROM series_market_5m WHERE market_id = ? AND ts = ?`,
     );
-    for (const m of w.markets) {
+    for (const m of demoMarkets(w)) {
       if (r() < 0.5 && m.price > 0.04 && m.price < 0.96)
         m.price =
           Math.round(clamp(m.price + (r() - 0.5) * 0.008, 0.03, 0.97) * 1000) /
